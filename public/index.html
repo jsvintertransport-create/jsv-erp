@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -469,6 +470,39 @@
       .sidebar.open { left: 0; }
       .menu-toggle { display: inline-block; }
       .form-grid { grid-template-columns: 1fr; }
+      .p2-two-col { grid-template-columns: 1fr !important; }
+    }
+
+    /* ================= PRINT OVERLAY (FM-MK-01 / JOB / PALLET) ================= */
+    #printOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15,23,42,0.8);
+      display: none;
+      flex-direction: column;
+      z-index: 300;
+    }
+    #printOverlay.show { display: flex; }
+    .print-bar {
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .print-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      background: #cbd5e1;
+    }
+    @media print {
+      body > *:not(#printOverlay) { display: none !important; }
+      #printOverlay { position: static !important; background: #fff !important; display: block !important; }
+      .print-bar { display: none !important; }
+      .print-scroll { padding: 0 !important; background: #fff !important; overflow: visible !important; }
     }
   </style>
 </head>
@@ -547,9 +581,21 @@
   </div>
 </section>
 
-<!-- ==================== MODALS ==================== -->
+<!-- ==================== MODALS & PRINT OVERLAY ==================== -->
 <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target===this) closeModal()">
   <div class="modal" id="modalContent"></div>
+</div>
+<div id="printOverlay">
+  <div class="print-bar">
+    <div style="font-weight:600;" id="printOverlayTitle">ตัวอย่างเอกสารก่อนพิมพ์</div>
+    <div style="display:flex;gap:10px;">
+      <button class="btn btn-primary" onclick="window.print()">🖨️ สั่งพิมพ์ / บันทึกเป็น PDF</button>
+      <button class="btn" onclick="closePrintOverlay()">ปิดหน้าต่าง</button>
+    </div>
+  </div>
+  <div class="print-scroll">
+    <div id="printArea"></div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -605,8 +651,10 @@ function toggleSidebar() {
   document.getElementById('sidebar').classList.toggle('open');
 }
 
-function openModal(html) {
-  document.getElementById('modalContent').innerHTML = html;
+function openModal(html, maxWidth = '540px') {
+  const box = document.getElementById('modalContent');
+  box.style.maxWidth = maxWidth;
+  box.innerHTML = html;
   document.getElementById('modalBackdrop').classList.add('show');
 }
 function closeModal() {
@@ -681,8 +729,11 @@ function renderSidebar() {
       title: 'ระบบที่ 1 · ขาย & ผลิต (MES)',
       items: [
         { id: 'customers', label: '👥 ฐานข้อมูลลูกค้า', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
+        { id: 'quotations', label: '🧾 ใบเสนอราคา (FM-MK-01)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
+        { id: 'jobs', label: '🏭 คิวใบสั่งผลิต (JOB)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
+        { id: 'rewind', label: '🔄 เป่าจัมโบ้ & กรอม้วน', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
         { id: 'products', label: '📦 สเปคสินค้า & ราคา', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') || hasModule('wms') },
-        { id: 'phase2_preview', label: '🧾 ใบเสนอราคา & ใบ JOB', badge: 'Phase 2', badgeClass: 'badge-soon', show: hasModule('sales_mes') }
+        { id: 'supplies', label: '🛒 สินค้าซัพพลาย (Supply)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') }
       ]
     },
     {
@@ -726,11 +777,14 @@ function renderSidebar() {
 const VIEW_TITLES = {
   dashboard: 'แดชบอร์ดรวม (Executive Overview)',
   customers: 'ฐานข้อมูลลูกค้า (Customers Master)',
+  quotations: 'ใบเสนอราคา & พิมพ์ฟอร์ม FM-MK-01',
+  jobs: 'คิวใบสั่งผลิต (Production Jobs · CODE128)',
+  rewind: 'เป่าจัมโบ้ & บันทึกกรอม้วน (Multi-Jumbo Split)',
+  supplies: 'สินค้าซัพพลาย (Supply Products)',
   products: 'สเปคสินค้า & ราคา (ItemDetails / Products)',
   wms: 'คลังสินค้า WH-01 / WH-02 / WH-03 & Master',
   finance: 'ลูกหนี้ AR Aging & กระแสเงินสด (Finance)',
   users: 'จัดการผู้ใช้งาน & สิทธิ์การเข้าถึง (Unified RBAC)',
-  phase2_preview: 'Phase 2 · ระบบใบเสนอราคา (QT) & สั่งผลิต (MES)',
   phase3_preview: 'Phase 3 · ระบบรับของ PO/GR & Packaging MRP',
   phase4_preview: 'Phase 4 · Auto-Costing & Express .DBF Sync'
 };
@@ -747,6 +801,10 @@ async function navigate(viewId) {
   try {
     if (viewId === 'dashboard') await renderDashboard();
     else if (viewId === 'customers') await renderCustomersView();
+    else if (viewId === 'quotations') await renderQuotationsView();
+    else if (viewId === 'jobs') await renderJobsView();
+    else if (viewId === 'rewind') await renderRewindView();
+    else if (viewId === 'supplies') await renderSuppliesView();
     else if (viewId === 'products') await renderProductsView();
     else if (viewId === 'wms') await renderWmsView();
     else if (viewId === 'finance') await renderFinanceView();
@@ -810,30 +868,30 @@ async function renderDashboard() {
         <div class="kpi-sub">แกน ${fmtNum(s.core_count)} · กล่อง ${fmtNum(s.box_count)} รายการ</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">คลังสินค้าที่เปิดใช้งาน</div>
-        <div class="kpi-val">${fmtNum(s.warehouse_count)}</div>
-        <div class="kpi-sub">WH-01 · WH-02 · WH-03</div>
+        <div class="kpi-label">ใบเสนอราคา / ใบสั่งผลิต (MES)</div>
+        <div class="kpi-val">${fmtNum(s.quotation_count)} / ${fmtNum(s.job_count)}</div>
+        <div class="kpi-sub">JOB กำลังผลิต ${fmtNum(s.open_job_count)} · จัมโบ้พร้อมกรอ ${fmtNum(s.open_jumbo_count)}</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">ผู้ใช้งานระบบ (Unified Auth)</div>
         <div class="kpi-val">${fmtNum(s.active_user_count)}</div>
-        <div class="kpi-sub">Neon PostgreSQL · ${fmtNum(s.table_count)} ตาราง</div>
+        <div class="kpi-sub">คลัง ${fmtNum(s.warehouse_count)} แห่ง · ${fmtNum(s.table_count)} ตาราง</div>
       </div>
     </div>
 
     <div class="card">
       <div class="card-head">
         <h3>แผนรวม 3 ระบบขึ้น Cloud Run (Unified ERP Roadmap)</h3>
-        <span class="tag tag-green">Phase 1 ออนไลน์แล้ว</span>
+        <span class="tag tag-green">Phase 2 ออนไลน์แล้ว</span>
       </div>
       <div class="roadmap-grid">
         <div class="phase-box active">
           <h4>✅ Phase 1 · Login หน้าเดียว + Master Data</h4>
-          <p>ระบบล็อกอินเดียว (RBAC 10 ตำแหน่ง), จัดการผู้ใช้งาน, ฐานข้อมูลลูกค้า 434+ ราย, สเปคสินค้า 445+ รายการ, แกน/กล่อง, 3 คลัง</p>
+          <p>ล็อกอินเดียวใช้รหัสเดิมได้ทุกบัญชี (11 บัญชี), ฐานข้อมูลลูกค้า 274+ ราย, สเปคสินค้า 445 รายการ, แกน/กล่อง, 3 คลัง</p>
         </div>
-        <div class="phase-box">
-          <h4>🔜 Phase 2 · ระบบขาย & ผลิต (Sales & MES)</h4>
-          <p>ใบเสนอราคา (พิมพ์ FM-MK-01), ใบสั่งผลิต (JOB + บาร์โค้ด CODE128), บันทึกกรอม้วน Multi-Jumbo, พิมพ์ป้ายพาเลท</p>
+        <div class="phase-box active">
+          <h4>✅ Phase 2 · ระบบขาย & ผลิต (Sales & MES)</h4>
+          <p>ใบเสนอราคา (พิมพ์ FM-MK-01), แปลงเป็น SO/JOB, พิมพ์ใบ JOB บาร์โค้ด CODE128, เป่าจัมโบ้ & กรอม้วน Multi-Jumbo รับเข้า WH-03 ทันที, ป้ายพาเลท, Supply Products</p>
         </div>
         <div class="phase-box">
           <h4>🔜 Phase 3 · ระบบคลังสินค้า (WMS / IMS)</h4>
@@ -1377,5 +1435,6 @@ function renderPhasePreview(id) {
   }
 })();
 </script>
+<script src="/phase2.js"></script>
 </body>
 </html>

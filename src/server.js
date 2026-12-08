@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const { query } = require('./db');
+const phase2Router = require('./routes/phase2');
 const {
   ROLE_DEFINITIONS,
   hashPassword,
@@ -194,7 +195,10 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
          (SELECT COUNT(*)::int FROM box_master WHERE is_active = TRUE) AS box_count,
          (SELECT COUNT(*)::int FROM users WHERE is_active = TRUE) AS active_user_count,
          (SELECT COUNT(*)::int FROM quotations) AS quotation_count,
-         (SELECT COUNT(*)::int FROM production_jobs) AS job_count`
+         (SELECT COUNT(*)::int FROM production_jobs) AS job_count,
+         (SELECT COUNT(*)::int FROM production_jobs WHERE job_status IN ('PLANNED','IN_PROGRESS')) AS open_job_count,
+         (SELECT COUNT(*)::int FROM jumbo_rolls WHERE status IN ('AVAILABLE','PARTIAL') AND remaining_weight_kg > 0) AS open_jumbo_count,
+         (SELECT COUNT(*)::int FROM products WHERE product_group = 'SUPPLY') AS supply_count`
     );
     res.json({ ok: true, summary: r.rows[0] });
   } catch (err) {
@@ -600,6 +604,8 @@ app.post('/api/express-sync/stock', async (req, res) => {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+app.use(phase2Router);
 
 app.get('*', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
