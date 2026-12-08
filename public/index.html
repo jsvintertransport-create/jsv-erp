@@ -770,11 +770,11 @@ function showApp(user) {
   document.getElementById('ssoUserChip').textContent = `${user.full_name} (${user.role_code})`;
   renderSsoTabs();
   renderSidebar();
-  // Default to full original Production & Sales app if allowed, otherwise unified admin/wms
+  // Default to full original Production or IMS app depending on Role
   if (hasModule('sales_mes')) {
     switchSsoApp('prod');
   } else if (hasModule('wms')) {
-    switchSsoApp('portal', 'wms');
+    switchSsoApp('ims');
   } else if (hasModule('costing_finance')) {
     switchSsoApp('portal', 'finance');
   } else {
@@ -786,7 +786,7 @@ STATE.ssoApp = 'prod';
 function renderSsoTabs() {
   const tabs = [
     { id: 'prod', label: '🏭 ผลิต & ขาย (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('sales_mes') },
-    { id: 'ims_next', label: '📦 คลังสินค้า IMS', pill: 'Step 3', pillCls: 'pill-next', show: hasModule('wms') },
+    { id: 'ims', label: '📦 คลังสินค้า IMS (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('wms') },
     { id: 'cost_next', label: '🧮 ต้นทุน Costing', pill: 'Step 4', pillCls: 'pill-next', show: hasModule('costing_finance') },
     { id: 'portal', label: '⚙️ จัดการผู้ใช้กลาง & AR/AP', pill: 'Cloud', pillCls: 'pill-live', show: true }
   ];
@@ -808,18 +808,12 @@ function switchSsoApp(appId, portalView = null) {
   const frames = host.querySelectorAll('iframe');
   frames.forEach((f) => f.classList.remove('active-frame'));
 
-  if (appId === 'prod') {
+  if (appId === 'prod' || appId === 'ims') {
     portal.style.display = 'none';
     host.style.display = 'block';
-    const fr = document.getElementById('frame-prod');
-    if (!fr.getAttribute('src')) fr.src = '/apps/prod';
+    const fr = document.getElementById(`frame-${appId}`);
+    if (!fr.getAttribute('src')) fr.src = `/apps/${appId}`;
     fr.classList.add('active-frame');
-    return;
-  }
-  if (appId === 'ims_next') {
-    host.style.display = 'none';
-    portal.style.display = 'flex';
-    navigate('wms');
     return;
   }
   if (appId === 'cost_next') {

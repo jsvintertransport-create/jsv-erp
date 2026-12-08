@@ -627,6 +627,12 @@ class GasAppEngine {
           const digest = crypto.createHash(algo).update(buf).digest();
           return Array.from(digest, (b) => (b > 127 ? b - 256 : b));
         },
+        computeHmacSha256Signature: (value, key) => {
+          const valBuf = Buffer.isBuffer(value) ? value : Buffer.from(String(value ?? ''), 'utf8');
+          const keyBuf = Buffer.isBuffer(key) ? key : Buffer.from(String(key ?? ''), 'utf8');
+          const sig = crypto.createHmac('sha256', keyBuf).update(valBuf).digest();
+          return Array.from(sig, (b) => (b > 127 ? b - 256 : b));
+        },
         getUuid: () => crypto.randomUUID(),
         formatDate: (d, tz, fmt) => formatDateTz(d, tz, fmt),
         newBlob: makeBlob,

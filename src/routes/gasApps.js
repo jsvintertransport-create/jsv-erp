@@ -140,6 +140,97 @@ async function mintProdSsoToken(unifiedUser) {
   return token;
 }
 
+// Mint an authenticated IMS GAS session in CacheService so IMS index.html skips inner login
+async function mintImsSsoSession(unifiedUser) {
+  const engine = getEngine('ims');
+  if (!engine) return { token: '', user: null };
+  await engine.workbook.hydrate();
+
+  const roleMap = {
+    ADMIN: 'Admin',
+    EXECUTIVE: 'Manager',
+    WAREHOUSE: 'Warehouse',
+    SALES_MGR: 'Manager',
+    PROD_MGR: 'Manager',
+    PLANNER: 'Manager',
+    ACCOUNTING: 'Manager',
+    SALES: 'Viewer',
+    PROD_SUP: 'Warehouse',
+    OPERATOR: 'Viewer'
+  };
+
+  let imsUser = null;
+  const usersSheet = engine.workbook._sheets.get('Users');
+  if (usersSheet && usersSheet.getLastRow() >= 2) {
+    const vals = usersSheet.getDataRange().getValues();
+    const hdr = vals[0].map((h) => String(h || '').trim());
+    const idxEmp = hdr.indexOf('EmpId');
+    const idxName = hdr.indexOf('Name');
+    const idxRole = hdr.indexOf('Role');
+    const target = String(unifiedUser.username || '').trim().toLowerCase();
+    for (let i = 1; i < vals.length; i++) {
+      const row = vals[i];
+      if (String(row[idxEmp] || '').trim().toLowerCase() === target) {
+        imsUser = {
+          EmpId: String(row[idxEmp] || unifiedUser.username).toUpperCase(),
+          Name: String(row[idxName] || unifiedUser.full_name || unifiedUser.username),
+          Role: String(row[idxRole] || 'Warehouse'),
+          Status: 'Active',
+          MustChangePassword: 'No'
+        };
+        break;
+      }
+    }
+  }
+
+  if (!imsUser) {
+    const uRole = String(unifiedUser.role_code || 'WAREHOUSE').toUpperCase();
+    imsUser = {
+      EmpId: String(unifiedUser.username || 'USER').toUpperCase(),
+      Name: unifiedUser.full_name || unifiedUser.username,
+      Role: roleMap[uRole] || 'Warehouse',
+      Status: 'Active',
+      MustChangePassword: 'No'
+    };
+    // Ensure this Unified SSO user exists in IMS Users sheet so validateSession_ / requireSession_ accepts them
+    if (usersSheet && usersSheet.getLastRow() >= 1) {
+      const hdr = usersSheet.getRange(1, 1, 1, usersSheet.getLastColumn()).getValues()[0].map((h) => String(h || '').trim());
+      const nowIso = new Date().toISOString();
+      const rowData = hdr.map((col) => {
+        if (col === 'EmpId') return imsUser.EmpId;
+        if (col === 'Name') return imsUser.Name;
+        if (col === 'Role') return imsUser.Role;
+        if (col === 'Status') return 'Active';
+        if (col === 'MustChangePassword') return 'No';
+        if (col === 'PasswordHash') return 'SSO_MANAGED';
+        if (col === 'CreatedAt' || col === 'LastLogin' || col === 'LastActivity') return nowIso;
+        return '';
+      });
+      usersSheet.appendRow(rowData);
+      await engine.workbook.flushToNeon();
+    }
+  }
+
+  const now = new Date();
+  const expires = new Date(now.getTime() + 12 * 3600 * 1000);
+  const sessionId = `SSO-IMS-${crypto.randomUUID()}`;
+  const rec = {
+    SessionId: sessionId,
+    EmpId: imsUser.EmpId,
+    Name: imsUser.Name,
+    Role: imsUser.Role,
+    Status: 'Active',
+    MustChangePassword: 'No',
+    IssuedAt: now.toISOString(),
+    ExpiresAt: expires.toISOString(),
+    LastActivity: now.toISOString(),
+    CreatedAt: now.toISOString(),
+    RevokedAt: ''
+  };
+  engine.putCache('JSV_SES_' + sessionId, JSON.stringify(rec), 12 * 3600);
+  return { token: sessionId, user: imsUser };
+}
+
 // Serve exact untouched original Production index.html with Auto-SSO & google.script.run Shim
 router.get('/apps/prod', requireAuth, async (req, res) => {
   try {
@@ -180,6 +271,35 @@ router.get('/apps/prod/scanner', requireAuth, async (req, res) => {
   }
 });
 
+// Serve exact untouched original IMS index.html with Auto-SSO & google.script.run Shim
+router.get('/apps/ims', requireAuth, async (req, res) => {
+  try {
+    const htmlPath = path.join(APPS_DIR, 'ims', 'index.html');
+    if (!fs.existsSync(htmlPath)) {
+      return res.status(404).send('IMS app files not installed.');
+    }
+    const { token, user } = await mintImsSsoSession(req.user);
+    const ssoInit = [
+      `localStorage.setItem('jsv_auth_token', ${JSON.stringify(token)});`,
+      `sessionStorage.setItem('jsv_auth_token', ${JSON.stringify(token)});`,
+      `localStorage.setItem('jsv_current_user', ${JSON.stringify(JSON.stringify(user))});`,
+      `sessionStorage.setItem('jsv_current_user', ${JSON.stringify(JSON.stringify(user))});`
+    ].join(' ');
+    const shim = buildGasShimScript('ims', ssoInit);
+    let html = fs.readFileSync(htmlPath, 'utf8');
+    if (html.includes('<head>')) {
+      html = html.replace('<head>', `<head>\n${shim}`);
+    } else {
+      html = shim + html;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(html);
+  } catch (err) {
+    res.status(500).send(`Failed to load IMS app: ${err.message}`);
+  }
+});
+
 // Unified GAS RPC endpoint for all embedded legacy apps
 router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
   try {
@@ -204,11 +324,14 @@ router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
 router.get('/api/gas/status', requireAuth, async (_req, res) => {
   try {
     const prod = getEngine('prod');
+    const ims = getEngine('ims');
     if (prod) await prod.workbook.hydrate();
+    if (ims) await ims.workbook.hydrate();
     res.json({
       ok: true,
       apps: {
-        prod: prod ? { loaded: true, sheetCount: prod.workbook._sheets.size } : { loaded: false }
+        prod: prod ? { loaded: true, sheetCount: prod.workbook._sheets.size } : { loaded: false },
+        ims: ims ? { loaded: true, sheetCount: ims.workbook._sheets.size } : { loaded: false }
       }
     });
   } catch (err) {
@@ -218,4 +341,4 @@ router.get('/api/gas/status', requireAuth, async (_req, res) => {
 
 ensureGasTables().catch((err) => console.warn('[GAS-RUNTIME] Table init skipped:', err.message));
 
-module.exports = { router, getEngine };
+module.exports = { router, getEngine, mintProdSsoToken, mintImsSsoSession };
