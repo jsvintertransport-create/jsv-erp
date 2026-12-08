@@ -455,7 +455,7 @@ class GasWorkbook {
 }
 
 class GasAppEngine {
-  constructor(appCode, codeFilePath) {
+  constructor(appCode, codeFilePath, opts = {}) {
     this.appCode = appCode;
     this.codeFilePath = codeFilePath;
     this.workbook = new GasWorkbook(appCode);
@@ -463,6 +463,8 @@ class GasAppEngine {
     this._script = null;
     this._queue = Promise.resolve();
     this._pendingBackups = [];
+    this._bridgeDispatcher = opts.bridgeDispatcher || null;
+    this._onAfterRun = opts.onAfterRun || null;
   }
 
   _compile() {
@@ -653,7 +655,22 @@ class GasAppEngine {
       },
       UrlFetchApp: {
         fetch: (url, opts) => {
-          console.log(`[GAS:${engine.appCode}] UrlFetchApp.fetch intercepted:`, url);
+          if (typeof engine._bridgeDispatcher === 'function') {
+            try {
+              const dispatched = engine._bridgeDispatcher(engine.appCode, String(url || ''), opts || {});
+              if (dispatched) {
+                return {
+                  getResponseCode: () => dispatched.status || 200,
+                  getContentText: () => String(dispatched.text ?? '{}')
+                };
+              }
+            } catch (bErr) {
+              console.error(`[GAS Bridge:${engine.appCode}]`, bErr.message);
+              const errBody = JSON.stringify({ success: false, ok: false, error: bErr.message });
+              return { getResponseCode: () => 500, getContentText: () => errBody };
+            }
+          }
+          console.log(`[GAS:${engine.appCode}] UrlFetchApp.fetch fallback:`, url);
           const body = JSON.stringify({ success: true, ok: true, message: 'Cloud Run internal bridge mode', url });
           return {
             getResponseCode: () => 200,
@@ -692,6 +709,26 @@ class GasAppEngine {
     return vm.createContext(sandbox);
   }
 
+  // Synchronous in-process doPost execution for 3-App Bridge (PROD <-> IMS <-> COST)
+  runSyncBridgePost(rawPayload) {
+    if (!this.workbook._hydrated) {
+      return { status: 503, text: JSON.stringify({ success: false, error: `Peer ${this.appCode} not hydrated yet` }) };
+    }
+    const ctx = this._buildSandbox('bridge@jsv.local');
+    const script = this._compile();
+    script.runInContext(ctx);
+    if (typeof ctx.doPost !== 'function') {
+      return { status: 404, text: JSON.stringify({ success: false, error: `doPost not found in ${this.appCode}` }) };
+    }
+    const e = {
+      postData: { contents: typeof rawPayload === 'string' ? rawPayload : JSON.stringify(rawPayload || {}), type: 'application/json' },
+      parameter: {}
+    };
+    const out = ctx.doPost(e);
+    const text = out && typeof out.getContent === 'function' ? out.getContent() : JSON.stringify(out ?? {});
+    return { status: 200, text };
+  }
+
   // Serialized per-app RPC execution with automatic Neon hydration & dirty flush
   runFunction(fnName, args = [], activeUserEmail = '') {
     const task = this._queue.then(async () => {
@@ -705,6 +742,9 @@ class GasAppEngine {
       }
       const result = fn.apply(ctx, args);
       await this.workbook.flushToNeon();
+      if (typeof this._onAfterRun === 'function') {
+        await this._onAfterRun(this.appCode);
+      }
       if (this._pendingBackups.length) {
         const bks = this._pendingBackups.splice(0);
         const snap = {};

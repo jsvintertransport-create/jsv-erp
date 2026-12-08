@@ -9,13 +9,76 @@ const router = express.Router();
 
 const APPS_DIR = path.join(__dirname, '..', '..', 'apps');
 const engines = {};
+const touchedByBridge = new Set();
+
+function resolveBridgeTarget(sourceApp, url, payloadStr) {
+  const u = String(url || '').toLowerCase();
+  if (u.startsWith('internal://ims') || u.includes('/apps/ims')) return 'ims';
+  if (u.startsWith('internal://prod') || u.includes('/apps/prod')) return 'prod';
+  if (u.startsWith('internal://cost') || u.includes('/apps/cost')) return 'cost';
+
+  let p = {};
+  try { p = typeof payloadStr === 'string' ? JSON.parse(payloadStr) : (payloadStr || {}); } catch {}
+  const act = String(p.action || p.event || p.eventType || p.sourceModule || '').toUpperCase();
+
+  // Route based on known JSV Bridge contracts across PROD <-> IMS <-> COST
+  if (act.includes('PACKAGINGFORSO') || act.includes('RESINREQUEST') || act.includes('FGTRANSFER') || act.includes('PROD_TRANSFER')) {
+    return 'ims';
+  }
+  if (act.includes('IMS_RESIN_REQUEST_STATUS') || act.includes('IMS_RECEIPT_CALLBACK')) {
+    return 'prod';
+  }
+  if (act.includes('COSTING') || act.includes('CHECKIMSEVENT') || act.includes('PROD_BATCH') || act.includes('MATERIAL_ISSUE') || act.includes('INGEST')) {
+    return 'cost';
+  }
+  if (sourceApp === 'prod' && u.includes('script.google.com')) {
+    return (p.action && /cost/i.test(p.action)) ? 'cost' : 'ims';
+  }
+  if (sourceApp === 'ims' && u.includes('script.google.com')) {
+    return p.event ? 'prod' : 'cost';
+  }
+  return null;
+}
+
+function bridgeDispatcher(sourceApp, url, opts) {
+  const targetApp = resolveBridgeTarget(sourceApp, url, opts?.payload);
+  if (!targetApp || targetApp === sourceApp) return null;
+  const targetEngine = getEngine(targetApp);
+  if (!targetEngine) return null;
+  const res = targetEngine.runSyncBridgePost(opts?.payload || '{}');
+  touchedByBridge.add(targetApp);
+  console.log(`[3-APP BRIDGE] ${sourceApp} -> ${targetApp} (${res.status})`);
+  return res;
+}
+
+async function flushTouchedPeers() {
+  if (!touchedByBridge.size) return;
+  const list = [...touchedByBridge];
+  touchedByBridge.clear();
+  for (const code of list) {
+    const eng = engines[code];
+    if (eng) await eng.workbook.flushToNeon().catch((e) => console.error(`[Bridge Flush:${code}]`, e.message));
+  }
+}
+
+async function hydrateAllEngines() {
+  await Promise.all(
+    ['prod', 'ims', 'cost'].map(async (c) => {
+      const eng = getEngine(c);
+      if (eng) await eng.workbook.hydrate();
+    })
+  );
+}
 
 function getEngine(appCode) {
   const code = String(appCode || '').toLowerCase();
   if (engines[code]) return engines[code];
   const gsPath = path.join(APPS_DIR, code, 'Code.gs');
   if (!fs.existsSync(gsPath)) return null;
-  engines[code] = new GasAppEngine(code, gsPath);
+  engines[code] = new GasAppEngine(code, gsPath, {
+    bridgeDispatcher,
+    onAfterRun: flushTouchedPeers
+  });
   return engines[code];
 }
 
@@ -231,6 +294,65 @@ async function mintImsSsoSession(unifiedUser) {
   return { token: sessionId, user: imsUser };
 }
 
+// Build authenticated Costing session object for sessionStorage('jsv_auth_session')
+async function mintCostSsoUser(unifiedUser) {
+  const engine = getEngine('cost');
+  if (engine) await engine.workbook.hydrate();
+
+  const roleMap = {
+    ADMIN: 'Admin',
+    EXECUTIVE: 'Admin',
+    ACCOUNTING: 'Costing',
+    PROD_MGR: 'Production',
+    PROD_SUP: 'Production',
+    PLANNER: 'Production',
+    WAREHOUSE: 'Costing',
+    SALES_MGR: 'Costing',
+    SALES: 'Costing',
+    OPERATOR: 'Production'
+  };
+
+  let costUser = null;
+  const usersSheet = engine && engine.workbook._sheets.get('users');
+  if (usersSheet && usersSheet.getLastRow() >= 2) {
+    const vals = usersSheet.getDataRange().getValues();
+    const hdr = vals[0].map((h) => String(h || '').trim().toLowerCase());
+    const idxId = hdr.indexOf('user_id');
+    const idxU = hdr.indexOf('username');
+    const idxFn = hdr.indexOf('full_name');
+    const idxRl = hdr.indexOf('role');
+    const idxEm = hdr.indexOf('email');
+    const target = String(unifiedUser.username || '').trim().toLowerCase();
+    for (let i = 1; i < vals.length; i++) {
+      const row = vals[i];
+      if (String(row[idxU] || '').trim().toLowerCase() === target) {
+        costUser = {
+          user_id: String(row[idxId] || `USR-${target.toUpperCase()}`),
+          username: String(row[idxU] || unifiedUser.username),
+          full_name: String(row[idxFn] || unifiedUser.full_name || unifiedUser.username),
+          role: String(row[idxRl] || 'Costing'),
+          email: String(row[idxEm] || unifiedUser.email || ''),
+          status: 'Active'
+        };
+        break;
+      }
+    }
+  }
+
+  if (!costUser) {
+    const uRole = String(unifiedUser.role_code || 'ACCOUNTING').toUpperCase();
+    costUser = {
+      user_id: `USR-${String(unifiedUser.username || 'USER').toUpperCase()}`,
+      username: unifiedUser.username,
+      full_name: unifiedUser.full_name || unifiedUser.username,
+      role: roleMap[uRole] || 'Costing',
+      email: unifiedUser.email || '',
+      status: 'Active'
+    };
+  }
+  return costUser;
+}
+
 // Serve exact untouched original Production index.html with Auto-SSO & google.script.run Shim
 router.get('/apps/prod', requireAuth, async (req, res) => {
   try {
@@ -300,6 +422,30 @@ router.get('/apps/ims', requireAuth, async (req, res) => {
   }
 });
 
+// Serve exact untouched original Costing index.html with Auto-SSO & google.script.run Shim
+router.get('/apps/cost', requireAuth, async (req, res) => {
+  try {
+    const htmlPath = path.join(APPS_DIR, 'cost', 'index.html');
+    if (!fs.existsSync(htmlPath)) {
+      return res.status(404).send('Costing app files not installed.');
+    }
+    const costUser = await mintCostSsoUser(req.user);
+    const ssoInit = `sessionStorage.setItem('jsv_auth_session', ${JSON.stringify(JSON.stringify(costUser))});`;
+    const shim = buildGasShimScript('cost', ssoInit);
+    let html = fs.readFileSync(htmlPath, 'utf8');
+    if (html.includes('<head>')) {
+      html = html.replace('<head>', `<head>\n${shim}`);
+    } else {
+      html = shim + html;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(html);
+  } catch (err) {
+    res.status(500).send(`Failed to load Costing app: ${err.message}`);
+  }
+});
+
 // Unified GAS RPC endpoint for all embedded legacy apps
 router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
   try {
@@ -307,6 +453,7 @@ router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
     if (!engine) {
       return res.status(404).json({ ok: false, error: `App "${req.params.app}" not found` });
     }
+    await hydrateAllEngines();
     const fn = String(req.body?.fn || '').trim();
     const args = Array.isArray(req.body?.args) ? req.body.args : [];
     if (!fn) {
@@ -323,15 +470,16 @@ router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
 // Diagnostics endpoint for admin
 router.get('/api/gas/status', requireAuth, async (_req, res) => {
   try {
+    await hydrateAllEngines();
     const prod = getEngine('prod');
     const ims = getEngine('ims');
-    if (prod) await prod.workbook.hydrate();
-    if (ims) await ims.workbook.hydrate();
+    const cost = getEngine('cost');
     res.json({
       ok: true,
       apps: {
         prod: prod ? { loaded: true, sheetCount: prod.workbook._sheets.size } : { loaded: false },
-        ims: ims ? { loaded: true, sheetCount: ims.workbook._sheets.size } : { loaded: false }
+        ims: ims ? { loaded: true, sheetCount: ims.workbook._sheets.size } : { loaded: false },
+        cost: cost ? { loaded: true, sheetCount: cost.workbook._sheets.size } : { loaded: false }
       }
     });
   } catch (err) {
@@ -341,4 +489,4 @@ router.get('/api/gas/status', requireAuth, async (_req, res) => {
 
 ensureGasTables().catch((err) => console.warn('[GAS-RUNTIME] Table init skipped:', err.message));
 
-module.exports = { router, getEngine, mintProdSsoToken, mintImsSsoSession };
+module.exports = { router, getEngine, hydrateAllEngines, mintProdSsoToken, mintImsSsoSession, mintCostSsoUser };
