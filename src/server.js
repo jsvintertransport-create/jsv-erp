@@ -6,6 +6,7 @@ const helmet = require('helmet');
 const { query } = require('./db');
 const phase2Router = require('./routes/phase2');
 const phase3Router = require('./routes/phase3');
+const { router: gasAppsRouter } = require('./routes/gasApps');
 const {
   ROLE_DEFINITIONS,
   hashPassword,
@@ -22,7 +23,7 @@ const app = express();
 const PORT = Number(process.env.PORT || 8080);
 
 app.set('trust proxy', 1);
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet({ contentSecurityPolicy: false, frameguard: { action: 'sameorigin' } }));
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -608,6 +609,7 @@ app.post('/api/express-sync/stock', async (req, res) => {
 
 app.use(phase2Router);
 app.use(phase3Router);
+app.use(gasAppsRouter);
 
 app.get('*', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));

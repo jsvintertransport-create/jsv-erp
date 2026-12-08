@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>JSV Live QR / Barcode Scanner (5B)</title>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<style>
+  :root {
+    --bg: #0F172A;
+    --card: #1E293B;
+    --border: #334155;
+    --text: #F8FAFC;
+    --muted: #94A3B8;
+    --primary: #3B82F6;
+    --success: #22C55E;
+    --danger: #EF4444;
+    --warning: #F59E0B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "IBM Plex Sans Thai", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px;
+  }
+  .wrap { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 12px; }
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  }
+  .title { font-size: 16px; font-weight: 700; margin: 0; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: rgba(34,197,94,.16); color: #86EFAC; border: 1px solid rgba(34,197,94,.35);
+    white-space: nowrap;
+  }
+  .badge.standalone { background: rgba(245,158,11,.16); color: #FDE68A; border-color: rgba(245,158,11,.35); }
+  .cam-card {
+    background: #020617; border: 1px solid var(--border); border-radius: 14px;
+    overflow: hidden; position: relative;
+  }
+  #reader { width: 100%; min-height: 290px; }
+  .flash-ok {
+    position: absolute; inset: 0; background: rgba(34,197,94,.35);
+    pointer-events: none; opacity: 0; transition: opacity .22s ease;
+  }
+  .flash-ok.show { opacity: 1; }
+  .status-bar {
+    padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    background: var(--card); border: 1px solid var(--border); text-align: center;
+  }
+  .status-bar.ok { background: rgba(34,197,94,.16); border-color: rgba(34,197,94,.45); color: #86EFAC; }
+  .status-bar.err { background: rgba(239,68,68,.16); border-color: rgba(239,68,68,.45); color: #FCA5A5; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  button, .btn-label {
+    flex: 1 1 auto; border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    cursor: pointer; text-align: center; text-decoration: none;
+  }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  button.success { background: var(--success); border-color: var(--success); color: #052E16; }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; font-size: 13px;
+  }
+  .manual-row { display: flex; gap: 8px; }
+  .manual-row input {
+    flex: 1; background: var(--card); border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: monospace;
+  }
+  .history {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
+  }
+  .history-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+  .hist-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 0; border-top: 1px solid rgba(148,163,184,.15); font-size: 13px;
+  }
+  .hist-item:first-of-type { border-top: none; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; }
+  .mini-btn { flex: 0 0 auto; padding: 4px 10px; font-size: 11px; border-radius: 7px; }
+  .d-none { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <h1 class="title">JSV Live Camera Scanner</h1>
+      <div class="sub">สแกน QR / Barcode (JOB-xxx, JMB-xxx)</div>
+    </div>
+    <span id="connBadge" class="badge">เชื่อมต่อ JSV แล้ว</span>
+  </div>
+
+  <div class="cam-card">
+    <div id="reader"></div>
+    <div id="flashOk" class="flash-ok"></div>
+  </div>
+
+  <div id="statusBar" class="status-bar">กำลังเตรียมเปิดกล้องหลัง...</div>
+
+  <div class="controls">
+    <button type="button" id="btnRestart" class="primary" onclick="startLiveCamera()">เริ่มกล้องใหม่</button>
+    <button type="button" id="btnTorch" class="d-none" onclick="toggleTorch()">เปิดไฟฉาย</button>
+    <label for="photoInput" class="btn-label">ถ่าย/เลือกรูป</label>
+    <input type="file" id="photoInput" accept="image/*" capture="environment" class="d-none" onchange="decodePhotoFallback(event)">
+    <button type="button" class="danger" onclick="closeScanner()">ปิดหน้าต่าง</button>
+  </div>
+
+  <label class="toggle-row">
+    <span>สแกนต่อเนื่อง (ไม่ปิดหน้าต่างหลังสแกน — เหมาะกับสแกน JOB แล้วต่อ Jumbo)</span>
+    <input type="checkbox" id="chkContinuous" style="width:18px;height:18px;">
+  </label>
+
+  <form class="manual-row" onsubmit="submitManualCode(event)">
+    <input type="text" id="manualCode" placeholder="พิมพ์หรือวางรหัส JOB-... / JMB-..." autocomplete="off">
+    <button type="submit" class="success" style="flex:0 0 auto;">ส่งรหัส</button>
+  </form>
+
+  <div id="historyBox" class="history d-none">
+    <div class="history-title">รายการที่สแกนล่าสุด</div>
+    <div id="historyList"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const params = new URLSearchParams(window.location.search || '');
+  const returnOrigin = params.get('returnOrigin') || '*';
+  const hasOpener = !!(window.opener && !window.opener.closed);
+  let qrScanner = null;
+  let camBusy = false;
+  let lastCode = '';
+  let lastTime = 0;
+  let torchOn = false;
+  const scannedHistory = [];
+
+  const badge = document.getElementById('connBadge');
+  if (!hasOpener && badge) {
+    badge.textContent = 'โหมดเดี่ยว (Standalone)';
+    badge.classList.add('standalone');
+  }
+
+  function setStatus(text, kind) {
+    const el = document.getElementById('statusBar');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'status-bar' + (kind ? (' ' + kind) : '');
+  }
+
+  function beep(ok) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = ok === false ? 320 : 1046;
+      gain.gain.setValueAtTime(0.16, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.15);
+      setTimeout(() => { try { ctx.close(); } catch (e) {} }, 300);
+    } catch (e) {}
+  }
+
+  function flashGreen() {
+    const fl = document.getElementById('flashOk');
+    if (!fl) return;
+    fl.classList.add('show');
+    setTimeout(() => fl.classList.remove('show'), 260);
+  }
+
+  function renderHistory() {
+    const box = document.getElementById('historyBox');
+    const list = document.getElementById('historyList');
+    if (!box || !list) return;
+    if (!scannedHistory.length) { box.classList.add('d-none'); return; }
+    box.classList.remove('d-none');
+    list.innerHTML = scannedHistory.slice(0, 6).map(item =>
+      '<div class="hist-item">' +
+      '<div><span class="mono">' + escapeHtml(item.code) + '</span> <span style="color:#94A3B8;font-size:11px;">' + escapeHtml(item.time) + '</span></div>' +
+      '<button type="button" class="mini-btn" onclick="window.__jsvResend(\'' + escapeJs(item.code) + '\')">ส่งซ้ำ/คัดลอก</button>' +
+      '</div>'
+    ).join('');
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  }
+  function escapeJs(s) {
+    return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  }
+
+  function sendCodeToJsv(rawCode, fromManual) {
+    const code = String(rawCode || '').trim();
+    if (!code) return;
+    const now = Date.now();
+    if (!fromManual && code === lastCode && (now - lastTime) < 1600) return;
+    lastCode = code;
+    lastTime = now;
+
+    beep(true);
+    flashGreen();
+    if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
+
+    const timeStr = new Date().toLocaleTimeString('th-TH', { hour12: false });
+    scannedHistory.unshift({ code, time: timeStr });
+    renderHistory();
+
+    let delivered = false;
+    if (window.opener && !window.opener.closed) {
+      try {
+        window.opener.postMessage({ type: 'JSV_SCAN_RESULT', code }, returnOrigin || '*');
+        delivered = true;
+      } catch (e1) {
+        try {
+          window.opener.postMessage({ type: 'JSV_SCAN_RESULT', code }, '*');
+          delivered = true;
+        } catch (e2) {}
+      }
+    }
+
+    if (delivered) {
+      setStatus('ส่งรหัส ' + code + ' ไปที่ระบบ JSV แล้ว!', 'ok');
+      const keepOpen = document.getElementById('chkContinuous') && document.getElementById('chkContinuous').checked;
+      if (!keepOpen) {
+        stopLiveCamera().finally(() => {
+          setTimeout(() => { try { window.close(); } catch (e) {} }, 450);
+        });
+      }
+    } else {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).catch(() => {});
+      }
+      setStatus('สแกนได้: ' + code + ' (คัดลอกลงคลิปบอร์ดแล้ว)', 'ok');
+    }
+  }
+
+  window.__jsvResend = function(code) {
+    sendCodeToJsv(code, true);
+  };
+
+  async function stopLiveCamera() {
+    torchOn = false;
+    const btnT = document.getElementById('btnTorch');
+    if (btnT) btnT.classList.add('d-none');
+    if (qrScanner) {
+      const inst = qrScanner;
+      qrScanner = null;
+      try {
+        const st = typeof inst.getState === 'function' ? inst.getState() : 2;
+        if (st === 2 || st === 3) await inst.stop();
+      } catch (e) {}
+      try { inst.clear(); } catch (e) {}
+    }
+    const rEl = document.getElementById('reader');
+    if (rEl) rEl.innerHTML = '';
+  }
+
+  async function checkTorchSupport() {
+    try {
+      if (!qrScanner || typeof qrScanner.getRunningTrackCapabilities !== 'function') return;
+      const caps = qrScanner.getRunningTrackCapabilities();
+      if (caps && caps.torch) {
+        const btnT = document.getElementById('btnTorch');
+        if (btnT) {
+          btnT.textContent = 'เปิดไฟฉาย';
+          btnT.classList.remove('d-none');
+        }
+      }
+    } catch (e) {}
+  }
+
+  window.toggleTorch = async function() {
+    if (!qrScanner || typeof qrScanner.applyVideoConstraints !== 'function') return;
+    try {
+      torchOn = !torchOn;
+      await qrScanner.applyVideoConstraints({ advanced: [{ torch: torchOn }] });
+      const btnT = document.getElementById('btnTorch');
+      if (btnT) btnT.textContent = torchOn ? 'ปิดไฟฉาย' : 'เปิดไฟฉาย';
+    } catch (e) {
+      torchOn = false;
+    }
+  };
+
+  window.startLiveCamera = async function() {
+    if (camBusy) return;
+    camBusy = true;
+    try {
+      await stopLiveCamera();
+      if (typeof Html5Qrcode === 'undefined') {
+        setStatus('ไม่สามารถโหลดไลบรารีสแกนได้ กรุณาตรวจอินเทอร์เน็ต', 'err');
+        return;
+      }
+      setStatus('กำลังเปิดกล้อง... (กรุณากดอนุญาตใช้กล้องหากเบราว์เซอร์ถาม)', '');
+      const cfg = {
+        fps: 12,
+        qrbox: function(vw, vh) {
+          const s = Math.floor(Math.min(vw, vh) * 0.72);
+          return { width: Math.max(180, Math.min(300, s)), height: Math.max(150, Math.min(260, s)) };
+        }
+      };
+      const onHit = (decodedText) => sendCodeToJsv(decodedText, false);
+
+      let camTarget = { facingMode: 'environment' };
+      try {
+        const cams = await Html5Qrcode.getCameras();
+        if (cams && cams.length) {
+          const back = cams.find(c => /back|rear|environment/i.test(String(c.label || ''))) || cams[cams.length - 1];
+          if (back && back.id) camTarget = back.id;
+        }
+      } catch (eList) {}
+
+      try {
+        qrScanner = new Html5Qrcode('reader');
+        await qrScanner.start(camTarget, cfg, onHit);
+      } catch (eFirst) {
+        // Always destroy & create a brand-new Html5Qrcode instance to avoid "already under transition"
+        await stopLiveCamera();
+        await new Promise(r => setTimeout(r, 250));
+        qrScanner = new Html5Qrcode('reader');
+        await qrScanner.start({ facingMode: 'user' }, cfg, onHit);
+      }
+      setStatus('กล้องพร้อมแล้ว — ส่องไปที่ QR Code หรือบาร์โค้ดได้เลย', 'ok');
+      setTimeout(checkTorchSupport, 600);
+    } catch (err) {
+      await stopLiveCamera();
+      setStatus('เปิดกล้องสดไม่สำเร็จ: ' + ((err && err.message) || err) + ' — ใช้ปุ่ม "ถ่าย/เลือกรูป" หรือพิมพ์รหัสด้านล่างแทนได้', 'err');
+    } finally {
+      camBusy = false;
+    }
+  };
+
+  window.decodePhotoFallback = async function(ev) {
+    const file = ev && ev.target && ev.target.files && ev.target.files[0];
+    if (ev && ev.target) ev.target.value = '';
+    if (!file) return;
+    setStatus('กำลังอ่านรหัสจากภาพ...', '');
+    try {
+      let decoded = '';
+      if (typeof jsQR === 'function') {
+        const bmp = await createImageBitmap(file);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        for (const maxD of [1200, 800]) {
+          const sc = Math.min(1, maxD / Math.max(bmp.width, bmp.height));
+          canvas.width = Math.round(bmp.width * sc);
+          canvas.height = Math.round(bmp.height * sc);
+          ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          const idata = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const hit = jsQR(idata.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+          if (hit && hit.data) { decoded = String(hit.data).trim(); break; }
+        }
+        try { bmp.close(); } catch (e) {}
+      }
+      if (!decoded && typeof Html5Qrcode !== 'undefined') {
+        const tmp = document.createElement('div');
+        tmp.id = 'tmpPhoto_' + Date.now();
+        tmp.className = 'd-none';
+        document.body.appendChild(tmp);
+        const inst = new Html5Qrcode(tmp.id);
+        try { decoded = String(await inst.scanFile(file, false) || '').trim(); }
+        finally { try { inst.clear(); } catch (e) {} tmp.remove(); }
+      }
+      if (!decoded) throw new Error('ไม่พบ QR / บาร์โค้ดในภาพ');
+      sendCodeToJsv(decoded, true);
+    } catch (err) {
+      beep(false);
+      setStatus('อ่านภาพไม่สำเร็จ: ' + ((err && err.message) || err), 'err');
+    }
+  };
+
+  window.submitManualCode = function(ev) {
+    ev.preventDefault();
+    const inp = document.getElementById('manualCode');
+    if (!inp || !inp.value.trim()) return;
+    sendCodeToJsv(inp.value.trim(), true);
+    inp.value = '';
+  };
+
+  window.closeScanner = function() {
+    stopLiveCamera().finally(() => {
+      try { window.close(); } catch (e) {}
+    });
+  };
+
+  window.addEventListener('beforeunload', () => { stopLiveCamera(); });
+  window.addEventListener('DOMContentLoaded', () => { startLiveCamera(); });
+})();
+</script>
+</body>
+</html>

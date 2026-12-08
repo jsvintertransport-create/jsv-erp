@@ -1,0 +1,221 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const { requireAuth } = require('../auth');
+const { ensureGasTables, GasAppEngine } = require('../gas/runtime');
+
+const router = express.Router();
+
+const APPS_DIR = path.join(__dirname, '..', '..', 'apps');
+const engines = {};
+
+function getEngine(appCode) {
+  const code = String(appCode || '').toLowerCase();
+  if (engines[code]) return engines[code];
+  const gsPath = path.join(APPS_DIR, code, 'Code.gs');
+  if (!fs.existsSync(gsPath)) return null;
+  engines[code] = new GasAppEngine(code, gsPath);
+  return engines[code];
+}
+
+// Build browser shim for google.script.run -> POST /api/gas/:app/rpc
+function buildGasShimScript(appCode, ssoInitCode = '') {
+  return `<script>
+(function(){
+  try { ${ssoInitCode} } catch (e) { console.warn('SSO init:', e); }
+  function makeRunner(state) {
+    return new Proxy({}, {
+      get: function(_t, prop) {
+        if (prop === 'withSuccessHandler') {
+          return function(fn) { return makeRunner(Object.assign({}, state, { onSuccess: fn })); };
+        }
+        if (prop === 'withFailureHandler') {
+          return function(fn) { return makeRunner(Object.assign({}, state, { onFailure: fn })); };
+        }
+        if (prop === 'withUserObject') {
+          return function(obj) { return makeRunner(Object.assign({}, state, { userObj: obj })); };
+        }
+        return function() {
+          var args = Array.prototype.slice.call(arguments);
+          fetch('/api/gas/${appCode}/rpc', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fn: String(prop), args: args })
+          })
+          .then(function(r) { return r.json().then(function(d){ return { status: r.status, data: d }; }); })
+          .then(function(res) {
+            if (res.status === 401) {
+              if (window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'JSV_SSO_EXPIRED' }, '*');
+              }
+              throw new Error((res.data && res.data.error) || 'Session expired');
+            }
+            if (!res.data || res.data.ok !== true) {
+              throw new Error((res.data && res.data.error) || 'Server error');
+            }
+            if (typeof state.onSuccess === 'function') {
+              state.onSuccess(res.data.result, state.userObj);
+            }
+          })
+          .catch(function(err) {
+            if (typeof state.onFailure === 'function') {
+              state.onFailure(err, state.userObj);
+            } else {
+              console.error('[GAS Shim Error]', prop, err);
+            }
+          });
+        };
+      }
+    });
+  }
+  window.google = window.google || {};
+  window.google.script = window.google.script || {};
+  window.google.script.run = makeRunner({});
+})();
+</script>`;
+}
+
+// Mint an authenticated Production GAS session in CacheService so index.html skips inner login
+async function mintProdSsoToken(unifiedUser) {
+  const engine = getEngine('prod');
+  if (!engine) return '';
+  await engine.workbook.hydrate();
+
+  // Try matching existing Production Users sheet record so UserID / Department / RoleCode match 100%
+  let prodUser = null;
+  const usersSheet = engine.workbook._sheets.get('Users');
+  if (usersSheet && usersSheet.getLastRow() >= 2) {
+    const vals = usersSheet.getDataRange().getValues();
+    const hdr = vals[0].map((h) => String(h || '').trim());
+    const idxU = hdr.indexOf('Username');
+    const idxId = hdr.indexOf('UserID');
+    const idxFn = hdr.indexOf('FullName');
+    const idxEm = hdr.indexOf('Email');
+    const idxDp = hdr.indexOf('Department');
+    const idxRl = hdr.indexOf('RoleCode');
+    const idxSt = hdr.indexOf('Status');
+    const target = String(unifiedUser.username || '').trim().toLowerCase();
+    for (let i = 1; i < vals.length; i++) {
+      const row = vals[i];
+      if (String(row[idxU] || '').trim().toLowerCase() === target) {
+        prodUser = {
+          UserID: String(row[idxId] || `USR-${target.toUpperCase()}`),
+          Username: String(row[idxU] || unifiedUser.username),
+          FullName: String(row[idxFn] || unifiedUser.full_name || unifiedUser.username),
+          Email: String(row[idxEm] || unifiedUser.email || ''),
+          Department: String(row[idxDp] || unifiedUser.sales_zone || 'Management'),
+          RoleCode: String(row[idxRl] || unifiedUser.role_code || 'ADMIN').toUpperCase(),
+          Status: String(row[idxSt] || 'ACTIVE').toUpperCase(),
+          MustChangePassword: false
+        };
+        break;
+      }
+    }
+  }
+
+  if (!prodUser) {
+    prodUser = {
+      UserID: `USR-${String(unifiedUser.user_id || unifiedUser.username).slice(0, 12)}`,
+      Username: unifiedUser.username,
+      FullName: unifiedUser.full_name || unifiedUser.username,
+      Email: unifiedUser.email || '',
+      Department: unifiedUser.sales_zone || 'JSV Cloud',
+      RoleCode: String(unifiedUser.role_code || 'SALES').toUpperCase(),
+      Status: 'ACTIVE',
+      MustChangePassword: false
+    };
+  }
+
+  const token = `SSO-${crypto.randomUUID()}-${crypto.randomBytes(8).toString('hex')}`;
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const expiresAtMs = Date.now() + 12 * 3600 * 1000;
+
+  engine.putCache(
+    'PROD_SES_' + tokenHash,
+    JSON.stringify({ user: prodUser, expiresAtMs }),
+    12 * 3600
+  );
+  return token;
+}
+
+// Serve exact untouched original Production index.html with Auto-SSO & google.script.run Shim
+router.get('/apps/prod', requireAuth, async (req, res) => {
+  try {
+    const htmlPath = path.join(APPS_DIR, 'prod', 'index.html');
+    if (!fs.existsSync(htmlPath)) {
+      return res.status(404).send('Production app files not installed.');
+    }
+    const ssoToken = await mintProdSsoToken(req.user);
+    const ssoInit = `sessionStorage.setItem('JSV_PROD_TOKEN', ${JSON.stringify(ssoToken)});`;
+    const shim = buildGasShimScript('prod', ssoInit);
+    let html = fs.readFileSync(htmlPath, 'utf8');
+    // Inject shim immediately after <head> so window.google.script.run & JSV_PROD_TOKEN exist before any app script runs
+    if (html.includes('<head>')) {
+      html = html.replace('<head>', `<head>\n${shim}`);
+    } else {
+      html = shim + html;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(html);
+  } catch (err) {
+    res.status(500).send(`Failed to load Production app: ${err.message}`);
+  }
+});
+
+router.get('/apps/prod/scanner', requireAuth, async (req, res) => {
+  try {
+    const htmlPath = path.join(APPS_DIR, 'prod', 'scanner.html');
+    if (!fs.existsSync(htmlPath)) return res.status(404).send('Scanner not found');
+    const ssoToken = await mintProdSsoToken(req.user);
+    const shim = buildGasShimScript('prod', `sessionStorage.setItem('JSV_PROD_TOKEN', ${JSON.stringify(ssoToken)});`);
+    let html = fs.readFileSync(htmlPath, 'utf8');
+    html = html.includes('<head>') ? html.replace('<head>', `<head>\n${shim}`) : shim + html;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+// Unified GAS RPC endpoint for all embedded legacy apps
+router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
+  try {
+    const engine = getEngine(req.params.app);
+    if (!engine) {
+      return res.status(404).json({ ok: false, error: `App "${req.params.app}" not found` });
+    }
+    const fn = String(req.body?.fn || '').trim();
+    const args = Array.isArray(req.body?.args) ? req.body.args : [];
+    if (!fn) {
+      return res.status(400).json({ ok: false, error: 'Missing RPC function name' });
+    }
+    const result = await engine.runFunction(fn, args, req.user?.email || '');
+    res.json({ ok: true, result });
+  } catch (err) {
+    console.error(`[GAS RPC:${req.params.app}]`, err);
+    res.status(500).json({ ok: false, error: err.message || String(err) });
+  }
+});
+
+// Diagnostics endpoint for admin
+router.get('/api/gas/status', requireAuth, async (_req, res) => {
+  try {
+    const prod = getEngine('prod');
+    if (prod) await prod.workbook.hydrate();
+    res.json({
+      ok: true,
+      apps: {
+        prod: prod ? { loaded: true, sheetCount: prod.workbook._sheets.size } : { loaded: false }
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+ensureGasTables().catch((err) => console.warn('[GAS-RUNTIME] Table init skipped:', err.message));
+
+module.exports = { router, getEngine };

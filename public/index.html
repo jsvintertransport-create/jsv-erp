@@ -504,6 +504,80 @@
       .print-bar { display: none !important; }
       .print-scroll { padding: 0 !important; background: #fff !important; overflow: visible !important; }
     }
+
+    /* ================= UNIFIED SSO TOP SWITCHER BAR ================= */
+    #ssoBar {
+      height: 48px;
+      background: linear-gradient(90deg, #0b1120 0%, #172554 55%, #0f172a 100%);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .sso-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+    .sso-brand-badge {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: linear-gradient(135deg, #3b82f6, #10b981);
+      display: grid; place-items: center; font-size: 11px; font-weight: 800;
+    }
+    .sso-tabs { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 0; }
+    .sso-tab {
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06);
+      color: #cbd5e1;
+      padding: 6px 12px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+    .sso-tab:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    .sso-tab.active { background: #2563eb; border-color: #60a5fa; color: #fff; font-weight: 600; }
+    .sso-tab .pill-live { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(16,185,129,0.25); color: #6ee7b7; }
+    .sso-tab .pill-next { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148,163,184,0.22); color: #cbd5e1; }
+    .sso-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 12px; }
+    .sso-user-chip { color: #93c5fd; font-weight: 500; }
+    .sso-btn {
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.08);
+      color: #e2e8f0;
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .sso-btn:hover { background: rgba(255,255,255,0.18); }
+    .sso-btn.danger { border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+    #legacyFrameHost {
+      width: 100%;
+      height: calc(100vh - 48px);
+      background: #f1f5f9;
+      display: none;
+    }
+    #legacyFrameHost iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: none;
+    }
+    #legacyFrameHost iframe.active-frame { display: block; }
+    #unifiedShellLayout { min-height: calc(100vh - 48px); }
+    #unifiedShellLayout .sidebar { height: calc(100vh - 48px); top: 48px; }
+    #unifiedShellLayout .topbar { top: 48px; }
+    @media (max-width: 760px) {
+      .sso-user-chip, .sso-brand-text { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -545,7 +619,26 @@
 
 <!-- ==================== UNIFIED APP SHELL ==================== -->
 <section id="appShell">
-  <div class="layout">
+  <header id="ssoBar">
+    <div class="sso-brand">
+      <div class="sso-brand-badge">JSV</div>
+      <span class="sso-brand-text">JSV Cloud SSO</span>
+    </div>
+    <div class="sso-tabs" id="ssoTabs"></div>
+    <div class="sso-right">
+      <span class="sso-user-chip" id="ssoUserChip">-</span>
+      <button class="sso-btn" type="button" onclick="openChangePassModal()">🔑 รหัสผ่าน</button>
+      <button class="sso-btn danger" type="button" onclick="doLogout()">ออก</button>
+    </div>
+  </header>
+
+  <div id="legacyFrameHost">
+    <iframe id="frame-prod" title="JSV Production & Sales"></iframe>
+    <iframe id="frame-ims" title="JSV IMS Warehouse"></iframe>
+    <iframe id="frame-cost" title="JSV Costing"></iframe>
+  </div>
+
+  <div class="layout" id="unifiedShellLayout" style="display:none;">
     <aside class="sidebar" id="sidebar">
       <div class="sb-head">
         <div class="sb-logo">JSV</div>
@@ -674,9 +767,77 @@ function showApp(user) {
   document.getElementById('appShell').style.display = 'block';
   document.getElementById('sbUserName').textContent = user.full_name;
   document.getElementById('sbUserRole').textContent = `${user.role_label} (@${user.username})`;
+  document.getElementById('ssoUserChip').textContent = `${user.full_name} (${user.role_code})`;
+  renderSsoTabs();
   renderSidebar();
-  navigate('dashboard');
+  // Default to full original Production & Sales app if allowed, otherwise unified admin/wms
+  if (hasModule('sales_mes')) {
+    switchSsoApp('prod');
+  } else if (hasModule('wms')) {
+    switchSsoApp('portal', 'wms');
+  } else if (hasModule('costing_finance')) {
+    switchSsoApp('portal', 'finance');
+  } else {
+    switchSsoApp('portal', 'dashboard');
+  }
 }
+
+STATE.ssoApp = 'prod';
+function renderSsoTabs() {
+  const tabs = [
+    { id: 'prod', label: '🏭 ผลิต & ขาย (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('sales_mes') },
+    { id: 'ims_next', label: '📦 คลังสินค้า IMS', pill: 'Step 3', pillCls: 'pill-next', show: hasModule('wms') },
+    { id: 'cost_next', label: '🧮 ต้นทุน Costing', pill: 'Step 4', pillCls: 'pill-next', show: hasModule('costing_finance') },
+    { id: 'portal', label: '⚙️ จัดการผู้ใช้กลาง & AR/AP', pill: 'Cloud', pillCls: 'pill-live', show: true }
+  ];
+  document.getElementById('ssoTabs').innerHTML = tabs
+    .filter((t) => t.show)
+    .map((t) => `
+      <button type="button" class="sso-tab ${STATE.ssoApp === t.id ? 'active' : ''}" onclick="switchSsoApp('${t.id}')">
+        <span>${esc(t.label)}</span>
+        <span class="${t.pillCls}">${esc(t.pill)}</span>
+      </button>
+    `).join('');
+}
+
+function switchSsoApp(appId, portalView = null) {
+  STATE.ssoApp = appId;
+  renderSsoTabs();
+  const host = document.getElementById('legacyFrameHost');
+  const portal = document.getElementById('unifiedShellLayout');
+  const frames = host.querySelectorAll('iframe');
+  frames.forEach((f) => f.classList.remove('active-frame'));
+
+  if (appId === 'prod') {
+    portal.style.display = 'none';
+    host.style.display = 'block';
+    const fr = document.getElementById('frame-prod');
+    if (!fr.getAttribute('src')) fr.src = '/apps/prod';
+    fr.classList.add('active-frame');
+    return;
+  }
+  if (appId === 'ims_next') {
+    host.style.display = 'none';
+    portal.style.display = 'flex';
+    navigate('wms');
+    return;
+  }
+  if (appId === 'cost_next') {
+    host.style.display = 'none';
+    portal.style.display = 'flex';
+    navigate('finance');
+    return;
+  }
+  host.style.display = 'none';
+  portal.style.display = 'flex';
+  navigate(portalView || (hasModule('admin') ? 'users' : 'dashboard'));
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.data && ev.data.type === 'JSV_SSO_EXPIRED') {
+    showLogin();
+  }
+});
 
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -708,6 +869,10 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 
 async function doLogout() {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+  ['frame-prod', 'frame-ims', 'frame-cost'].forEach((id) => {
+    const f = document.getElementById(id);
+    if (f) f.removeAttribute('src');
+  });
   showLogin();
   showToast('ออกจากระบบเรียบร้อยแล้ว');
 }
