@@ -1,0 +1,220 @@
+const crypto = require('crypto');
+
+const COOKIE_NAME = 'jsv_erp_token';
+const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
+
+const ROLE_DEFINITIONS = {
+  ADMIN: {
+    code: 'ADMIN',
+    label: 'ผู้ดูแลระบบ (Admin)',
+    modules: ['dashboard', 'sales_mes', 'wms', 'costing_finance', 'admin']
+  },
+  EXECUTIVE: {
+    code: 'EXECUTIVE',
+    label: 'ผู้บริหาร (Executive)',
+    modules: ['dashboard', 'sales_mes', 'wms', 'costing_finance']
+  },
+  SALES_MGR: {
+    code: 'SALES_MGR',
+    label: 'ผู้จัดการฝ่ายขาย',
+    modules: ['dashboard', 'sales_mes', 'wms']
+  },
+  SALES: {
+    code: 'SALES',
+    label: 'พนักงานขาย',
+    modules: ['dashboard', 'sales_mes']
+  },
+  PLANNER: {
+    code: 'PLANNER',
+    label: 'วางแผนผลิต (Planner)',
+    modules: ['dashboard', 'sales_mes', 'wms']
+  },
+  PROD_MGR: {
+    code: 'PROD_MGR',
+    label: 'ผู้จัดการฝ่ายผลิต',
+    modules: ['dashboard', 'sales_mes', 'wms']
+  },
+  PROD_SUP: {
+    code: 'PROD_SUP',
+    label: 'หัวหน้างานผลิต',
+    modules: ['dashboard', 'sales_mes']
+  },
+  OPERATOR: {
+    code: 'OPERATOR',
+    label: 'พนักงานเครื่องจักร',
+    modules: ['dashboard', 'sales_mes']
+  },
+  WAREHOUSE: {
+    code: 'WAREHOUSE',
+    label: 'เจ้าหน้าที่คลังสินค้า (WMS)',
+    modules: ['dashboard', 'wms']
+  },
+  ACCOUNTING: {
+    code: 'ACCOUNTING',
+    label: 'บัญชี / ต้นทุน (Costing & AR/AP)',
+    modules: ['dashboard', 'costing_finance', 'wms']
+  }
+};
+
+function getAuthSecret() {
+  return process.env.AUTH_SECRET || process.env.SYNC_API_KEY || 'jsv-erp-dev-secret-2026';
+}
+
+function hashPassword(plainPassword) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plainPassword), salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyPassword(plainPassword, storedHash) {
+  if (!storedHash || typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith('scrypt:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return false;
+    const [, salt, keyHex] = parts;
+    const derived = crypto.scryptSync(String(plainPassword), salt, 64);
+    const keyBuf = Buffer.from(keyHex, 'hex');
+    if (derived.length !== keyBuf.length) return false;
+    return crypto.timingSafeEqual(derived, keyBuf);
+  }
+  // Fallback for legacy SHA-256 hashes if migrated from GAS
+  const sha = crypto.createHash('sha256').update(String(plainPassword)).digest('hex');
+  return sha.toLowerCase() === storedHash.toLowerCase();
+}
+
+function b64url(input) {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function fromB64url(str) {
+  const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+  return Buffer.from(str.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+}
+
+function signToken(payload, ttlSeconds = TOKEN_TTL_SECONDS) {
+  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const now = Math.floor(Date.now() / 1000);
+  const body = b64url(JSON.stringify({ ...payload, iat: now, exp: now + ttlSeconds }));
+  const sig = crypto
+    .createHmac('sha256', getAuthSecret())
+    .update(`${header}.${body}`)
+    .digest('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  return `${header}.${body}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [header, body, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getAuthSecret())
+    .update(`${header}.${body}`)
+    .digest('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(fromB64url(body));
+    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function extractToken(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  const cookies = parseCookies(req);
+  return cookies[COOKIE_NAME] || null;
+}
+
+function setAuthCookie(res, req, token, maxAgeSeconds = TOKEN_TTL_SECONDS) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+  const attrs = [
+    `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSeconds}`
+  ];
+  if (isHttps) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearAuthCookie(res) {
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+}
+
+function getRoleMeta(roleCode) {
+  return ROLE_DEFINITIONS[String(roleCode || '').toUpperCase()] || {
+    code: String(roleCode || 'SALES').toUpperCase(),
+    label: String(roleCode || 'พนักงาน'),
+    modules: ['dashboard']
+  };
+}
+
+function requireAuth(req, res, next) {
+  const token = extractToken(req);
+  const payload = verifyToken(token);
+  if (!payload) {
+    return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อนใช้งาน (Unauthorized)' });
+  }
+  req.user = payload;
+  next();
+}
+
+function requireModule(moduleName) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized' });
+    }
+    const meta = getRoleMeta(req.user.role_code);
+    if (meta.modules.includes(moduleName) || req.user.role_code === 'ADMIN') {
+      return next();
+    }
+    return res.status(403).json({ ok: false, error: 'คุณไม่มีสิทธิ์เข้าถึงเมนูนี้ (Forbidden)' });
+  };
+}
+
+module.exports = {
+  COOKIE_NAME,
+  ROLE_DEFINITIONS,
+  hashPassword,
+  verifyPassword,
+  signToken,
+  verifyToken,
+  setAuthCookie,
+  clearAuthCookie,
+  getRoleMeta,
+  requireAuth,
+  requireModule
+};

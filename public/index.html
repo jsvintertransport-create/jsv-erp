@@ -1,122 +1,1381 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JSV ERP Unified Platform (Neon + Cloud Run)</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JSV Unified ERP — Cloud Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'IBM Plex Sans Thai', sans-serif; background: #f8fafc; color: #0f172a; }
-    .hero { background: linear-gradient(125deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%); color: #fff; border-radius: 16px; }
-    .tabular { font-variant-numeric: tabular-nums; }
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --sidebar: #0f172a;
+      --sidebar-hover: #1e293b;
+      --sidebar-active: #2563eb;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #ef4444;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Prompt', 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    button, input, select, textarea { font-family: inherit; }
+
+    /* ================= LOGIN SCREEN ================= */
+    #loginView {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(37,99,235,0.35), transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(16,185,129,0.28), transparent 45%),
+        linear-gradient(135deg, #0b1120 0%, #172554 55%, #0f172a 100%);
+    }
+    .login-card {
+      width: 100%;
+      max-width: 430px;
+      background: rgba(255,255,255,0.09);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 22px;
+      padding: 34px 30px;
+      color: #fff;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    }
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .login-logo {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #3b82f6, #10b981);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 10px 24px rgba(37,99,235,0.4);
+    }
+    .login-brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .login-brand p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
+    .login-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(16,185,129,0.16);
+      border: 1px solid rgba(16,185,129,0.4);
+      color: #a7f3d0;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      margin-bottom: 22px;
+    }
+    .login-field { margin-bottom: 16px; }
+    .login-field label { display: block; font-size: 13px; color: #e2e8f0; margin-bottom: 6px; }
+    .login-field input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(15,23,42,0.55);
+      color: #fff;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .login-field input:focus { border-color: #60a5fa; }
+    .login-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: #cbd5e1;
+      margin-bottom: 20px;
+    }
+    .btn-login {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 10px 24px rgba(37,99,235,0.35);
+    }
+    .btn-login:hover { filter: brightness(1.08); }
+    .btn-login:disabled { opacity: 0.6; cursor: wait; }
+    .login-error {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(239,68,68,0.18);
+      border: 1px solid rgba(239,68,68,0.45);
+      color: #fecaca;
+      font-size: 13px;
+      display: none;
+    }
+    .login-foot {
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 11.5px;
+      color: #94a3b8;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* ================= APP SHELL ================= */
+    #appShell { display: none; min-height: 100vh; }
+    .layout { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 268px;
+      background: var(--sidebar);
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      z-index: 40;
+    }
+    .sb-head {
+      padding: 20px 18px 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .sb-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #3b82f6, #10b981);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 15px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .sb-title { font-weight: 700; font-size: 15px; color: #fff; line-height: 1.2; }
+    .sb-sub { font-size: 11px; color: #94a3b8; }
+    .sb-nav { padding: 12px 10px 24px; flex: 1; }
+    .nav-group {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #64748b;
+      padding: 14px 12px 6px;
+    }
+    .nav-btn {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 10px 12px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-align: left;
+      margin-bottom: 2px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: var(--sidebar-hover); color: #fff; }
+    .nav-btn.active { background: var(--sidebar-active); color: #fff; font-weight: 600; }
+    .nav-btn .left { display: flex; align-items: center; gap: 9px; }
+    .badge-soon {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148,163,184,0.16);
+      color: #94a3b8;
+    }
+    .badge-live {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16,185,129,0.2);
+      color: #6ee7b7;
+    }
+    .sb-user {
+      padding: 14px 16px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      background: rgba(2,6,23,0.45);
+    }
+    .sb-user-name { font-size: 13.5px; font-weight: 600; color: #fff; }
+    .sb-user-role { font-size: 11.5px; color: #93c5fd; margin-top: 2px; }
+    .sb-user-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .sb-mini-btn {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.05);
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+    .sb-mini-btn:hover { background: rgba(255,255,255,0.12); }
+    .sb-mini-btn.danger { border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+
+    /* ================= MAIN CONTENT ================= */
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .menu-toggle {
+      display: none;
+      border: 1px solid var(--border);
+      background: #fff;
+      border-radius: 9px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    .page-title { font-size: 17px; font-weight: 700; margin: 0; }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); display: inline-block; }
+    .content { padding: 22px 24px 40px; max-width: 1420px; width: 100%; margin: 0 auto; }
+
+    /* ================= HERO CLOCK BANNER (STYLE 1) ================= */
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0f766e 100%);
+      color: #fff;
+      border-radius: 18px;
+      padding: 24px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      box-shadow: 0 14px 32px rgba(15,23,42,0.16);
+      margin-bottom: 20px;
+    }
+    .hero h2 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
+    .hero p { margin: 0; color: #cbd5e1; font-size: 13.5px; }
+    .hero-clock-box {
+      background: rgba(255,255,255,0.11);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 16px;
+      padding: 14px 20px;
+      text-align: right;
+      min-width: 220px;
+    }
+    .hero-time { font-family: 'Inter', monospace; font-size: 30px; font-weight: 700; letter-spacing: 1px; line-height: 1.1; }
+    .hero-date { font-size: 12.5px; color: #e2e8f0; margin-top: 4px; }
+    .shift-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      background: rgba(16,185,129,0.22);
+      color: #a7f3d0;
+      border: 1px solid rgba(16,185,129,0.45);
+    }
+
+    /* ================= CARDS & TABLES ================= */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: 0 2px 8px rgba(15,23,42,0.03);
+    }
+    .kpi-label { font-size: 12.5px; color: var(--muted); }
+    .kpi-val { font-size: 26px; font-weight: 700; margin: 6px 0 4px; color: var(--text); }
+    .kpi-sub { font-size: 12px; color: #059669; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 8px rgba(15,23,42,0.03);
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .card-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .input, .select {
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 13.5px;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--primary); }
+    .btn {
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn:hover { background: #f8fafc; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; color: #475569; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+    tr:hover td { background: #f8fafc; }
+    .tag {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .tag-blue { background: #dbeafe; color: #1e40af; }
+    .tag-green { background: #d1fae5; color: #065f46; }
+    .tag-amber { background: #fef3c7; color: #92400e; }
+    .tag-red { background: #fee2e2; color: #991b1b; }
+    .tag-gray { background: #e2e8f0; color: #334155; }
+
+    .roadmap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+    }
+    .phase-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      background: #f8fafc;
+    }
+    .phase-box.active { background: #eff6ff; border-color: #93c5fd; }
+    .phase-box h4 { margin: 0 0 6px; font-size: 14px; }
+    .phase-box p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+    /* ================= MODAL ================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15,23,42,0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 540px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 22px 24px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.3);
+    }
+    .modal h3 { margin: 0 0 16px; font-size: 17px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-full { grid-column: 1 / -1; }
+    .field label { display: block; font-size: 12.5px; color: #475569; margin-bottom: 4px; font-weight: 500; }
+    .field input, .field select, .field textarea { width: 100%; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+      z-index: 200;
+      display: none;
+    }
+
+    @media (max-width: 900px) {
+      .sidebar { position: fixed; left: -280px; transition: left 0.2s; }
+      .sidebar.open { left: 0; }
+      .menu-toggle { display: inline-block; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
-<body class="p-3 p-md-4">
-  <div class="container-xl">
-    <div class="hero p-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm">
+<body>
+
+<!-- ==================== UNIFIED SINGLE LOGIN VIEW ==================== -->
+<section id="loginView">
+  <form class="login-card" id="loginForm">
+    <div class="login-brand">
+      <div class="login-logo">JSV</div>
       <div>
-        <div class="small text-white-50 fw-semibold">JSV INTERPRODUCTS CO., LTD.</div>
-        <h4 class="fw-bold mb-1">JSV Unified ERP / MES / WMS / Costing / AR-AP</h4>
-        <div class="small text-white-50">Neon PostgreSQL (Singapore) + Google Cloud Run (Auto-Deploy from GitHub)</div>
+        <h1>JSV Unified ERP</h1>
+        <p>Sales & MES · WMS · Costing & AR/AP</p>
       </div>
-      <div id="dbStatusBadge" class="badge bg-warning text-dark px-3 py-2 fs-6">กำลังตรวจสอบฐานข้อมูล Neon...</div>
     </div>
+    <div class="login-pill">
+      <span class="dot"></span> Single Sign-On · เข้าระบบเดียวครบทั้ง 3 ระบบ
+    </div>
+    <div class="login-field">
+      <label for="loginUser">ชื่อผู้ใช้งาน (Username)</label>
+      <input id="loginUser" type="text" placeholder="เช่น admin" autocomplete="username" required />
+    </div>
+    <div class="login-field">
+      <label for="loginPass">รหัสผ่าน (Password)</label>
+      <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password" required />
+    </div>
+    <div class="login-row">
+      <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+        <input id="loginRemember" type="checkbox" checked /> จดจำการเข้าสู่ระบบ 7 วัน
+      </label>
+    </div>
+    <button class="btn-login" id="btnLogin" type="submit">เข้าสู่ระบบ JSV Cloud ERP</button>
+    <div class="login-error" id="loginError"></div>
+    <div class="login-foot">
+      <span>JSV Interproducts Co., Ltd.</span>
+      <span id="loginDbStatus">กำลังตรวจสอบ Cloud DB...</span>
+    </div>
+  </form>
+</section>
 
-    <div class="row g-3 mb-4" id="cashflowRow"></div>
-
-    <div class="card border-0 shadow-sm rounded-4 p-3">
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <h6 class="fw-bold mb-0">ยอดสต็อก 3 ช่อง (Physical / Committed / Available) เทียบ Express</h6>
-        <div class="btn-group btn-group-sm" role="group">
-          <button class="btn btn-primary" onclick="loadStock('ALL')">ทุกคลัง</button>
-          <button class="btn btn-outline-primary" onclick="loadStock('WH-01')">WH-01</button>
-          <button class="btn btn-outline-primary" onclick="loadStock('WH-02')">WH-02</button>
-          <button class="btn btn-outline-primary" onclick="loadStock('WH-03')">WH-03</button>
+<!-- ==================== UNIFIED APP SHELL ==================== -->
+<section id="appShell">
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-head">
+        <div class="sb-logo">JSV</div>
+        <div>
+          <div class="sb-title">JSV Unified ERP</div>
+          <div class="sb-sub">Cloud Run + Neon DB</div>
         </div>
       </div>
-      <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle small mb-0">
-          <thead class="table-light">
-            <tr>
-              <th>คลัง</th><th>รหัสสินค้า</th><th>Express SKU</th><th>รายการ</th>
-              <th class="text-end">คงเหลือจริง (Physical)</th>
-              <th class="text-end">รอขึ้นรถ (Committed)</th>
-              <th class="text-end text-success">พร้อมขาย (Available)</th>
-              <th class="text-end">ยอด Express</th>
-              <th class="text-end">ผลต่าง (Diff)</th>
-            </tr>
-          </thead>
-          <tbody id="stockTbody"><tr><td colspan="9" class="text-center text-muted py-4">กำลังโหลดข้อมูล...</td></tr></tbody>
+      <nav class="sb-nav" id="sidebarNav"></nav>
+      <div class="sb-user">
+        <div class="sb-user-name" id="sbUserName">-</div>
+        <div class="sb-user-role" id="sbUserRole">-</div>
+        <div class="sb-user-actions">
+          <button class="sb-mini-btn" type="button" onclick="openChangePassModal()">เปลี่ยนรหัส</button>
+          <button class="sb-mini-btn danger" type="button" onclick="doLogout()">ออกจากระบบ</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" type="button" onclick="toggleSidebar()">☰</button>
+          <h1 class="page-title" id="pageTitle">แดชบอร์ดรวม (Executive)</h1>
+        </div>
+        <div class="status-chip">
+          <span class="dot"></span>
+          <span id="topDbStatus">Neon Connected</span>
+        </div>
+      </header>
+      <main class="content" id="viewContainer"></main>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== MODALS ==================== -->
+<div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const STATE = {
+  user: null,
+  roles: [],
+  activeView: 'dashboard',
+  summary: null,
+  customers: [],
+  customersTotal: 0,
+  products: [],
+  productsTotal: 0,
+  users: [],
+  warehouses: [],
+  cores: [],
+  boxes: []
+};
+
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function fmtNum(n, dec = 0) {
+  return Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts
+  });
+  const data = await res.json().catch(() => ({ ok: false, error: 'Invalid JSON response' }));
+  if (res.status === 401 && url !== '/api/auth/login' && url !== '/api/auth/me') {
+    showLogin();
+  }
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+}
+
+function openModal(html) {
+  document.getElementById('modalContent').innerHTML = html;
+  document.getElementById('modalBackdrop').classList.add('show');
+}
+function closeModal() {
+  document.getElementById('modalBackdrop').classList.remove('show');
+}
+
+// ==================== AUTH FLOW ====================
+function showLogin() {
+  STATE.user = null;
+  document.getElementById('appShell').style.display = 'none';
+  document.getElementById('loginView').style.display = 'flex';
+}
+
+function showApp(user) {
+  STATE.user = user;
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('appShell').style.display = 'block';
+  document.getElementById('sbUserName').textContent = user.full_name;
+  document.getElementById('sbUserRole').textContent = `${user.role_label} (@${user.username})`;
+  renderSidebar();
+  navigate('dashboard');
+}
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btnLogin');
+  const errEl = document.getElementById('loginError');
+  errEl.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'กำลังตรวจสอบสิทธิ์...';
+  try {
+    const data = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('loginUser').value.trim(),
+        password: document.getElementById('loginPass').value,
+        remember: document.getElementById('loginRemember').checked
+      })
+    });
+    document.getElementById('loginPass').value = '';
+    showApp(data.user);
+    showToast(`ยินดีต้อนรับคุณ ${data.user.full_name}`);
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'เข้าสู่ระบบ JSV Cloud ERP';
+  }
+});
+
+async function doLogout() {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+  showLogin();
+  showToast('ออกจากระบบเรียบร้อยแล้ว');
+}
+
+function hasModule(mod) {
+  return STATE.user && (STATE.user.role_code === 'ADMIN' || (STATE.user.modules || []).includes(mod));
+}
+
+// ==================== SIDEBAR (RBAC-FILTERED) ====================
+function renderSidebar() {
+  const groups = [
+    {
+      title: 'ภาพรวมองค์กร',
+      items: [
+        { id: 'dashboard', label: '📊 แดชบอร์ดรวม', badge: 'Live', badgeClass: 'badge-live', show: true }
+      ]
+    },
+    {
+      title: 'ระบบที่ 1 · ขาย & ผลิต (MES)',
+      items: [
+        { id: 'customers', label: '👥 ฐานข้อมูลลูกค้า', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
+        { id: 'products', label: '📦 สเปคสินค้า & ราคา', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') || hasModule('wms') },
+        { id: 'phase2_preview', label: '🧾 ใบเสนอราคา & ใบ JOB', badge: 'Phase 2', badgeClass: 'badge-soon', show: hasModule('sales_mes') }
+      ]
+    },
+    {
+      title: 'ระบบที่ 2 · คลังสินค้า (WMS)',
+      items: [
+        { id: 'wms', label: '🏭 สต็อก 3 คลัง & แกน/กล่อง', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
+        { id: 'phase3_preview', label: '📥 รับเข้า PO / จัดเตรียม MRP', badge: 'Phase 3', badgeClass: 'badge-soon', show: hasModule('wms') }
+      ]
+    },
+    {
+      title: 'ระบบที่ 3 · ต้นทุน & บัญชี',
+      items: [
+        { id: 'finance', label: '💰 ลูกหนี้ AR & กระแสเงินสด', badge: 'Live', badgeClass: 'badge-live', show: hasModule('costing_finance') },
+        { id: 'phase4_preview', label: '🧮 Auto-Costing & Express', badge: 'Phase 4', badgeClass: 'badge-soon', show: hasModule('costing_finance') }
+      ]
+    },
+    {
+      title: 'ผู้ดูแลระบบ (Admin)',
+      items: [
+        { id: 'users', label: '🔐 จัดการผู้ใช้งาน & สิทธิ์', badge: 'Admin', badgeClass: 'badge-live', show: hasModule('admin') }
+      ]
+    }
+  ];
+
+  const html = groups.map((g) => {
+    const visible = g.items.filter((i) => i.show);
+    if (!visible.length) return '';
+    return `
+      <div class="nav-group">${esc(g.title)}</div>
+      ${visible.map((i) => `
+        <button class="nav-btn ${STATE.activeView === i.id ? 'active' : ''}" onclick="navigate('${i.id}')">
+          <span class="left">${esc(i.label)}</span>
+          <span class="${i.badgeClass}">${esc(i.badge)}</span>
+        </button>
+      `).join('')}
+    `;
+  }).join('');
+  document.getElementById('sidebarNav').innerHTML = html;
+}
+
+const VIEW_TITLES = {
+  dashboard: 'แดชบอร์ดรวม (Executive Overview)',
+  customers: 'ฐานข้อมูลลูกค้า (Customers Master)',
+  products: 'สเปคสินค้า & ราคา (ItemDetails / Products)',
+  wms: 'คลังสินค้า WH-01 / WH-02 / WH-03 & Master',
+  finance: 'ลูกหนี้ AR Aging & กระแสเงินสด (Finance)',
+  users: 'จัดการผู้ใช้งาน & สิทธิ์การเข้าถึง (Unified RBAC)',
+  phase2_preview: 'Phase 2 · ระบบใบเสนอราคา (QT) & สั่งผลิต (MES)',
+  phase3_preview: 'Phase 3 · ระบบรับของ PO/GR & Packaging MRP',
+  phase4_preview: 'Phase 4 · Auto-Costing & Express .DBF Sync'
+};
+
+async function navigate(viewId) {
+  STATE.activeView = viewId;
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('pageTitle').textContent = VIEW_TITLES[viewId] || 'JSV Unified ERP';
+  renderSidebar();
+
+  const container = document.getElementById('viewContainer');
+  container.innerHTML = '<div class="card">กำลังโหลดข้อมูลจาก Neon Cloud Database...</div>';
+
+  try {
+    if (viewId === 'dashboard') await renderDashboard();
+    else if (viewId === 'customers') await renderCustomersView();
+    else if (viewId === 'products') await renderProductsView();
+    else if (viewId === 'wms') await renderWmsView();
+    else if (viewId === 'finance') await renderFinanceView();
+    else if (viewId === 'users') await renderUsersView();
+    else renderPhasePreview(viewId);
+  } catch (err) {
+    container.innerHTML = `<div class="card" style="border-color:#fca5a5;color:#991b1b;">เกิดข้อผิดพลาด: ${esc(err.message)}</div>`;
+  }
+}
+
+// ==================== VIEW 1: DASHBOARD ====================
+let clockTimer = null;
+function startHeroClock() {
+  clearInterval(clockTimer);
+  const tick = () => {
+    const tEl = document.getElementById('heroTime');
+    const dEl = document.getElementById('heroDate');
+    const sEl = document.getElementById('heroShift');
+    if (!tEl) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    tEl.textContent = `${hh}:${mm}:${ss}`;
+    dEl.textContent = now.toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const h = now.getHours();
+    sEl.textContent = (h >= 8 && h < 17) ? '● กะเช้า (08:00 – 17:00)' : (h >= 17 && h < 20 ? '● ช่วง OT เย็น' : '● กะดึก / นอกเวลาปกติ');
+  };
+  tick();
+  clockTimer = setInterval(tick, 1000);
+}
+
+async function renderDashboard() {
+  const data = await api('/api/dashboard/summary');
+  const s = data.summary;
+  STATE.summary = s;
+  document.getElementById('topDbStatus').textContent = `Neon Online · ${s.table_count} ตาราง`;
+
+  document.getElementById('viewContainer').innerHTML = `
+    <div class="hero">
+      <div>
+        <h2>สวัสดีคุณ ${esc(STATE.user.full_name)}</h2>
+        <p>สิทธิ์การใช้งาน: <b>${esc(STATE.user.role_label)}</b> · เข้าสู่ระบบเดียวครบทั้ง ขาย/ผลิต + คลังสินค้า + ต้นทุน/บัญชี</p>
+      </div>
+      <div class="hero-clock-box">
+        <div class="hero-time" id="heroTime">--:--:--</div>
+        <div class="hero-date" id="heroDate">-</div>
+        <div class="shift-pill" id="heroShift">● กำลังตรวจสอบกะ</div>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">ฐานข้อมูลลูกค้าทั้งหมด</div>
+        <div class="kpi-val">${fmtNum(s.customer_count)}</div>
+        <div class="kpi-sub">ล็อคเงินสด ${fmtNum(s.cash_only_customers)} ราย</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">สเปคสินค้า & ราคา (Products)</div>
+        <div class="kpi-val">${fmtNum(s.product_count)}</div>
+        <div class="kpi-sub">แกน ${fmtNum(s.core_count)} · กล่อง ${fmtNum(s.box_count)} รายการ</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">คลังสินค้าที่เปิดใช้งาน</div>
+        <div class="kpi-val">${fmtNum(s.warehouse_count)}</div>
+        <div class="kpi-sub">WH-01 · WH-02 · WH-03</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">ผู้ใช้งานระบบ (Unified Auth)</div>
+        <div class="kpi-val">${fmtNum(s.active_user_count)}</div>
+        <div class="kpi-sub">Neon PostgreSQL · ${fmtNum(s.table_count)} ตาราง</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>แผนรวม 3 ระบบขึ้น Cloud Run (Unified ERP Roadmap)</h3>
+        <span class="tag tag-green">Phase 1 ออนไลน์แล้ว</span>
+      </div>
+      <div class="roadmap-grid">
+        <div class="phase-box active">
+          <h4>✅ Phase 1 · Login หน้าเดียว + Master Data</h4>
+          <p>ระบบล็อกอินเดียว (RBAC 10 ตำแหน่ง), จัดการผู้ใช้งาน, ฐานข้อมูลลูกค้า 434+ ราย, สเปคสินค้า 445+ รายการ, แกน/กล่อง, 3 คลัง</p>
+        </div>
+        <div class="phase-box">
+          <h4>🔜 Phase 2 · ระบบขาย & ผลิต (Sales & MES)</h4>
+          <p>ใบเสนอราคา (พิมพ์ FM-MK-01), ใบสั่งผลิต (JOB + บาร์โค้ด CODE128), บันทึกกรอม้วน Multi-Jumbo, พิมพ์ป้ายพาเลท</p>
+        </div>
+        <div class="phase-box">
+          <h4>🔜 Phase 3 · ระบบคลังสินค้า (WMS / IMS)</h4>
+          <p>รับเข้า PO/GR, จ่ายวัตถุดิบ/บรรจุภัณฑ์, Packaging Prep & MRP, Stock Card & Lot Traceability แยก 3 คลัง</p>
+        </div>
+        <div class="phase-box">
+          <h4>🔜 Phase 4 · ต้นทุน (Costing) & AR/AP</h4>
+          <p>Auto-Costing V8.34 (Job-level), Express .DBF Read-Only Sync, ลูกหนี้/เจ้าหนี้ตัดชำระเงินโอน + หัก ณ ที่จ่าย</p>
+        </div>
+      </div>
+    </div>
+  `;
+  startHeroClock();
+}
+
+// ==================== VIEW 2: CUSTOMERS ====================
+let custSearchTimer = null;
+async function renderCustomersView(q = '', filter = 'ALL') {
+  const data = await api(`/api/customers?q=${encodeURIComponent(q)}&filter=${encodeURIComponent(filter)}&limit=80`);
+  STATE.customers = data.items;
+  STATE.customersTotal = data.total;
+
+  const isFirstRender = !document.getElementById('custTableBody');
+  if (isFirstRender) {
+    document.getElementById('viewContainer').innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>ฐานข้อมูลลูกค้า (<span id="custTotalLabel">${fmtNum(data.total)}</span> ราย)</h3>
+          <div class="toolbar">
+            <input class="input" id="custSearch" placeholder="ค้นหารหัส, ชื่อลูกค้า, เบอร์โทร, เซลล์..." value="${esc(q)}" oninput="onCustSearch()" style="min-width:250px;" />
+            <select class="select" id="custFilter" onchange="onCustSearch()">
+              <option value="ALL">ทั้งหมด</option>
+              <option value="CREDIT">เครดิต</option>
+              <option value="CASH_ONLY">ล็อคเงินสด</option>
+            </select>
+            <button class="btn btn-primary" onclick="openCustomerModal()">+ เพิ่มลูกค้าใหม่</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รหัส Express</th>
+                <th>ชื่อลูกค้า</th>
+                <th>ผู้ดูแล (Sales)</th>
+                <th>เงื่อนไข</th>
+                <th>วงเงินเครดิต</th>
+                <th>เบอร์โทร</th>
+                <th>สถานะ</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="custTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+  document.getElementById('custTotalLabel').textContent = fmtNum(data.total);
+  document.getElementById('custTableBody').innerHTML = data.items.length
+    ? data.items.map((c) => `
+      <tr>
+        <td><b>${esc(c.express_code || '-')}</b></td>
+        <td>
+          <div>${esc(c.customer_name)}</div>
+          <div style="font-size:11.5px;color:#64748b;">${esc(c.tax_id ? 'Tax: ' + c.tax_id : '')} ${esc(c.branch_name || '')}</div>
+        </td>
+        <td>${esc(c.sales_owner || '-')}</td>
+        <td>
+          ${c.is_cash_only
+            ? '<span class="tag tag-red">ล็อคเงินสด</span>'
+            : `<span class="tag tag-blue">${esc(c.payment_term)} ${c.credit_days ? c.credit_days + ' วัน' : ''}</span>`}
+        </td>
+        <td>${Number(c.credit_limit_thb) > 0 ? fmtNum(c.credit_limit_thb, 0) + ' ฿' : '-'}</td>
+        <td>${esc(c.phone || '-')}</td>
+        <td><span class="tag ${c.status === 'ACTIVE' ? 'tag-green' : 'tag-gray'}">${esc(c.status)}</span></td>
+        <td><button class="btn btn-sm" onclick='openCustomerModal(${JSON.stringify(c.customer_id)})'>แก้ไข</button></td>
+      </tr>
+    `).join('')
+    : '<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">ไม่พบข้อมูลลูกค้า</td></tr>';
+}
+
+function onCustSearch() {
+  clearTimeout(custSearchTimer);
+  custSearchTimer = setTimeout(() => {
+    const q = document.getElementById('custSearch')?.value || '';
+    const filter = document.getElementById('custFilter')?.value || 'ALL';
+    renderCustomersView(q, filter);
+  }, 220);
+}
+
+function openCustomerModal(customerId = null) {
+  const c = customerId ? STATE.customers.find((x) => x.customer_id === customerId) : {};
+  openModal(`
+    <h3>${customerId ? 'แก้ไขข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่'}</h3>
+    <form id="custForm" class="form-grid">
+      <div class="field"><label>รหัสลูกค้า Express</label><input class="input" name="express_code" value="${esc(c?.express_code || '')}" placeholder="เช่น 0435" /></div>
+      <div class="field"><label>เลขผู้เสียภาษี</label><input class="input" name="tax_id" value="${esc(c?.tax_id || '')}" /></div>
+      <div class="field form-full"><label>ชื่อบริษัท / ลูกค้า *</label><input class="input" name="customer_name" required value="${esc(c?.customer_name || '')}" /></div>
+      <div class="field"><label>พนักงานขายผู้ดูแล</label><input class="input" name="sales_owner" value="${esc(c?.sales_owner || STATE.user.full_name)}" /></div>
+      <div class="field"><label>เบอร์โทรศัพท์</label><input class="input" name="phone" value="${esc(c?.phone || '')}" /></div>
+      <div class="field">
+        <label>เงื่อนไขชำระเงิน</label>
+        <select class="select" name="payment_term">
+          <option value="CREDIT" ${c?.payment_term !== 'CASH' ? 'selected' : ''}>CREDIT (เครดิต)</option>
+          <option value="CASH" ${c?.payment_term === 'CASH' ? 'selected' : ''}>CASH (เงินสด)</option>
+        </select>
+      </div>
+      <div class="field"><label>วันเครดิต (วัน)</label><input class="input" type="number" name="credit_days" value="${esc(c?.credit_days ?? 30)}" /></div>
+      <div class="field"><label>วงเงินเครดิต (บาท)</label><input class="input" type="number" name="credit_limit_thb" value="${esc(c?.credit_limit_thb ?? 0)}" /></div>
+      <div class="field">
+        <label>สถานะล็อคเงินสด</label>
+        <select class="select" name="is_cash_only">
+          <option value="false" ${!c?.is_cash_only ? 'selected' : ''}>ปกติ</option>
+          <option value="true" ${c?.is_cash_only ? 'selected' : ''}>ล็อคขายเงินสดเท่านั้น</option>
+        </select>
+      </div>
+      <div class="field form-full"><label>ที่อยู่</label><textarea class="input" rows="2" name="address">${esc(c?.address || '')}</textarea></div>
+      <div class="modal-actions form-full">
+        <button type="button" class="btn" onclick="closeModal()">ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึกข้อมูล</button>
+      </div>
+    </form>
+  `);
+  document.getElementById('custForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const payload = Object.fromEntries(fd.entries());
+    payload.is_cash_only = payload.is_cash_only === 'true';
+    payload.credit_days = Number(payload.credit_days || 0);
+    payload.credit_limit_thb = Number(payload.credit_limit_thb || 0);
+    try {
+      if (customerId) {
+        await api(`/api/customers/${customerId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        showToast('อัปเดตข้อมูลลูกค้าเรียบร้อย');
+      } else {
+        await api('/api/customers', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('เพิ่มลูกค้าใหม่เรียบร้อย');
+      }
+      closeModal();
+      onCustSearch();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+}
+
+// ==================== VIEW 3: PRODUCTS ====================
+let prodSearchTimer = null;
+async function renderProductsView(q = '', group = 'ALL') {
+  const data = await api(`/api/products?q=${encodeURIComponent(q)}&group=${encodeURIComponent(group)}&limit=80`);
+  STATE.products = data.items;
+  STATE.productsTotal = data.total;
+
+  if (!document.getElementById('prodTableBody')) {
+    document.getElementById('viewContainer').innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>สเปคสินค้า & ราคา (<span id="prodTotalLabel">${fmtNum(data.total)}</span> รายการ)</h3>
+          <div class="toolbar">
+            <input class="input" id="prodSearch" placeholder="ค้นหารหัส HR/MR/SL, ชื่อสินค้า, ลูกค้า..." value="${esc(q)}" oninput="onProdSearch()" style="min-width:250px;" />
+            <select class="select" id="prodGroup" onchange="onProdSearch()">
+              <option value="ALL">ทุกกลุ่มสินค้า</option>
+              <option value="HAND_ROLL">Hand Roll</option>
+              <option value="MACHINE_ROLL">Machine Roll</option>
+              <option value="SLIT_ROLL">Slit / Baby Roll</option>
+              <option value="SUPPLY">Supply Products</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รหัสสินค้า</th>
+                <th>ชื่อสินค้า / สเปค</th>
+                <th>กลุ่ม</th>
+                <th>นน.ฟิล์ม / แกน (กก.)</th>
+                <th>แกน (Express SKU)</th>
+                <th>กล่อง (Express SKU)</th>
+                <th>ราคาขาย</th>
+              </tr>
+            </thead>
+            <tbody id="prodTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+  document.getElementById('prodTotalLabel').textContent = fmtNum(data.total);
+  document.getElementById('prodTableBody').innerHTML = data.items.length
+    ? data.items.map((p) => `
+      <tr>
+        <td><b>${esc(p.item_code)}</b></td>
+        <td>
+          <div>${esc(p.item_name)}</div>
+          <div style="font-size:11.5px;color:#64748b;">${esc(p.customer_name || p.pack_info || '')}</div>
+        </td>
+        <td><span class="tag tag-blue">${esc(p.product_group)}</span></td>
+        <td>${fmtNum(p.net_film_weight_kg, 3)} / ${fmtNum(p.core_weight_kg, 3)}</td>
+        <td>${esc(p.core_code || '-')} ${p.core_express_sku ? `<span class="tag tag-gray">${esc(p.core_express_sku)}</span>` : ''}</td>
+        <td>${esc(p.box_code || '-')} ${p.box_express_sku ? `<span class="tag tag-gray">${esc(p.box_express_sku)}</span>` : ''}</td>
+        <td>${Number(p.price_std_thb) > 0 ? fmtNum(p.price_std_thb, 2) + ' ฿' : '-'}</td>
+      </tr>
+    `).join('')
+    : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">ไม่พบข้อมูลสินค้า</td></tr>';
+}
+
+function onProdSearch() {
+  clearTimeout(prodSearchTimer);
+  prodSearchTimer = setTimeout(() => {
+    const q = document.getElementById('prodSearch')?.value || '';
+    const group = document.getElementById('prodGroup')?.value || 'ALL';
+    renderProductsView(q, group);
+  }, 220);
+}
+
+// ==================== VIEW 4: WMS ====================
+async function renderWmsView() {
+  const [whRes, coreRes, boxRes, stockRes] = await Promise.all([
+    api('/api/master/warehouses'),
+    api('/api/master/cores'),
+    api('/api/master/boxes'),
+    api('/api/wms/availability?warehouse=ALL')
+  ]);
+
+  document.getElementById('viewContainer').innerHTML = `
+    <div class="kpi-grid">
+      ${whRes.items.map((w) => `
+        <div class="kpi">
+          <div class="kpi-label">${esc(w.warehouse_code)} · ${esc(w.warehouse_type)}</div>
+          <div class="kpi-val" style="font-size:18px;">${esc(w.warehouse_name)}</div>
+          <div class="kpi-sub">● เปิดใช้งาน (Neon Master)</div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>สต็อกพร้อมขาย Real-Time (v_wms_stock_availability)</h3>
+        <span class="tag tag-blue">${fmtNum(stockRes.count)} รายการ</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>คลัง</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th>Physical</th><th>Committed</th><th>Available</th><th>Express Sync</th></tr></thead>
+          <tbody>
+            ${stockRes.items.length
+              ? stockRes.items.map((r) => `
+                <tr>
+                  <td><span class="tag tag-blue">${esc(r.warehouse_code)}</span></td>
+                  <td><b>${esc(r.item_code)}</b></td>
+                  <td>${esc(r.item_name)}</td>
+                  <td>${fmtNum(r.physical_qty, 2)}</td>
+                  <td>${fmtNum(r.committed_qty, 2)}</td>
+                  <td><b>${fmtNum(r.available_qty, 2)}</b></td>
+                  <td>${fmtNum(r.express_qty, 2)}</td>
+                </tr>
+              `).join('')
+              : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">ยังไม่มีรายการสต็อกคงเหลือ (พร้อมรับข้อมูลเข้าใน Phase 3 / Express Sync)</td></tr>'}
+          </tbody>
         </table>
       </div>
     </div>
-  </div>
 
-  <script>
-    const fmt = v => Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px;">
+      <div class="card">
+        <div class="card-head"><h3>Core Master (${coreRes.items.length} รายการ)</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>รหัสแกน</th><th>ชื่อแกน</th><th>นน. (กก.)</th><th>Express SKU</th></tr></thead>
+            <tbody>
+              ${coreRes.items.map((c) => `
+                <tr>
+                  <td><b>${esc(c.core_code)}</b></td>
+                  <td>${esc(c.core_name)}</td>
+                  <td>${fmtNum(c.weight_kg, 3)}</td>
+                  <td><span class="tag tag-gray">${esc(c.express_sku || '-')}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-    async function init() {
-      try {
-        const h = await fetch('/health').then(r => r.json());
-        const b = document.getElementById('dbStatusBadge');
-        if (h.ok) {
-          b.className = 'badge bg-success px-3 py-2';
-          b.textContent = `Neon Connected · ${h.db.table_count} Tables · ${h.db.warehouse_count} Warehouses`;
-        } else {
-          b.className = 'badge bg-danger px-3 py-2';
-          b.textContent = 'DB Error: ' + h.error;
-        }
-      } catch (e) {
-        document.getElementById('dbStatusBadge').textContent = 'Offline';
+      <div class="card">
+        <div class="card-head"><h3>Box Master (${boxRes.items.length} รายการ)</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>รหัสกล่อง</th><th>ชื่อกล่อง</th><th>ม้วน/ลัง</th><th>Express SKU</th></tr></thead>
+            <tbody>
+              ${boxRes.items.length
+                ? boxRes.items.map((b) => `
+                  <tr>
+                    <td><b>${esc(b.box_code)}</b></td>
+                    <td>${esc(b.box_name)}</td>
+                    <td>${fmtNum(b.rolls_per_carton)}</td>
+                    <td><span class="tag tag-gray">${esc(b.express_sku || '-')}</span></td>
+                  </tr>
+                `).join('')
+                : '<tr><td colspan="4" style="text-align:center;color:#64748b;padding:18px;">ยังไม่มีข้อมูล Box Master</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== VIEW 5: FINANCE ====================
+async function renderFinanceView() {
+  const [arRes, cfRes] = await Promise.all([
+    api('/api/finance/ar-aging'),
+    api('/api/finance/cashflow')
+  ]);
+  document.getElementById('viewContainer').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <h3>ประมาณการกระแสเงินสด (Cashflow Forecast · 7 / 15 / 30 วัน)</h3>
+        <span class="tag tag-blue">Live Neon View</span>
+      </div>
+      <div class="kpi-grid" style="margin-bottom:0;">
+        ${cfRes.buckets.length
+          ? cfRes.buckets.map((b) => `
+            <div class="kpi">
+              <div class="kpi-label">${esc(b.horizon_bucket || b.bucket_name || 'ช่วงเวลา')}</div>
+              <div class="kpi-val">${fmtNum(b.net_cashflow_thb || 0, 2)} ฿</div>
+              <div class="kpi-sub">รับ ${fmtNum(b.inflow_thb || 0, 0)} · จ่าย ${fmtNum(b.outflow_thb || 0, 0)}</div>
+            </div>
+          `).join('')
+          : '<div style="color:#64748b;">ยังไม่มีรายการใบแจ้งหนี้ AR/AP ในระบบ (พร้อมใช้งานใน Phase 4)</div>'}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h3>สรุปลูกหนี้ค้างชำระ & ล็อคเครดิต (AR Aging)</h3>
+        <span class="tag tag-amber">${arRes.count} ราย</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>รหัส</th><th>ชื่อลูกค้า</th><th>ยอดค้างรวม</th><th>เกินกำหนด</th><th>สถานะเครดิต</th></tr></thead>
+          <tbody>
+            ${arRes.items.length
+              ? arRes.items.map((a) => `
+                <tr>
+                  <td><b>${esc(a.express_code || '-')}</b></td>
+                  <td>${esc(a.customer_name)}</td>
+                  <td>${fmtNum(a.total_outstanding_thb, 2)} ฿</td>
+                  <td>${fmtNum(a.overdue_amount_thb || 0, 2)} ฿</td>
+                  <td>${a.is_cash_only ? '<span class="tag tag-red">ล็อคเงินสด</span>' : '<span class="tag tag-green">ปกติ</span>'}</td>
+                </tr>
+              `).join('')
+              : '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">ไม่พบยอดลูกหนี้ค้างชำระ</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== VIEW 6: ADMIN USERS & RBAC ====================
+async function renderUsersView() {
+  const [uRes, rRes] = await Promise.all([api('/api/admin/users'), api('/api/admin/roles')]);
+  STATE.users = uRes.users;
+  STATE.roles = rRes.roles;
+
+  document.getElementById('viewContainer').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <h3>จัดการผู้ใช้งาน & สิทธิ์การเข้าถึง 3 ระบบ (${uRes.users.length} บัญชี)</h3>
+        <button class="btn btn-primary" onclick="openUserModal()">+ เพิ่มพนักงาน / ผู้ใช้งานใหม่</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>ชื่อ-นามสกุล</th>
+              <th>ตำแหน่ง (Role)</th>
+              <th>โมดูลที่เข้าถึงได้</th>
+              <th>สถานะ</th>
+              <th>จัดการ</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${uRes.users.map((u) => `
+              <tr>
+                <td><b>@${esc(u.username)}</b></td>
+                <td>
+                  <div>${esc(u.full_name)}</div>
+                  <div style="font-size:11.5px;color:#64748b;">${esc(u.phone || '')} ${esc(u.sales_zone ? '· ' + u.sales_zone : '')}</div>
+                </td>
+                <td><span class="tag tag-blue">${esc(u.role_label)}</span></td>
+                <td>${(u.modules || []).map((m) => `<span class="tag tag-gray" style="margin:1px;">${esc(m)}</span>`).join(' ')}</td>
+                <td><span class="tag ${u.is_active ? 'tag-green' : 'tag-red'}">${u.is_active ? 'เปิดใช้งาน' : 'ระงับ'}</span></td>
+                <td>
+                  <button class="btn btn-sm" onclick='openUserModal(${JSON.stringify(u.user_id)})'>แก้ไข / รีเซ็ตรหัส</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function openUserModal(userId = null) {
+  const u = userId ? STATE.users.find((x) => x.user_id === userId) : {};
+  const roleOptions = STATE.roles.map((r) =>
+    `<option value="${esc(r.code)}" ${u?.role_code === r.code ? 'selected' : ''}>${esc(r.label)}</option>`
+  ).join('');
+
+  openModal(`
+    <h3>${userId ? 'แก้ไขผู้ใช้งาน & สิทธิ์' : 'เพิ่มผู้ใช้งานใหม่ (Single Login)'}</h3>
+    <form id="userForm" class="form-grid">
+      <div class="field">
+        <label>Username (ภาษาอังกฤษ) *</label>
+        <input class="input" name="username" required ${userId ? 'disabled' : ''} value="${esc(u?.username || '')}" placeholder="เช่น somchai" />
+      </div>
+      <div class="field">
+        <label>ตำแหน่ง / สิทธิ์ (Role) *</label>
+        <select class="select" name="role_code">${roleOptions}</select>
+      </div>
+      <div class="field form-full">
+        <label>ชื่อ-นามสกุล *</label>
+        <input class="input" name="full_name" required value="${esc(u?.full_name || '')}" placeholder="เช่น สมชาย ใจดี" />
+      </div>
+      <div class="field">
+        <label>เบอร์โทร</label>
+        <input class="input" name="phone" value="${esc(u?.phone || '')}" />
+      </div>
+      <div class="field">
+        <label>เขตขาย / แผนก</label>
+        <input class="input" name="sales_zone" value="${esc(u?.sales_zone || '')}" />
+      </div>
+      <div class="field form-full">
+        <label>${userId ? 'รีเซ็ตรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัวอักษร) *'}</label>
+        <input class="input" type="password" name="password" ${userId ? '' : 'required'} minlength="6" placeholder="••••••••" />
+      </div>
+      ${userId ? `
+        <div class="field form-full">
+          <label>สถานะบัญชี</label>
+          <select class="select" name="is_active">
+            <option value="true" ${u.is_active ? 'selected' : ''}>เปิดใช้งาน (Active)</option>
+            <option value="false" ${!u.is_active ? 'selected' : ''}>ระงับการใช้งาน (Disabled)</option>
+          </select>
+        </div>
+      ` : ''}
+      <div class="modal-actions form-full">
+        <button type="button" class="btn" onclick="closeModal()">ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึก</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('userForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const payload = Object.fromEntries(fd.entries());
+    try {
+      if (userId) {
+        const body = {
+          full_name: payload.full_name,
+          role_code: payload.role_code,
+          phone: payload.phone,
+          sales_zone: payload.sales_zone,
+          is_active: payload.is_active === 'true'
+        };
+        if (payload.password) body.new_password = payload.password;
+        await api(`/api/admin/users/${userId}`, { method: 'PATCH', body: JSON.stringify(body) });
+        showToast('อัปเดตผู้ใช้งานเรียบร้อย');
+      } else {
+        await api('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('สร้างผู้ใช้งานใหม่เรียบร้อย');
       }
-      loadCashflow();
-      loadStock('ALL');
+      closeModal();
+      renderUsersView();
+    } catch (err) {
+      alert(err.message);
     }
+  };
+}
 
-    async function loadCashflow() {
-      const wrap = document.getElementById('cashflowRow');
-      try {
-        const r = await fetch('/api/finance/cashflow').then(x => x.json());
-        const labels = { NEXT_7_DAYS: '7 วันข้างหน้า', NEXT_15_DAYS: '15 วันข้างหน้า', NEXT_30_DAYS: '30 วันข้างหน้า' };
-        wrap.innerHTML = (r.buckets || []).map(b => {
-          const net = Number(b.expected_ar_inflow_thb || 0) - Number(b.expected_ap_outflow_thb || 0);
-          return `<div class="col-md-4"><div class="card border-0 shadow-sm rounded-4 p-3">
-            <div class="small text-muted fw-semibold">ประมาณการกระแสเงินสด (${labels[b.bucket] || b.bucket})</div>
-            <div class="d-flex justify-content-between mt-2 small"><span>เงินเข้า (AR):</span><strong class="text-success tabular">฿${fmt(b.expected_ar_inflow_thb)}</strong></div>
-            <div class="d-flex justify-content-between small"><span>เงินออก (AP):</span><strong class="text-danger tabular">฿${fmt(b.expected_ap_outflow_thb)}</strong></div>
-            <hr class="my-2">
-            <div class="d-flex justify-content-between fw-bold"><span>สุทธิ:</span><span class="tabular ${net >= 0 ? 'text-primary' : 'text-danger'}">฿${fmt(net)}</span></div>
-          </div></div>`;
-        }).join('');
-      } catch (e) {}
+function openChangePassModal() {
+  openModal(`
+    <h3>เปลี่ยนรหัสผ่านของฉัน (@${esc(STATE.user.username)})</h3>
+    <form id="passForm" class="form-grid">
+      <div class="field form-full"><label>รหัสผ่านเดิม *</label><input class="input" type="password" name="current_password" required /></div>
+      <div class="field form-full"><label>รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร) *</label><input class="input" type="password" name="new_password" required minlength="6" /></div>
+      <div class="modal-actions form-full">
+        <button type="button" class="btn" onclick="closeModal()">ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึกรหัสผ่านใหม่</button>
+      </div>
+    </form>
+  `);
+  document.getElementById('passForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd.entries())) });
+      closeModal();
+      showToast('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+    } catch (err) {
+      alert(err.message);
     }
+  };
+}
 
-    async function loadStock(wh) {
-      const tb = document.getElementById('stockTbody');
-      try {
-        const r = await fetch('/api/wms/availability?warehouse=' + encodeURIComponent(wh)).then(x => x.json());
-        if (!r.items || !r.items.length) {
-          tb.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">ยังไม่มีรายการสินค้า (พร้อมนำเข้า Master Data & Opening Balance)</td></tr>';
-          return;
-        }
-        tb.innerHTML = r.items.map(x => `<tr>
-          <td><span class="badge bg-light text-dark border">${x.warehouse_code || '-'}</span></td>
-          <td class="font-monospace fw-bold text-primary">${x.item_code}</td>
-          <td class="font-monospace">${x.express_sku || '-'}</td>
-          <td>${x.item_name}</td>
-          <td class="text-end tabular">${fmt(x.physical_qty)}</td>
-          <td class="text-end tabular text-warning">${fmt(x.committed_qty)}</td>
-          <td class="text-end tabular fw-bold text-success">${fmt(x.available_qty)}</td>
-          <td class="text-end tabular">${fmt(x.express_qty)}</td>
-          <td class="text-end tabular fw-bold ${Math.abs(Number(x.diff_vs_express || 0)) > 0.01 ? 'text-danger' : 'text-muted'}">${fmt(x.diff_vs_express)}</td>
-        </tr>`).join('');
-      } catch (e) {
-        tb.innerHTML = '<tr><td colspan="9" class="text-center text-danger py-3">โหลดข้อมูลไม่สำเร็จ</td></tr>';
-      }
+function renderPhasePreview(id) {
+  const info = {
+    phase2_preview: ['Phase 2 · ระบบขาย & ผลิต (Sales & MES)', 'กำลังจะทยอยย้าย ใบเสนอราคา (FM-MK-01), ใบสั่งผลิต (JOB + บาร์โค้ด CODE128), บันทึกกรอม้วน Multi-Jumbo และป้ายพาเลท ขึ้นบนหน้านี้โดยตรง (เชื่อมกับฐานข้อมูลลูกค้าและสเปคสินค้าที่นำเข้าแล้ว)'],
+    phase3_preview: ['Phase 3 · ระบบคลังสินค้า (WMS / IMS)', 'กำลังจะทยอยย้าย รับของเข้า PO/GR, จ่ายวัตถุดิบ/บรรจุภัณฑ์, Packaging Prep & MRP และ Stock Card แยก 3 คลัง (WH-01/02/03) แบบตัดสต็อก Real-time'],
+    phase4_preview: ['Phase 4 · ต้นทุน (Costing) & Express Sync', 'กำลังจะทยอยย้าย Auto-Costing V8.34 (Job-level + Multi-Jumbo), ตัว Sync ข้อมูล Express .DBF อัตโนมัติ และระบบตัดชำระลูกหนี้/เจ้าหนี้']
+  }[id] || ['กำลังพัฒนา', 'โมดูลนี้อยู่ในแผนการอัปขึ้น Cloud Run'];
+  document.getElementById('viewContainer').innerHTML = `
+    <div class="card">
+      <h3 style="margin-top:0;">${esc(info[0])}</h3>
+      <p style="color:#475569;line-height:1.7;">${esc(info[1])}</p>
+      <button class="btn btn-primary" onclick="navigate('dashboard')">กลับหน้าแดชบอร์ดรวม</button>
+    </div>
+  `;
+}
+
+// ==================== BOOTSTRAP ====================
+(async function init() {
+  try {
+    const h = await fetch('/health').then((r) => r.json());
+    if (h.ok) {
+      document.getElementById('loginDbStatus').textContent = `Neon Ready · ${h.db.customer_count} ลูกค้า · ${h.db.product_count} สินค้า`;
     }
+  } catch {
+    document.getElementById('loginDbStatus').textContent = 'Cloud Run Online';
+  }
 
-    init();
-  </script>
+  try {
+    const me = await api('/api/auth/me');
+    showApp(me.user);
+  } catch {
+    showLogin();
+  }
+})();
+</script>
 </body>
 </html>

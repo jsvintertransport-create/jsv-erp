@@ -4,32 +4,533 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const { query } = require('./db');
+const {
+  ROLE_DEFINITIONS,
+  hashPassword,
+  verifyPassword,
+  signToken,
+  setAuthCookie,
+  clearAuthCookie,
+  getRoleMeta,
+  requireAuth,
+  requireModule
+} = require('./auth');
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
 
+app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors());
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-// 1. Health & Neon DB Verification
+// Ensure default admin account exists so first login always works cleanly
+async function ensureBootstrapAdmin() {
+  try {
+    const existing = await query('SELECT COUNT(*)::int AS cnt FROM users');
+    if ((existing.rows[0]?.cnt || 0) === 0) {
+      const defaultPass = process.env.DEFAULT_ADMIN_PASSWORD || 'Jsv@2026';
+      await query(
+        `INSERT INTO users (username, full_name, role_code, password_hash, email, is_active)
+         VALUES ($1, $2, 'ADMIN', $3, $4, TRUE)
+         ON CONFLICT (username) DO NOTHING`,
+        ['admin', 'ผู้ดูแลระบบ JSV (Admin)', hashPassword(defaultPass), 'admin@jsvinterproducts.com']
+      );
+      console.log('[JSV-ERP] Seeded default admin account (username: admin)');
+    }
+  } catch (err) {
+    console.warn('[JSV-ERP] Bootstrap admin check skipped:', err.message);
+  }
+}
+
+// ============================================================================
+// 1. PUBLIC HEALTH CHECK (Cloud Run Readiness / Liveness)
+// ============================================================================
 app.get('/health', async (_req, res) => {
   try {
     const r = await query(
       `SELECT NOW() AS server_time,
-              (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS table_count,
-              (SELECT COUNT(*) FROM warehouses) AS warehouse_count,
-              (SELECT COUNT(*) FROM core_master) AS core_count`
+              (SELECT COUNT(*)::int FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS table_count,
+              (SELECT COUNT(*)::int FROM warehouses) AS warehouse_count,
+              (SELECT COUNT(*)::int FROM core_master) AS core_count,
+              (SELECT COUNT(*)::int FROM customers) AS customer_count,
+              (SELECT COUNT(*)::int FROM products) AS product_count,
+              (SELECT COUNT(*)::int FROM users WHERE is_active = TRUE) AS active_user_count`
     );
-    res.json({ ok: true, service: 'jsv-erp', db: r.rows[0] });
+    res.json({ ok: true, service: 'jsv-erp', phase: 'Phase 1 (Unified Auth + Master Data)', db: r.rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-// 2. Real-Time 3-Bucket Stock Availability (Physical / Committed / Available / Diff vs Express)
-app.get('/api/wms/availability', async (req, res) => {
+// ============================================================================
+// 2. UNIFIED SINGLE LOGIN & SESSION AUTH
+// ============================================================================
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const remember = Boolean(req.body?.remember);
+
+    if (!username || !password) {
+      return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน' });
+    }
+
+    const r = await query(
+      `SELECT user_id, username, full_name, role_code, password_hash, phone, email, sales_zone, is_active
+       FROM users
+       WHERE LOWER(username) = $1
+       LIMIT 1`,
+      [username]
+    );
+    const user = r.rows[0];
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return res.status(401).json({ ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+    }
+    if (!user.is_active) {
+      return res.status(403).json({ ok: false, error: 'บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ' });
+    }
+
+    const roleMeta = getRoleMeta(user.role_code);
+    const ttl = remember ? 60 * 60 * 24 * 7 : 60 * 60 * 12;
+    const tokenPayload = {
+      user_id: user.user_id,
+      username: user.username,
+      full_name: user.full_name,
+      role_code: roleMeta.code,
+      sales_zone: user.sales_zone || ''
+    };
+    const token = signToken(tokenPayload, ttl);
+    setAuthCookie(res, req, token, ttl);
+
+    res.json({
+      ok: true,
+      user: {
+        ...tokenPayload,
+        role_label: roleMeta.label,
+        modules: roleMeta.modules,
+        phone: user.phone || '',
+        email: user.email || ''
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  clearAuthCookie(res);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, async (req, res) => {
+  try {
+    const r = await query(
+      `SELECT user_id, username, full_name, role_code, phone, email, sales_zone, is_active
+       FROM users WHERE user_id = $1 LIMIT 1`,
+      [req.user.user_id]
+    );
+    const user = r.rows[0];
+    if (!user || !user.is_active) {
+      clearAuthCookie(res);
+      return res.status(401).json({ ok: false, error: 'Session expired' });
+    }
+    const roleMeta = getRoleMeta(user.role_code);
+    res.json({
+      ok: true,
+      user: {
+        user_id: user.user_id,
+        username: user.username,
+        full_name: user.full_name,
+        role_code: roleMeta.code,
+        role_label: roleMeta.label,
+        modules: roleMeta.modules,
+        phone: user.phone || '',
+        email: user.email || '',
+        sales_zone: user.sales_zone || ''
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/change-password', requireAuth, async (req, res) => {
+  try {
+    const currentPassword = String(req.body?.current_password || '');
+    const newPassword = String(req.body?.new_password || '');
+    if (newPassword.length < 6) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร' });
+    }
+    const r = await query('SELECT password_hash FROM users WHERE user_id = $1', [req.user.user_id]);
+    if (!r.rows[0] || !verifyPassword(currentPassword, r.rows[0].password_hash)) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านเดิมไม่ถูกต้อง' });
+    }
+    await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE user_id = $2', [
+      hashPassword(newPassword),
+      req.user.user_id
+    ]);
+    res.json({ ok: true, message: 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว' });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ============================================================================
+// 3. EXECUTIVE DASHBOARD SUMMARY
+// ============================================================================
+app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
+  try {
+    const r = await query(
+      `SELECT
+         NOW() AS server_time,
+         (SELECT COUNT(*)::int FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') AS table_count,
+         (SELECT COUNT(*)::int FROM customers) AS customer_count,
+         (SELECT COUNT(*)::int FROM customers WHERE is_cash_only = TRUE) AS cash_only_customers,
+         (SELECT COUNT(*)::int FROM products) AS product_count,
+         (SELECT COUNT(*)::int FROM warehouses WHERE is_active = TRUE) AS warehouse_count,
+         (SELECT COUNT(*)::int FROM core_master WHERE is_active = TRUE) AS core_count,
+         (SELECT COUNT(*)::int FROM box_master WHERE is_active = TRUE) AS box_count,
+         (SELECT COUNT(*)::int FROM users WHERE is_active = TRUE) AS active_user_count,
+         (SELECT COUNT(*)::int FROM quotations) AS quotation_count,
+         (SELECT COUNT(*)::int FROM production_jobs) AS job_count`
+    );
+    res.json({ ok: true, summary: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ============================================================================
+// 4. ADMIN — USERS & RBAC MANAGEMENT
+// ============================================================================
+app.get('/api/admin/roles', requireAuth, (_req, res) => {
+  res.json({ ok: true, roles: Object.values(ROLE_DEFINITIONS) });
+});
+
+app.get('/api/admin/users', requireAuth, requireModule('admin'), async (_req, res) => {
+  try {
+    const r = await query(
+      `SELECT user_id, username, full_name, role_code, phone, email, sales_zone, is_active, created_at, updated_at
+       FROM users
+       ORDER BY is_active DESC, created_at ASC`
+    );
+    const users = r.rows.map((u) => {
+      const meta = getRoleMeta(u.role_code);
+      return { ...u, role_label: meta.label, modules: meta.modules };
+    });
+    res.json({ ok: true, users });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, res) => {
+  try {
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const fullName = String(req.body?.full_name || '').trim();
+    const roleCode = String(req.body?.role_code || 'SALES').trim().toUpperCase();
+    const password = String(req.body?.password || '');
+    const phone = String(req.body?.phone || '').trim() || null;
+    const email = String(req.body?.email || '').trim() || null;
+    const salesZone = String(req.body?.sales_zone || '').trim() || null;
+
+    if (!username || !/^[a-z0-9._-]{3,40}$/.test(username)) {
+      return res.status(400).json({ ok: false, error: 'Username ต้องเป็นภาษาอังกฤษ/ตัวเลข 3–40 ตัวอักษร' });
+    }
+    if (!fullName) {
+      return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อ-นามสกุล' });
+    }
+    if (!ROLE_DEFINITIONS[roleCode]) {
+      return res.status(400).json({ ok: false, error: 'ตำแหน่ง (Role) ไม่ถูกต้อง' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' });
+    }
+
+    const r = await query(
+      `INSERT INTO users (username, full_name, role_code, password_hash, phone, email, sales_zone, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+       RETURNING user_id, username, full_name, role_code, phone, email, sales_zone, is_active, created_at`,
+      [username, fullName, roleCode, hashPassword(password), phone, email, salesZone]
+    );
+    res.status(201).json({ ok: true, user: r.rows[0] });
+  } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ ok: false, error: 'ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว' });
+    }
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (req, res) => {
+  try {
+    const id = req.params.id;
+    const fullName = req.body?.full_name !== undefined ? String(req.body.full_name).trim() : null;
+    const roleCode = req.body?.role_code !== undefined ? String(req.body.role_code).trim().toUpperCase() : null;
+    const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : null;
+    const email = req.body?.email !== undefined ? String(req.body.email).trim() : null;
+    const salesZone = req.body?.sales_zone !== undefined ? String(req.body.sales_zone).trim() : null;
+    const isActive = req.body?.is_active !== undefined ? Boolean(req.body.is_active) : null;
+    const newPassword = req.body?.new_password ? String(req.body.new_password) : null;
+
+    if (roleCode && !ROLE_DEFINITIONS[roleCode]) {
+      return res.status(400).json({ ok: false, error: 'ตำแหน่ง (Role) ไม่ถูกต้อง' });
+    }
+    if (newPassword && newPassword.length < 6) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร' });
+    }
+
+    const r = await query(
+      `UPDATE users
+       SET full_name     = COALESCE($2, full_name),
+           role_code     = COALESCE($3, role_code),
+           phone         = COALESCE($4, phone),
+           email         = COALESCE($5, email),
+           sales_zone    = COALESCE($6, sales_zone),
+           is_active     = COALESCE($7, is_active),
+           password_hash = COALESCE($8, password_hash),
+           updated_at    = NOW()
+       WHERE user_id = $1
+       RETURNING user_id, username, full_name, role_code, phone, email, sales_zone, is_active, updated_at`,
+      [id, fullName, roleCode, phone, email, salesZone, isActive, newPassword ? hashPassword(newPassword) : null]
+    );
+    if (!r.rows[0]) {
+      return res.status(404).json({ ok: false, error: 'ไม่พบผู้ใช้งาน' });
+    }
+    res.json({ ok: true, user: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ============================================================================
+// 5. CUSTOMERS MASTER DATA (SALES & MES)
+// ============================================================================
+app.get('/api/customers', requireAuth, requireModule('sales_mes'), async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const filter = String(req.query.filter || 'ALL').trim().toUpperCase();
+    const limit = Math.min(Math.max(Number(req.query.limit || 60), 1), 200);
+    const offset = Math.max(Number(req.query.offset || 0), 0);
+
+    const conditions = [];
+    const params = [];
+    if (q) {
+      params.push(`%${q}%`);
+      conditions.push(
+        `(express_code ILIKE $${params.length} OR customer_name ILIKE $${params.length} OR COALESCE(tax_id,'') ILIKE $${params.length} OR COALESCE(phone,'') ILIKE $${params.length} OR COALESCE(sales_owner,'') ILIKE $${params.length})`
+      );
+    }
+    if (filter === 'CASH_ONLY') conditions.push('is_cash_only = TRUE');
+    else if (filter === 'CREDIT') conditions.push("payment_term = 'CREDIT' AND is_cash_only = FALSE");
+    else if (filter === 'ACTIVE') conditions.push("status = 'ACTIVE'");
+
+    const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const countRes = await query(`SELECT COUNT(*)::int AS total FROM customers ${whereSql}`, params);
+
+    params.push(limit, offset);
+    const listRes = await query(
+      `SELECT customer_id, express_code, customer_name, tax_id, branch_name, address,
+              contact_name, phone, email, sales_owner, payment_term, credit_days,
+              credit_limit_thb, billing_schedule, payment_schedule, is_cash_only, status, notes
+       FROM customers
+       ${whereSql}
+       ORDER BY express_code ASC NULLS LAST, customer_name ASC
+       LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+
+    res.json({
+      ok: true,
+      total: countRes.rows[0]?.total || 0,
+      count: listRes.rows.length,
+      items: listRes.rows
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/customers', requireAuth, requireModule('sales_mes'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const customerName = String(b.customer_name || '').trim();
+    if (!customerName) {
+      return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อลูกค้า' });
+    }
+    const expressCode = String(b.express_code || '').trim() || null;
+    const r = await query(
+      `INSERT INTO customers (
+         express_code, customer_name, tax_id, branch_name, address,
+         contact_name, phone, email, sales_owner, payment_term,
+         credit_days, credit_limit_thb, is_cash_only, status, notes
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+       RETURNING *`,
+      [
+        expressCode,
+        customerName,
+        String(b.tax_id || '').trim() || null,
+        String(b.branch_name || 'สำนักงานใหญ่').trim(),
+        String(b.address || '').trim() || null,
+        String(b.contact_name || '').trim() || null,
+        String(b.phone || '').trim() || null,
+        String(b.email || '').trim() || null,
+        String(b.sales_owner || req.user.full_name || '').trim() || null,
+        String(b.payment_term || 'CREDIT').trim().toUpperCase(),
+        Number(b.credit_days ?? 30),
+        Number(b.credit_limit_thb ?? 0),
+        Boolean(b.is_cash_only),
+        String(b.status || 'ACTIVE').trim().toUpperCase(),
+        String(b.notes || '').trim() || null
+      ]
+    );
+    res.status(201).json({ ok: true, customer: r.rows[0] });
+  } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ ok: false, error: 'รหัสลูกค้า Express นี้มีอยู่แล้วในระบบ' });
+    }
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/customers/:id', requireAuth, requireModule('sales_mes'), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const r = await query(
+      `UPDATE customers
+       SET express_code     = COALESCE($2, express_code),
+           customer_name    = COALESCE($3, customer_name),
+           tax_id           = COALESCE($4, tax_id),
+           branch_name      = COALESCE($5, branch_name),
+           address          = COALESCE($6, address),
+           contact_name     = COALESCE($7, contact_name),
+           phone            = COALESCE($8, phone),
+           email            = COALESCE($9, email),
+           sales_owner      = COALESCE($10, sales_owner),
+           payment_term     = COALESCE($11, payment_term),
+           credit_days      = COALESCE($12, credit_days),
+           credit_limit_thb = COALESCE($13, credit_limit_thb),
+           is_cash_only     = COALESCE($14, is_cash_only),
+           status           = COALESCE($15, status),
+           notes            = COALESCE($16, notes),
+           updated_at       = NOW()
+       WHERE customer_id = $1
+       RETURNING *`,
+      [
+        req.params.id,
+        b.express_code !== undefined ? String(b.express_code).trim() || null : null,
+        b.customer_name !== undefined ? String(b.customer_name).trim() : null,
+        b.tax_id !== undefined ? String(b.tax_id).trim() : null,
+        b.branch_name !== undefined ? String(b.branch_name).trim() : null,
+        b.address !== undefined ? String(b.address).trim() : null,
+        b.contact_name !== undefined ? String(b.contact_name).trim() : null,
+        b.phone !== undefined ? String(b.phone).trim() : null,
+        b.email !== undefined ? String(b.email).trim() : null,
+        b.sales_owner !== undefined ? String(b.sales_owner).trim() : null,
+        b.payment_term !== undefined ? String(b.payment_term).trim().toUpperCase() : null,
+        b.credit_days !== undefined ? Number(b.credit_days) : null,
+        b.credit_limit_thb !== undefined ? Number(b.credit_limit_thb) : null,
+        b.is_cash_only !== undefined ? Boolean(b.is_cash_only) : null,
+        b.status !== undefined ? String(b.status).trim().toUpperCase() : null,
+        b.notes !== undefined ? String(b.notes).trim() : null
+      ]
+    );
+    if (!r.rows[0]) return res.status(404).json({ ok: false, error: 'ไม่พบข้อมูลลูกค้า' });
+    res.json({ ok: true, customer: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ============================================================================
+// 6. PRODUCTS, CORE MASTER, BOX MASTER & WAREHOUSES
+// ============================================================================
+app.get('/api/products', requireAuth, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const group = String(req.query.group || 'ALL').trim().toUpperCase();
+    const limit = Math.min(Math.max(Number(req.query.limit || 60), 1), 200);
+    const offset = Math.max(Number(req.query.offset || 0), 0);
+
+    const conditions = [];
+    const params = [];
+    if (q) {
+      params.push(`%${q}%`);
+      conditions.push(
+        `(p.item_code ILIKE $${params.length} OR p.item_name ILIKE $${params.length} OR COALESCE(p.express_sku,'') ILIKE $${params.length} OR COALESCE(c.customer_name,'') ILIKE $${params.length})`
+      );
+    }
+    if (group && group !== 'ALL') {
+      params.push(group);
+      conditions.push(`p.product_group = $${params.length}`);
+    }
+    const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const countRes = await query(
+      `SELECT COUNT(*)::int AS total FROM products p LEFT JOIN customers c ON c.customer_id = p.customer_id ${whereSql}`,
+      params
+    );
+
+    params.push(limit, offset);
+    const listRes = await query(
+      `SELECT p.product_id, p.item_code, p.express_sku, p.item_name, p.product_group,
+              p.category_name, p.base_unit, p.rolls_per_carton, p.pack_info,
+              p.net_film_weight_kg, p.core_weight_kg, p.gross_weight_kg,
+              p.core_code, p.box_code, p.price_min_thb, p.price_std_thb,
+              p.default_wh_code, p.is_active,
+              c.customer_name, cm.express_sku AS core_express_sku, bm.express_sku AS box_express_sku
+       FROM products p
+       LEFT JOIN customers c ON c.customer_id = p.customer_id
+       LEFT JOIN core_master cm ON cm.core_code = p.core_code
+       LEFT JOIN box_master bm ON bm.box_code = p.box_code
+       ${whereSql}
+       ORDER BY p.item_code ASC
+       LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
+    );
+    res.json({
+      ok: true,
+      total: countRes.rows[0]?.total || 0,
+      count: listRes.rows.length,
+      items: listRes.rows
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/master/warehouses', requireAuth, async (_req, res) => {
+  try {
+    const r = await query('SELECT * FROM warehouses ORDER BY warehouse_code ASC');
+    res.json({ ok: true, items: r.rows });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/master/cores', requireAuth, async (_req, res) => {
+  try {
+    const r = await query('SELECT * FROM core_master ORDER BY diameter_inch ASC, weight_kg ASC, core_code ASC');
+    res.json({ ok: true, items: r.rows });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/master/boxes', requireAuth, async (_req, res) => {
+  try {
+    const r = await query('SELECT * FROM box_master ORDER BY box_code ASC');
+    res.json({ ok: true, items: r.rows });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// ============================================================================
+// 7. WMS & FINANCE LIVE VIEWS (Protected by Unified Auth + RBAC)
+// ============================================================================
+app.get('/api/wms/availability', requireAuth, requireModule('wms'), async (req, res) => {
   try {
     const wh = String(req.query.warehouse || '').trim().toUpperCase();
     const params = [];
@@ -46,8 +547,7 @@ app.get('/api/wms/availability', async (req, res) => {
   }
 });
 
-// 3. AR Aging & Credit Gate Summary
-app.get('/api/finance/ar-aging', async (_req, res) => {
+app.get('/api/finance/ar-aging', requireAuth, requireModule('costing_finance'), async (_req, res) => {
   try {
     const r = await query(
       `SELECT * FROM v_ar_aging
@@ -60,8 +560,7 @@ app.get('/api/finance/ar-aging', async (_req, res) => {
   }
 });
 
-// 4. Cash Flow Forecast (7 / 15 / 30 Days)
-app.get('/api/finance/cashflow', async (_req, res) => {
+app.get('/api/finance/cashflow', requireAuth, requireModule('costing_finance'), async (_req, res) => {
   try {
     const r = await query('SELECT * FROM v_cashflow_forecast_summary');
     res.json({ ok: true, buckets: r.rows });
@@ -70,7 +569,9 @@ app.get('/api/finance/cashflow', async (_req, res) => {
   }
 });
 
-// 5. Express Local Sync Agent Ingestion (Read-Only STMAS Snapshot Upsert)
+// ============================================================================
+// 8. EXPRESS LOCAL SYNC AGENT INGESTION (API-Key Authenticated)
+// ============================================================================
 app.post('/api/express-sync/stock', async (req, res) => {
   try {
     const apiKey = String(req.headers['x-sync-key'] || '');
@@ -104,6 +605,8 @@ app.get('*', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`[JSV-ERP] Listening on port ${PORT}`);
+ensureBootstrapAdmin().finally(() => {
+  app.listen(PORT, () => {
+    console.log(`[JSV-ERP] Unified Server listening on port ${PORT}`);
+  });
 });
