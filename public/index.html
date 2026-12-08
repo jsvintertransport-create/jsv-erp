@@ -739,8 +739,10 @@ function renderSidebar() {
     {
       title: 'ระบบที่ 2 · คลังสินค้า (WMS)',
       items: [
-        { id: 'wms', label: '🏭 สต็อก 3 คลัง & แกน/กล่อง', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
-        { id: 'phase3_preview', label: '📥 รับเข้า PO / จัดเตรียม MRP', badge: 'Phase 3', badgeClass: 'badge-soon', show: hasModule('wms') }
+        { id: 'wms', label: '🏭 สต็อก 3 คลัง (WH-01/02/03)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
+        { id: 'pkg_mrp', label: '📋 จัดเตรียมบรรจุภัณฑ์ & MRP', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
+        { id: 'stock_card', label: '📜 บัตรคุมสต็อก (Stock Card)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
+        { id: 'core_box', label: '🧰 แกนกระดาษ & กล่อง Master', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') }
       ]
     },
     {
@@ -782,10 +784,12 @@ const VIEW_TITLES = {
   rewind: 'เป่าจัมโบ้ & บันทึกกรอม้วน (Multi-Jumbo Split)',
   supplies: 'สินค้าซัพพลาย (Supply Products)',
   products: 'สเปคสินค้า & ราคา (ItemDetails / Products)',
-  wms: 'คลังสินค้า WH-01 / WH-02 / WH-03 & Master',
+  wms: 'สต็อกสินค้าแยก 3 คลัง (WH-01 / WH-02 / WH-03)',
+  pkg_mrp: 'จัดเตรียมบรรจุภัณฑ์ (Packaging Prep) & MRP แจ้งเตือนสั่งซื้อ',
+  stock_card: 'บัตรคุมสต็อก & ประวัติเคลื่อนไหว (Stock Card Ledger)',
+  core_box: 'ฐานข้อมูลแกนกระดาษ & กล่อง (Core / Box Master)',
   finance: 'ลูกหนี้ AR Aging & กระแสเงินสด (Finance)',
   users: 'จัดการผู้ใช้งาน & สิทธิ์การเข้าถึง (Unified RBAC)',
-  phase3_preview: 'Phase 3 · ระบบรับของ PO/GR & Packaging MRP',
   phase4_preview: 'Phase 4 · Auto-Costing & Express .DBF Sync'
 };
 
@@ -806,7 +810,10 @@ async function navigate(viewId) {
     else if (viewId === 'rewind') await renderRewindView();
     else if (viewId === 'supplies') await renderSuppliesView();
     else if (viewId === 'products') await renderProductsView();
-    else if (viewId === 'wms') await renderWmsView();
+    else if (viewId === 'wms') await renderWmsStockView();
+    else if (viewId === 'pkg_mrp') await renderPackagingMrpView();
+    else if (viewId === 'stock_card') await renderStockCardView();
+    else if (viewId === 'core_box') await renderWmsView();
     else if (viewId === 'finance') await renderFinanceView();
     else if (viewId === 'users') await renderUsersView();
     else renderPhasePreview(viewId);
@@ -882,20 +889,20 @@ async function renderDashboard() {
     <div class="card">
       <div class="card-head">
         <h3>แผนรวม 3 ระบบขึ้น Cloud Run (Unified ERP Roadmap)</h3>
-        <span class="tag tag-green">Phase 2 ออนไลน์แล้ว</span>
+        <span class="tag tag-green">Phase 3 ออนไลน์แล้ว</span>
       </div>
       <div class="roadmap-grid">
         <div class="phase-box active">
           <h4>✅ Phase 1 · Login หน้าเดียว + Master Data</h4>
-          <p>ล็อกอินเดียวใช้รหัสเดิมได้ทุกบัญชี (11 บัญชี), ฐานข้อมูลลูกค้า 274+ ราย, สเปคสินค้า 445 รายการ, แกน/กล่อง, 3 คลัง</p>
+          <p>ล็อกอินเดียวใช้รหัสเดิมได้ทุกบัญชี (11 บัญชี), ฐานข้อมูลลูกค้า 274+ ราย, สเปคสินค้า & คลัง, แกน/กล่อง, 3 คลัง</p>
         </div>
         <div class="phase-box active">
           <h4>✅ Phase 2 · ระบบขาย & ผลิต (Sales & MES)</h4>
           <p>ใบเสนอราคา (พิมพ์ FM-MK-01), แปลงเป็น SO/JOB, พิมพ์ใบ JOB บาร์โค้ด CODE128, เป่าจัมโบ้ & กรอม้วน Multi-Jumbo รับเข้า WH-03 ทันที, ป้ายพาเลท, Supply Products</p>
         </div>
-        <div class="phase-box">
-          <h4>🔜 Phase 3 · ระบบคลังสินค้า (WMS / IMS)</h4>
-          <p>รับเข้า PO/GR, จ่ายวัตถุดิบ/บรรจุภัณฑ์, Packaging Prep & MRP, Stock Card & Lot Traceability แยก 3 คลัง</p>
+        <div class="phase-box active">
+          <h4>✅ Phase 3 · ระบบคลังสินค้า (WMS / IMS)</h4>
+          <p>สต็อกแยก 3 คลัง (WH-01/02/03), รับเข้า PO/GR, เบิกจ่าย FIFO/Lot, โอนย้ายคลัง, ปรับยอดนับสต็อก, คิวจัดเตรียมบรรจุภัณฑ์ & MRP, บัตรคุมสต็อก Stock Card</p>
         </div>
         <div class="phase-box">
           <h4>🔜 Phase 4 · ต้นทุน (Costing) & AR/AP</h4>
@@ -1436,5 +1443,6 @@ function renderPhasePreview(id) {
 })();
 </script>
 <script src="/phase2.js"></script>
+<script src="/phase3.js"></script>
 </body>
 </html>

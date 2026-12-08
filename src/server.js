@@ -5,6 +5,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const { query } = require('./db');
 const phase2Router = require('./routes/phase2');
+const phase3Router = require('./routes/phase3');
 const {
   ROLE_DEFINITIONS,
   hashPassword,
@@ -316,7 +317,7 @@ app.get('/api/customers', requireAuth, requireModule('sales_mes'), async (req, r
   try {
     const q = String(req.query.q || '').trim();
     const filter = String(req.query.filter || 'ALL').trim().toUpperCase();
-    const limit = Math.min(Math.max(Number(req.query.limit || 60), 1), 200);
+    const limit = Math.min(Math.max(Number(req.query.limit || 60), 1), 1200);
     const offset = Math.max(Number(req.query.offset || 0), 0);
 
     const conditions = [];
@@ -455,7 +456,7 @@ app.get('/api/products', requireAuth, async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
     const group = String(req.query.group || 'ALL').trim().toUpperCase();
-    const limit = Math.min(Math.max(Number(req.query.limit || 60), 1), 200);
+    const limit = Math.min(Math.max(Number(req.query.limit || 60), 1), 1200);
     const offset = Math.max(Number(req.query.offset || 0), 0);
 
     const conditions = [];
@@ -606,6 +607,7 @@ app.post('/api/express-sync/stock', async (req, res) => {
 });
 
 app.use(phase2Router);
+app.use(phase3Router);
 
 app.get('*', (_req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
