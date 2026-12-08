@@ -66,20 +66,47 @@ function hashPassword(plainPassword) {
   return `scrypt:${salt}:${derived}`;
 }
 
-function verifyPassword(plainPassword, storedHash) {
+function verifySingleHash(plainPassword, storedHash) {
   if (!storedHash || typeof storedHash !== 'string') return false;
+  const pwd = String(plainPassword);
   if (storedHash.startsWith('scrypt:')) {
     const parts = storedHash.split(':');
     if (parts.length !== 3) return false;
     const [, salt, keyHex] = parts;
-    const derived = crypto.scryptSync(String(plainPassword), salt, 64);
+    const derived = crypto.scryptSync(pwd, salt, 64);
     const keyBuf = Buffer.from(keyHex, 'hex');
     if (derived.length !== keyBuf.length) return false;
     return crypto.timingSafeEqual(derived, keyBuf);
   }
-  // Fallback for legacy SHA-256 hashes if migrated from GAS
-  const sha = crypto.createHash('sha256').update(String(plainPassword)).digest('hex');
-  return sha.toLowerCase() === storedHash.toLowerCase();
+  if (storedHash.startsWith('gas-sha256:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return false;
+    const [, salt, expected] = parts;
+    const exp = expected.toLowerCase();
+    const h1 = crypto.createHash('sha256').update(pwd + salt).digest('hex').toLowerCase();
+    const h2 = crypto.createHash('sha256').update(salt + pwd).digest('hex').toLowerCase();
+    const h3 = crypto.createHash('sha256').update(pwd).digest('hex').toLowerCase();
+    return h1 === exp || h2 === exp || h3 === exp;
+  }
+  if (storedHash.startsWith('costing-sha256:')) {
+    const expected = storedHash.slice('costing-sha256:'.length).toLowerCase();
+    const h = crypto.createHash('sha256').update('JSV-COSTING-V1::' + pwd).digest('hex').toLowerCase();
+    return h === expected;
+  }
+  // Plain SHA-256 hex (IMS GAS format)
+  const sha = crypto.createHash('sha256').update(pwd).digest('hex').toLowerCase();
+  return sha === storedHash.toLowerCase();
+}
+
+function verifyPassword(plainPassword, storedHash) {
+  if (!storedHash || typeof storedHash !== 'string') return false;
+  if (storedHash.startsWith('multi:')) {
+    return storedHash
+      .slice('multi:'.length)
+      .split('|')
+      .some((part) => verifySingleHash(plainPassword, part));
+  }
+  return verifySingleHash(plainPassword, storedHash);
 }
 
 function b64url(input) {
