@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JSV ERP Unified Platform (Neon + Cloud Run)</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'IBM Plex Sans Thai', sans-serif; background: #f8fafc; color: #0f172a; }
+    .hero { background: linear-gradient(125deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%); color: #fff; border-radius: 16px; }
+    .tabular { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="p-3 p-md-4">
+  <div class="container-xl">
+    <div class="hero p-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm">
+      <div>
+        <div class="small text-white-50 fw-semibold">JSV INTERPRODUCTS CO., LTD.</div>
+        <h4 class="fw-bold mb-1">JSV Unified ERP / MES / WMS / Costing / AR-AP</h4>
+        <div class="small text-white-50">Neon PostgreSQL (Singapore) + Google Cloud Run (Auto-Deploy from GitHub)</div>
+      </div>
+      <div id="dbStatusBadge" class="badge bg-warning text-dark px-3 py-2 fs-6">กำลังตรวจสอบฐานข้อมูล Neon...</div>
+    </div>
+
+    <div class="row g-3 mb-4" id="cashflowRow"></div>
+
+    <div class="card border-0 shadow-sm rounded-4 p-3">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h6 class="fw-bold mb-0">ยอดสต็อก 3 ช่อง (Physical / Committed / Available) เทียบ Express</h6>
+        <div class="btn-group btn-group-sm" role="group">
+          <button class="btn btn-primary" onclick="loadStock('ALL')">ทุกคลัง</button>
+          <button class="btn btn-outline-primary" onclick="loadStock('WH-01')">WH-01</button>
+          <button class="btn btn-outline-primary" onclick="loadStock('WH-02')">WH-02</button>
+          <button class="btn btn-outline-primary" onclick="loadStock('WH-03')">WH-03</button>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle small mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>คลัง</th><th>รหัสสินค้า</th><th>Express SKU</th><th>รายการ</th>
+              <th class="text-end">คงเหลือจริง (Physical)</th>
+              <th class="text-end">รอขึ้นรถ (Committed)</th>
+              <th class="text-end text-success">พร้อมขาย (Available)</th>
+              <th class="text-end">ยอด Express</th>
+              <th class="text-end">ผลต่าง (Diff)</th>
+            </tr>
+          </thead>
+          <tbody id="stockTbody"><tr><td colspan="9" class="text-center text-muted py-4">กำลังโหลดข้อมูล...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fmt = v => Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    async function init() {
+      try {
+        const h = await fetch('/health').then(r => r.json());
+        const b = document.getElementById('dbStatusBadge');
+        if (h.ok) {
+          b.className = 'badge bg-success px-3 py-2';
+          b.textContent = `Neon Connected · ${h.db.table_count} Tables · ${h.db.warehouse_count} Warehouses`;
+        } else {
+          b.className = 'badge bg-danger px-3 py-2';
+          b.textContent = 'DB Error: ' + h.error;
+        }
+      } catch (e) {
+        document.getElementById('dbStatusBadge').textContent = 'Offline';
+      }
+      loadCashflow();
+      loadStock('ALL');
+    }
+
+    async function loadCashflow() {
+      const wrap = document.getElementById('cashflowRow');
+      try {
+        const r = await fetch('/api/finance/cashflow').then(x => x.json());
+        const labels = { NEXT_7_DAYS: '7 วันข้างหน้า', NEXT_15_DAYS: '15 วันข้างหน้า', NEXT_30_DAYS: '30 วันข้างหน้า' };
+        wrap.innerHTML = (r.buckets || []).map(b => {
+          const net = Number(b.expected_ar_inflow_thb || 0) - Number(b.expected_ap_outflow_thb || 0);
+          return `<div class="col-md-4"><div class="card border-0 shadow-sm rounded-4 p-3">
+            <div class="small text-muted fw-semibold">ประมาณการกระแสเงินสด (${labels[b.bucket] || b.bucket})</div>
+            <div class="d-flex justify-content-between mt-2 small"><span>เงินเข้า (AR):</span><strong class="text-success tabular">฿${fmt(b.expected_ar_inflow_thb)}</strong></div>
+            <div class="d-flex justify-content-between small"><span>เงินออก (AP):</span><strong class="text-danger tabular">฿${fmt(b.expected_ap_outflow_thb)}</strong></div>
+            <hr class="my-2">
+            <div class="d-flex justify-content-between fw-bold"><span>สุทธิ:</span><span class="tabular ${net >= 0 ? 'text-primary' : 'text-danger'}">฿${fmt(net)}</span></div>
+          </div></div>`;
+        }).join('');
+      } catch (e) {}
+    }
+
+    async function loadStock(wh) {
+      const tb = document.getElementById('stockTbody');
+      try {
+        const r = await fetch('/api/wms/availability?warehouse=' + encodeURIComponent(wh)).then(x => x.json());
+        if (!r.items || !r.items.length) {
+          tb.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">ยังไม่มีรายการสินค้า (พร้อมนำเข้า Master Data & Opening Balance)</td></tr>';
+          return;
+        }
+        tb.innerHTML = r.items.map(x => `<tr>
+          <td><span class="badge bg-light text-dark border">${x.warehouse_code || '-'}</span></td>
+          <td class="font-monospace fw-bold text-primary">${x.item_code}</td>
+          <td class="font-monospace">${x.express_sku || '-'}</td>
+          <td>${x.item_name}</td>
+          <td class="text-end tabular">${fmt(x.physical_qty)}</td>
+          <td class="text-end tabular text-warning">${fmt(x.committed_qty)}</td>
+          <td class="text-end tabular fw-bold text-success">${fmt(x.available_qty)}</td>
+          <td class="text-end tabular">${fmt(x.express_qty)}</td>
+          <td class="text-end tabular fw-bold ${Math.abs(Number(x.diff_vs_express || 0)) > 0.01 ? 'text-danger' : 'text-muted'}">${fmt(x.diff_vs_express)}</td>
+        </tr>`).join('');
+      } catch (e) {
+        tb.innerHTML = '<tr><td colspan="9" class="text-center text-danger py-3">โหลดข้อมูลไม่สำเร็จ</td></tr>';
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
