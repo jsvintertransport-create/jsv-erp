@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const express = require('express');
-const { requireAuth, requireModule, canAccessApp, hashPassword, ROLE_DEFINITIONS } = require('../auth');
+const { requireAuth, requireModule, canAccessApp, resolveUserPermissions, hashPassword, ROLE_DEFINITIONS } = require('../auth');
 const { query } = require('../db');
 const { ensureGasTables, GasAppEngine } = require('../gas/runtime');
 
@@ -575,7 +575,7 @@ router.get('/apps/cost', requireAuth, requireModule('costing_finance'), async (r
 router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
   try {
     const appCode = String(req.params.app || '').trim().toLowerCase();
-    if (!canAccessApp(req.user.role_code, appCode)) {
+    if (!canAccessApp(req.user, appCode)) {
       return res.status(403).json({ ok: false, error: 'คุณไม่มีสิทธิ์เข้าใช้งานระบบนี้ (Forbidden)' });
     }
     const engine = getEngine(appCode);
@@ -648,6 +648,10 @@ async function syncUnifiedUserToAllApps(u) {
     const email = String(u.email || '').trim();
     const dept = String(u.sales_zone || 'JSV').trim();
     const isActive = u.is_active !== false;
+    const allowedApps = resolveUserPermissions(u).allowed_apps;
+    const allowProd = isActive && allowedApps.includes('prod');
+    const allowIms = isActive && allowedApps.includes('ims');
+    const allowCost = isActive && allowedApps.includes('cost');
     const nowIso = new Date().toISOString();
 
     const imsRoleMap = {
@@ -682,10 +686,11 @@ async function syncUnifiedUserToAllApps(u) {
             setField(row, 'SalesCode', uname);
           }
           setField(row, 'RoleCode', roleCode);
-          setField(row, 'Status', isActive ? 'ACTIVE' : 'INACTIVE');
+          setField(row, 'Status', allowProd ? 'ACTIVE' : 'INACTIVE');
           setField(row, 'UpdatedAt', nowIso);
           sh.getRange(foundRow + 1, 1, 1, row.length).setValues([row]);
-        } else if (isActive) {
+          await prod.workbook.flushToNeon();
+        } else if (allowProd) {
           const row = hdr.map(() => '');
           setField(row, 'UserID', `USR-${uname.toUpperCase()}`);
           setField(row, 'Username', uname);
@@ -699,8 +704,8 @@ async function syncUnifiedUserToAllApps(u) {
           setField(row, 'CreatedAt', nowIso);
           setField(row, 'UpdatedAt', nowIso);
           sh.appendRow(row);
+          await prod.workbook.flushToNeon();
         }
-        await prod.workbook.flushToNeon();
       }
     }
 
@@ -722,9 +727,10 @@ async function syncUnifiedUserToAllApps(u) {
           const row = vals[foundRow].slice();
           setField(row, 'Name', fullName);
           setField(row, 'Role', imsRole);
-          setField(row, 'Status', isActive ? 'Active' : 'Inactive');
+          setField(row, 'Status', allowIms ? 'Active' : 'Inactive');
           sh.getRange(foundRow + 1, 1, 1, row.length).setValues([row]);
-        } else if (isActive) {
+          await ims.workbook.flushToNeon();
+        } else if (allowIms) {
           const row = hdr.map(() => '');
           setField(row, 'EmpId', uname.toUpperCase());
           setField(row, 'PasswordHash', 'SSO_MANAGED');
@@ -734,8 +740,8 @@ async function syncUnifiedUserToAllApps(u) {
           setField(row, 'MustChangePassword', 'No');
           setField(row, 'CreatedAt', nowIso);
           sh.appendRow(row);
+          await ims.workbook.flushToNeon();
         }
-        await ims.workbook.flushToNeon();
       }
     }
 
@@ -758,9 +764,10 @@ async function syncUnifiedUserToAllApps(u) {
           setField(row, 'full_name', fullName);
           setField(row, 'role', costRole);
           setField(row, 'email', email);
-          setField(row, 'status', isActive ? 'Active' : 'Inactive');
+          setField(row, 'status', allowCost ? 'Active' : 'Inactive');
           sh.getRange(foundRow + 1, 1, 1, row.length).setValues([row]);
-        } else if (isActive) {
+          await cost.workbook.flushToNeon();
+        } else if (allowCost) {
           const row = hdr.map(() => '');
           setField(row, 'user_id', `USR-${uname.toUpperCase()}`);
           setField(row, 'username', uname);
@@ -769,8 +776,8 @@ async function syncUnifiedUserToAllApps(u) {
           setField(row, 'email', email);
           setField(row, 'status', 'Active');
           sh.appendRow(row);
+          await cost.workbook.flushToNeon();
         }
-        await cost.workbook.flushToNeon();
       }
     }
   } catch (err) {

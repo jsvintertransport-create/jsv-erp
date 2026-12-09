@@ -534,6 +534,32 @@
     .form-full { grid-column: 1 / -1; }
     .field label { display: block; font-size: 12.5px; color: #475569; margin-bottom: 4px; font-weight: 500; }
     .field input, .field select, .field textarea { width: 100%; }
+    .mod-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .mod-chip {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 10px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.15s ease;
+    }
+    .mod-chip:hover { border-color: #60a5fa; background: #eff6ff; }
+    .mod-chip input { width: 16px; height: 16px; accent-color: #2563eb; cursor: pointer; flex-shrink: 0; }
+    .mod-chip.checked-prod { border-color: #2563eb; background: #eff6ff; box-shadow: 0 2px 8px rgba(37,99,235,0.14); }
+    .mod-chip.checked-ims { border-color: #059669; background: #ecfdf5; box-shadow: 0 2px 8px rgba(5,150,105,0.14); }
+    .mod-chip.checked-cost { border-color: #7c3aed; background: #f5f3ff; box-shadow: 0 2px 8px rgba(124,58,237,0.14); }
+    .mod-chip-title { font-size: 12.5px; font-weight: 700; color: #0f172a; line-height: 1.25; }
+    .mod-chip-sub { font-size: 10.5px; color: #64748b; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
     .toast {
@@ -1928,6 +1954,7 @@ async function renderUsersView() {
                     const m = map[a] || [a, 'tag-gray'];
                     return `<span class="tag ${m[1]}" style="margin:1px;">${m[0]}</span>`;
                   }).join(' ')}
+                  ${u.has_custom_apps ? '<span class="tag tag-gray" style="margin:1px;font-size:10px;">กำหนดเอง</span>' : ''}
                 </td>
                 <td><span class="tag ${u.is_active ? 'tag-green' : 'tag-red'}">${u.is_active ? 'เปิดใช้งาน' : 'ระงับ'}</span></td>
                 <td style="white-space:nowrap;">
@@ -1961,9 +1988,21 @@ async function deleteUserAccount(userId, username) {
 
 function openUserModal(userId = null) {
   const u = userId ? STATE.users.find((x) => x.user_id === userId) : {};
+  const initRole = (u && u.role_code) || (STATE.roles[0]?.code || 'SALES');
+  const getRoleDefaults = (rCode) => {
+    const r = STATE.roles.find((x) => x.code === rCode);
+    return (r && Array.isArray(r.allowed_apps)) ? r.allowed_apps : ['prod'];
+  };
+  const initApps = (u && Array.isArray(u.allowed_apps)) ? u.allowed_apps : getRoleDefaults(initRole);
   const roleOptions = STATE.roles.map((r) =>
-    `<option value="${esc(r.code)}" ${u?.role_code === r.code ? 'selected' : ''}>${esc(r.label)}</option>`
+    `<option value="${esc(r.code)}" ${initRole === r.code ? 'selected' : ''}>${esc(r.label)}</option>`
   ).join('');
+
+  const modItems = [
+    { code: 'prod', icon: '🏭', title: 'ผลิต & ขาย', sub: 'Sales & MES' },
+    { code: 'ims',  icon: '📦', title: 'คลัง IMS', sub: 'Warehouse / WMS' },
+    { code: 'cost', icon: '🧮', title: 'ต้นทุน', sub: 'Costing & Finance' }
+  ];
 
   openModal(`
     <h3>${userId ? 'แก้ไขผู้ใช้งาน & สิทธิ์' : 'เพิ่มผู้ใช้งานใหม่ (Single Login)'}</h3>
@@ -1974,7 +2013,24 @@ function openUserModal(userId = null) {
       </div>
       <div class="field">
         <label>ตำแหน่ง / สิทธิ์ (Role) *</label>
-        <select class="select" name="role_code">${roleOptions}</select>
+        <select class="select" name="role_code" id="uRoleSelect">${roleOptions}</select>
+      </div>
+      <div class="field form-full">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
+          <label style="margin:0;">โมดูล / ระบบที่อนุญาตให้เข้าถึง * <span id="uModModeBadge" class="tag ${u?.has_custom_apps ? 'tag-amber' : 'tag-blue'}" style="font-size:10.5px;margin-left:4px;">${u?.has_custom_apps ? 'กำหนดเอง' : 'ตามค่ามาตรฐานตำแหน่ง'}</span></label>
+          <button type="button" class="btn btn-sm" id="btnResetRoleMods" style="font-size:11px;padding:3px 9px;">รีเซ็ตตามตำแหน่ง</button>
+        </div>
+        <div class="mod-grid" id="uModulesGrid">
+          ${modItems.map((m) => `
+            <label class="mod-chip ${initApps.includes(m.code) ? 'checked-' + m.code : ''}" data-code="${m.code}">
+              <input type="checkbox" name="app_mod" value="${m.code}" ${initApps.includes(m.code) ? 'checked' : ''} />
+              <div>
+                <div class="mod-chip-title">${m.icon} ${m.title}</div>
+                <div class="mod-chip-sub">${m.sub}</div>
+              </div>
+            </label>
+          `).join('')}
+        </div>
       </div>
       <div class="field form-full">
         <label>ชื่อ-นามสกุล *</label>
@@ -2008,10 +2064,69 @@ function openUserModal(userId = null) {
     </form>
   `);
 
+  let isManualModOverride = Boolean(u?.has_custom_apps);
+  const readSelectedApps = () =>
+    Array.from(document.querySelectorAll('#uModulesGrid input[name="app_mod"]:checked')).map((el) => el.value);
+
+  const refreshModStyles = () => {
+    const rCode = document.getElementById('uRoleSelect')?.value || initRole;
+    const defs = getRoleDefaults(rCode).slice().sort();
+    const cur = readSelectedApps().slice().sort();
+    const isCustom = JSON.stringify(defs) !== JSON.stringify(cur);
+    document.querySelectorAll('#uModulesGrid .mod-chip').forEach((chip) => {
+      const code = chip.dataset.code;
+      const cb = chip.querySelector('input');
+      chip.classList.remove('checked-prod', 'checked-ims', 'checked-cost');
+      if (cb && cb.checked) chip.classList.add('checked-' + code);
+    });
+    const badge = document.getElementById('uModModeBadge');
+    if (badge) {
+      badge.className = 'tag ' + (isCustom ? 'tag-amber' : 'tag-blue');
+      badge.textContent = isCustom ? 'กำหนดเอง' : 'ตามค่ามาตรฐานตำแหน่ง';
+    }
+  };
+
+  const applyRoleDefaultMods = (rCode) => {
+    const defs = getRoleDefaults(rCode);
+    document.querySelectorAll('#uModulesGrid input[name="app_mod"]').forEach((cb) => {
+      cb.checked = defs.includes(cb.value);
+    });
+    isManualModOverride = false;
+    refreshModStyles();
+  };
+
+  document.getElementById('uRoleSelect')?.addEventListener('change', (ev) => {
+    if (!isManualModOverride) applyRoleDefaultMods(ev.target.value);
+    else refreshModStyles();
+  });
+
+  document.getElementById('btnResetRoleMods')?.addEventListener('click', () => {
+    applyRoleDefaultMods(document.getElementById('uRoleSelect')?.value || initRole);
+  });
+
+  document.querySelectorAll('#uModulesGrid input[name="app_mod"]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      isManualModOverride = true;
+      refreshModStyles();
+    });
+  });
+
   document.getElementById('userForm').onsubmit = async (e) => {
     e.preventDefault();
+    const selectedApps = readSelectedApps();
+    if (selectedApps.length === 0) {
+      alert('กรุณาเลือกโมดูลที่อนุญาตให้เข้าถึงอย่างน้อย 1 ระบบ');
+      return;
+    }
     const fd = new FormData(e.target);
     const payload = Object.fromEntries(fd.entries());
+    delete payload.app_mod;
+
+    const rCode = payload.role_code;
+    const defs = getRoleDefaults(rCode).slice().sort();
+    const cur = selectedApps.slice().sort();
+    const customAppsToSave = (JSON.stringify(defs) === JSON.stringify(cur)) ? null : selectedApps;
+
     try {
       if (userId) {
         const body = {
@@ -2019,12 +2134,14 @@ function openUserModal(userId = null) {
           role_code: payload.role_code,
           phone: payload.phone,
           sales_zone: payload.sales_zone,
-          is_active: payload.is_active === 'true'
+          is_active: payload.is_active === 'true',
+          custom_apps: customAppsToSave
         };
         if (payload.password) body.new_password = payload.password;
         await api(`/api/admin/users/${userId}`, { method: 'PATCH', body: JSON.stringify(body) });
-        showToast('อัปเดตผู้ใช้งานเรียบร้อย');
+        showToast('อัปเดตผู้ใช้งานและโมดูลเรียบร้อย');
       } else {
+        payload.custom_apps = customAppsToSave;
         await api('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) });
         showToast('สร้างผู้ใช้งานใหม่เรียบร้อย');
       }

@@ -215,17 +215,77 @@ function getRoleMeta(roleCode) {
   };
 }
 
-function canAccessApp(roleCode, appCode) {
+function normalizeCustomApps(customApps) {
+  if (!Array.isArray(customApps)) return null;
+  const valid = [];
+  for (const item of customApps) {
+    const code = String(item || '').trim().toLowerCase();
+    if (APP_META[code] && !valid.includes(code)) valid.push(code);
+  }
+  return valid;
+}
+
+function resolveUserPermissions(userOrRole) {
+  const isObj = userOrRole && typeof userOrRole === 'object';
+  const roleCode = String(isObj ? (userOrRole.role_code || '') : (userOrRole || '')).trim().toUpperCase();
+  const meta = getRoleMeta(roleCode);
+  const customApps = isObj ? normalizeCustomApps(userOrRole.custom_apps) : null;
+
+  if (customApps !== null) {
+    const modules = ['dashboard'];
+    for (const appCode of customApps) {
+      const mod = APP_META[appCode]?.module;
+      if (mod && !modules.includes(mod)) modules.push(mod);
+    }
+    if (meta.code === 'ADMIN' && !modules.includes('admin')) {
+      modules.push('admin');
+    }
+    return {
+      role_code: meta.code,
+      role_label: meta.label,
+      modules,
+      allowed_apps: customApps,
+      has_custom_apps: true
+    };
+  }
+
+  const defaultApps = Object.keys(APP_META).filter(
+    (code) => meta.code === 'ADMIN' || meta.modules.includes(APP_META[code].module)
+  );
+  return {
+    role_code: meta.code,
+    role_label: meta.label,
+    modules: [...meta.modules],
+    allowed_apps: defaultApps,
+    has_custom_apps: false
+  };
+}
+
+function canAccessApp(roleOrUser, appCode) {
   const code = String(appCode || '').trim().toLowerCase();
   const meta = APP_META[code];
   if (!meta) return false;
-  const rCode = String(roleCode || '').trim().toUpperCase();
+  if (roleOrUser && typeof roleOrUser === 'object') {
+    if (Array.isArray(roleOrUser.allowed_apps)) {
+      return roleOrUser.allowed_apps.includes(code);
+    }
+    if (Array.isArray(roleOrUser.custom_apps)) {
+      return resolveUserPermissions(roleOrUser).allowed_apps.includes(code);
+    }
+    const rCode = String(roleOrUser.role_code || '').trim().toUpperCase();
+    if (rCode === 'ADMIN') return true;
+    return getRoleMeta(rCode).modules.includes(meta.module);
+  }
+  const rCode = String(roleOrUser || '').trim().toUpperCase();
   if (rCode === 'ADMIN') return true;
   return getRoleMeta(rCode).modules.includes(meta.module);
 }
 
-function getAllowedApps(roleCode) {
-  return Object.keys(APP_META).filter((appCode) => canAccessApp(roleCode, appCode));
+function getAllowedApps(roleOrUser) {
+  if (roleOrUser && typeof roleOrUser === 'object') {
+    return resolveUserPermissions(roleOrUser).allowed_apps;
+  }
+  return Object.keys(APP_META).filter((appCode) => canAccessApp(roleOrUser, appCode));
 }
 
 function requireAuth(req, res, next) {
@@ -242,6 +302,15 @@ function requireModule(moduleName) {
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ ok: false, error: 'Unauthorized' });
+    }
+    if (Array.isArray(req.user.modules)) {
+      if (req.user.modules.includes(moduleName)) {
+        return next();
+      }
+      if (moduleName === 'admin' && req.user.role_code === 'ADMIN') {
+        return next();
+      }
+      return res.status(403).json({ ok: false, error: 'คุณไม่มีสิทธิ์เข้าถึงเมนูนี้ (Forbidden)' });
     }
     const meta = getRoleMeta(req.user.role_code);
     if (meta.modules.includes(moduleName) || req.user.role_code === 'ADMIN') {
@@ -262,6 +331,8 @@ module.exports = {
   setAuthCookie,
   clearAuthCookie,
   getRoleMeta,
+  normalizeCustomApps,
+  resolveUserPermissions,
   canAccessApp,
   getAllowedApps,
   requireAuth,

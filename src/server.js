@@ -16,6 +16,8 @@ const {
   setAuthCookie,
   clearAuthCookie,
   getRoleMeta,
+  normalizeCustomApps,
+  resolveUserPermissions,
   canAccessApp,
   getAllowedApps,
   requireAuth,
@@ -31,9 +33,10 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-// Ensure default admin account exists so first login always works cleanly
+// Ensure default admin account and custom_apps column exist so first login & module overrides always work cleanly
 async function ensureBootstrapAdmin() {
   try {
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_apps JSONB DEFAULT NULL');
     const existing = await query('SELECT COUNT(*)::int AS cnt FROM users');
     if ((existing.rows[0]?.cnt || 0) === 0) {
       const defaultPass = process.env.DEFAULT_ADMIN_PASSWORD || 'Jsv@2026';
@@ -86,7 +89,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     const normNum = /^\d+$/.test(username) ? (username.replace(/^0+/, '') || '0') : '';
     const r = await query(
-      `SELECT user_id, username, full_name, role_code, password_hash, phone, email, sales_zone, is_active
+      `SELECT user_id, username, full_name, role_code, custom_apps, password_hash, phone, email, sales_zone, is_active
        FROM users
        WHERE LOWER(username) = $1
           OR LOWER(COALESCE(email, '')) = $1
@@ -103,16 +106,16 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ' });
     }
 
-    const roleMeta = getRoleMeta(user.role_code);
-    const allowedApps = getAllowedApps(roleMeta.code);
+    const perms = resolveUserPermissions(user);
+    const allowedApps = perms.allowed_apps;
 
     // Enforce target system access check right at Login
-    if (targetApp && APP_META[targetApp] && !canAccessApp(roleMeta.code, targetApp)) {
+    if (targetApp && APP_META[targetApp] && !canAccessApp(perms, targetApp)) {
       const allowedLabels = allowedApps.map((code) => APP_META[code]?.label || code);
       return res.status(403).json({
         ok: false,
         code: 'APP_FORBIDDEN',
-        error: `บัญชี "@${user.username}" (${roleMeta.label}) ไม่มีสิทธิ์เข้าใช้งาน "${APP_META[targetApp].label}"` +
+        error: `บัญชี "@${user.username}" (${perms.role_label}) ไม่มีสิทธิ์เข้าใช้งาน "${APP_META[targetApp].label}"` +
                (allowedLabels.length ? ` — ระบบที่คุณมีสิทธิ์คือ: ${allowedLabels.join(', ')}` : ''),
         allowed_apps: allowedApps,
         allowed_labels: allowedLabels
@@ -125,8 +128,10 @@ app.post('/api/auth/login', async (req, res) => {
       user_id: user.user_id,
       username: user.username,
       full_name: user.full_name,
-      role_code: roleMeta.code,
-      sales_zone: user.sales_zone || ''
+      role_code: perms.role_code,
+      sales_zone: user.sales_zone || '',
+      allowed_apps: allowedApps,
+      modules: perms.modules
     };
     const token = signToken(tokenPayload, ttl);
     setAuthCookie(res, req, token, ttl);
@@ -136,9 +141,8 @@ app.post('/api/auth/login', async (req, res) => {
       target_app: resolvedApp,
       user: {
         ...tokenPayload,
-        role_label: roleMeta.label,
-        modules: roleMeta.modules,
-        allowed_apps: allowedApps,
+        role_label: perms.role_label,
+        has_custom_apps: perms.has_custom_apps,
         phone: user.phone || '',
         email: user.email || ''
       }
@@ -156,7 +160,7 @@ app.post('/api/auth/logout', (_req, res) => {
 app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
     const r = await query(
-      `SELECT user_id, username, full_name, role_code, phone, email, sales_zone, is_active
+      `SELECT user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active
        FROM users WHERE user_id = $1 LIMIT 1`,
       [req.user.user_id]
     );
@@ -165,17 +169,34 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
       clearAuthCookie(res);
       return res.status(401).json({ ok: false, error: 'Session expired' });
     }
-    const roleMeta = getRoleMeta(user.role_code);
+    const perms = resolveUserPermissions(user);
+    if (
+      req.user.role_code !== perms.role_code ||
+      JSON.stringify(req.user.allowed_apps || []) !== JSON.stringify(perms.allowed_apps) ||
+      JSON.stringify(req.user.modules || []) !== JSON.stringify(perms.modules)
+    ) {
+      const refreshedPayload = {
+        user_id: user.user_id,
+        username: user.username,
+        full_name: user.full_name,
+        role_code: perms.role_code,
+        sales_zone: user.sales_zone || '',
+        allowed_apps: perms.allowed_apps,
+        modules: perms.modules
+      };
+      setAuthCookie(res, req, signToken(refreshedPayload));
+    }
     res.json({
       ok: true,
       user: {
         user_id: user.user_id,
         username: user.username,
         full_name: user.full_name,
-        role_code: roleMeta.code,
-        role_label: roleMeta.label,
-        modules: roleMeta.modules,
-        allowed_apps: getAllowedApps(roleMeta.code),
+        role_code: perms.role_code,
+        role_label: perms.role_label,
+        modules: perms.modules,
+        allowed_apps: perms.allowed_apps,
+        has_custom_apps: perms.has_custom_apps,
         phone: user.phone || '',
         email: user.email || '',
         sales_zone: user.sales_zone || ''
@@ -239,19 +260,29 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
 // 4. ADMIN — USERS & RBAC MANAGEMENT
 // ============================================================================
 app.get('/api/admin/roles', requireAuth, (_req, res) => {
-  res.json({ ok: true, roles: Object.values(ROLE_DEFINITIONS) });
+  const roles = Object.values(ROLE_DEFINITIONS).map((r) => ({
+    ...r,
+    allowed_apps: getAllowedApps(r.code)
+  }));
+  res.json({ ok: true, roles });
 });
 
 app.get('/api/admin/users', requireAuth, requireModule('admin'), async (_req, res) => {
   try {
     const r = await query(
-      `SELECT user_id, username, full_name, role_code, phone, email, sales_zone, is_active, created_at, updated_at
+      `SELECT user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active, created_at, updated_at
        FROM users
        ORDER BY is_active DESC, created_at ASC`
     );
     const users = r.rows.map((u) => {
-      const meta = getRoleMeta(u.role_code);
-      return { ...u, role_label: meta.label, modules: meta.modules, allowed_apps: getAllowedApps(meta.code) };
+      const perms = resolveUserPermissions(u);
+      return {
+        ...u,
+        role_label: perms.role_label,
+        modules: perms.modules,
+        allowed_apps: perms.allowed_apps,
+        has_custom_apps: perms.has_custom_apps
+      };
     });
     res.json({ ok: true, users });
   } catch (err) {
@@ -268,6 +299,8 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
     const phone = String(req.body?.phone || '').trim() || null;
     const email = String(req.body?.email || '').trim() || null;
     const salesZone = String(req.body?.sales_zone || '').trim() || null;
+    const hasCustomProp = Object.prototype.hasOwnProperty.call(req.body || {}, 'custom_apps');
+    const customApps = hasCustomProp ? normalizeCustomApps(req.body.custom_apps) : null;
 
     if (!username || !/^[a-z0-9._-]{2,40}$/.test(username)) {
       return res.status(400).json({ ok: false, error: 'Username ต้องเป็นภาษาอังกฤษ/ตัวเลข 2–40 ตัวอักษร' });
@@ -281,12 +314,15 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
     if (password.length < 4) {
       return res.status(400).json({ ok: false, error: 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร' });
     }
+    if (customApps !== null && customApps.length === 0) {
+      return res.status(400).json({ ok: false, error: 'กรุณาเลือกโมดูลที่เข้าถึงได้อย่างน้อย 1 ระบบ' });
+    }
 
     const r = await query(
-      `INSERT INTO users (username, full_name, role_code, password_hash, phone, email, sales_zone, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
-       RETURNING user_id, username, full_name, role_code, phone, email, sales_zone, is_active, created_at`,
-      [username, fullName, roleCode, hashPassword(password), phone, email, salesZone]
+      `INSERT INTO users (username, full_name, role_code, custom_apps, password_hash, phone, email, sales_zone, is_active)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, TRUE)
+       RETURNING user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active, created_at`,
+      [username, fullName, roleCode, customApps ? JSON.stringify(customApps) : null, hashPassword(password), phone, email, salesZone]
     );
     await syncUnifiedUserToAllApps(r.rows[0]);
     res.status(201).json({ ok: true, user: r.rows[0] });
@@ -308,12 +344,17 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
     const salesZone = req.body?.sales_zone !== undefined ? String(req.body.sales_zone).trim() : null;
     const isActive = req.body?.is_active !== undefined ? Boolean(req.body.is_active) : null;
     const newPassword = req.body?.new_password ? String(req.body.new_password) : null;
+    const updateCustomApps = Object.prototype.hasOwnProperty.call(req.body || {}, 'custom_apps');
+    const customApps = updateCustomApps ? normalizeCustomApps(req.body.custom_apps) : null;
 
     if (roleCode && !ROLE_DEFINITIONS[roleCode]) {
       return res.status(400).json({ ok: false, error: 'ตำแหน่ง (Role) ไม่ถูกต้อง' });
     }
     if (newPassword && newPassword.length < 4) {
       return res.status(400).json({ ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร' });
+    }
+    if (updateCustomApps && customApps !== null && customApps.length === 0) {
+      return res.status(400).json({ ok: false, error: 'กรุณาเลือกโมดูลที่เข้าถึงได้อย่างน้อย 1 ระบบ' });
     }
 
     const r = await query(
@@ -325,10 +366,22 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
            sales_zone    = COALESCE($6, sales_zone),
            is_active     = COALESCE($7, is_active),
            password_hash = COALESCE($8, password_hash),
+           custom_apps   = CASE WHEN $9::boolean THEN $10::jsonb ELSE custom_apps END,
            updated_at    = NOW()
        WHERE user_id = $1
-       RETURNING user_id, username, full_name, role_code, phone, email, sales_zone, is_active, updated_at`,
-      [id, fullName, roleCode, phone, email, salesZone, isActive, newPassword ? hashPassword(newPassword) : null]
+       RETURNING user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active, updated_at`,
+      [
+        id,
+        fullName,
+        roleCode,
+        phone,
+        email,
+        salesZone,
+        isActive,
+        newPassword ? hashPassword(newPassword) : null,
+        updateCustomApps,
+        customApps ? JSON.stringify(customApps) : null
+      ]
     );
     if (!r.rows[0]) {
       return res.status(404).json({ ok: false, error: 'ไม่พบผู้ใช้งาน' });
