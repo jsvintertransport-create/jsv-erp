@@ -6,7 +6,7 @@ const helmet = require('helmet');
 const { query } = require('./db');
 const phase2Router = require('./routes/phase2');
 const phase3Router = require('./routes/phase3');
-const { router: gasAppsRouter } = require('./routes/gasApps');
+const { router: gasAppsRouter, syncUnifiedUserToAllApps } = require('./routes/gasApps');
 const {
   ROLE_DEFINITIONS,
   APP_META,
@@ -84,15 +84,19 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน' });
     }
 
+    const normNum = /^\d+$/.test(username) ? (username.replace(/^0+/, '') || '0') : '';
     const r = await query(
       `SELECT user_id, username, full_name, role_code, password_hash, phone, email, sales_zone, is_active
        FROM users
        WHERE LOWER(username) = $1
+          OR LOWER(COALESCE(email, '')) = $1
+          OR ($2 <> '' AND username ~ '^[0-9]+$' AND COALESCE(NULLIF(LTRIM(username, '0'), ''), '0') = $2)
        LIMIT 1`,
-      [username]
+      [username, normNum]
     );
     const user = r.rows[0];
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    const pwOk = user && (verifyPassword(password, user.password_hash) || verifyPassword(password.trim(), user.password_hash));
+    if (!pwOk) {
       return res.status(401).json({ ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
     }
     if (!user.is_active) {
@@ -247,7 +251,7 @@ app.get('/api/admin/users', requireAuth, requireModule('admin'), async (_req, re
     );
     const users = r.rows.map((u) => {
       const meta = getRoleMeta(u.role_code);
-      return { ...u, role_label: meta.label, modules: meta.modules };
+      return { ...u, role_label: meta.label, modules: meta.modules, allowed_apps: getAllowedApps(meta.code) };
     });
     res.json({ ok: true, users });
   } catch (err) {
@@ -265,8 +269,8 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
     const email = String(req.body?.email || '').trim() || null;
     const salesZone = String(req.body?.sales_zone || '').trim() || null;
 
-    if (!username || !/^[a-z0-9._-]{3,40}$/.test(username)) {
-      return res.status(400).json({ ok: false, error: 'Username ต้องเป็นภาษาอังกฤษ/ตัวเลข 3–40 ตัวอักษร' });
+    if (!username || !/^[a-z0-9._-]{2,40}$/.test(username)) {
+      return res.status(400).json({ ok: false, error: 'Username ต้องเป็นภาษาอังกฤษ/ตัวเลข 2–40 ตัวอักษร' });
     }
     if (!fullName) {
       return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อ-นามสกุล' });
@@ -274,8 +278,8 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
     if (!ROLE_DEFINITIONS[roleCode]) {
       return res.status(400).json({ ok: false, error: 'ตำแหน่ง (Role) ไม่ถูกต้อง' });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ ok: false, error: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' });
+    if (password.length < 4) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร' });
     }
 
     const r = await query(
@@ -284,6 +288,7 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
        RETURNING user_id, username, full_name, role_code, phone, email, sales_zone, is_active, created_at`,
       [username, fullName, roleCode, hashPassword(password), phone, email, salesZone]
     );
+    await syncUnifiedUserToAllApps(r.rows[0]);
     res.status(201).json({ ok: true, user: r.rows[0] });
   } catch (err) {
     if (err.code === '23505') {
@@ -307,8 +312,8 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
     if (roleCode && !ROLE_DEFINITIONS[roleCode]) {
       return res.status(400).json({ ok: false, error: 'ตำแหน่ง (Role) ไม่ถูกต้อง' });
     }
-    if (newPassword && newPassword.length < 6) {
-      return res.status(400).json({ ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร' });
+    if (newPassword && newPassword.length < 4) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร' });
     }
 
     const r = await query(
@@ -328,7 +333,25 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
     if (!r.rows[0]) {
       return res.status(404).json({ ok: false, error: 'ไม่พบผู้ใช้งาน' });
     }
+    await syncUnifiedUserToAllApps(r.rows[0]);
     res.json({ ok: true, user: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/users/:id', requireAuth, requireModule('admin'), async (req, res) => {
+  try {
+    if (String(req.params.id) === String(req.user.user_id)) {
+      return res.status(400).json({ ok: false, error: 'ไม่สามารถลบบัญชีที่กำลังใช้งานอยู่ได้' });
+    }
+    const r = await query(
+      `DELETE FROM users WHERE user_id = $1 RETURNING user_id, username, full_name, role_code`,
+      [req.params.id]
+    );
+    if (!r.rows[0]) return res.status(404).json({ ok: false, error: 'ไม่พบผู้ใช้งาน' });
+    await syncUnifiedUserToAllApps({ ...r.rows[0], is_active: false });
+    res.json({ ok: true, deleted: r.rows[0] });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

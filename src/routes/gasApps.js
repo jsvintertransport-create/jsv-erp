@@ -82,11 +82,102 @@ function getEngine(appCode) {
   return engines[code];
 }
 
-// Build browser shim for google.script.run -> POST /api/gas/:app/rpc
+// Build per-app CSS overrides to guarantee zero login flash, zero ugly white boot splash, and crisp sidebar layout
+function buildAppInjectStyle(appCode) {
+  if (appCode === 'prod') {
+    return `<style id="jsv-sso-override">
+  #loginOverlayModal, #sessionRestoreOverlay {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  #sideNav, .sidebar .nav {
+    flex-wrap: nowrap !important;
+  }
+  .sidebar .nav-scroll {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+  }
+</style>`;
+  }
+  if (appCode === 'ims') {
+    return `<style id="jsv-sso-override">
+  #jsvLoginScreen, #jsvBootStatus {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+</style>`;
+  }
+  if (appCode === 'cost') {
+    return `<style id="jsv-sso-override">
+  #appLoginOverlay {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+</style>`;
+  }
+  return '';
+}
+
+// Build browser shim for google.script.run -> POST /api/gas/:app/rpc + SSO ready/logout hooks
 function buildGasShimScript(appCode, ssoInitCode = '') {
-  return `<script>
+  const styleTag = buildAppInjectStyle(appCode);
+  return `${styleTag}
+<script>
 (function(){
   try { ${ssoInitCode} } catch (e) { console.warn('SSO init:', e); }
+
+  function notifyParent(type, extra) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(Object.assign({ type: type, app: '${appCode}' }, extra || {}), '*');
+      }
+    } catch (e) {}
+  }
+
+  // Intercept Costing inner logout (sessionStorage.removeItem('jsv_auth_session'))
+  if ('${appCode}' === 'cost') {
+    try {
+      var origRemove = sessionStorage.removeItem.bind(sessionStorage);
+      sessionStorage.removeItem = function(k) {
+        origRemove(k);
+        if (k === 'jsv_auth_session') notifyParent('JSV_SSO_LOGOUT');
+      };
+    } catch (e) {}
+  }
+
+  // Detect when embedded app UI is visually ready and dismiss parent loader smoothly
+  var readySent = false;
+  function sendReadyOnce() {
+    if (readySent) return;
+    readySent = true;
+    notifyParent('JSV_APP_READY');
+  }
+  window.addEventListener('DOMContentLoaded', function() {
+    var checks = 0;
+    var iv = setInterval(function() {
+      checks++;
+      if ('${appCode}' === 'prod') {
+        var sh = document.getElementById('appShell');
+        if (sh && !sh.classList.contains('d-none')) { clearInterval(iv); sendReadyOnce(); return; }
+      } else if ('${appCode}' === 'ims') {
+        var ready = window.jsvBoot && window.jsvBoot.ready;
+        var hasNav = document.querySelector('nav, aside, .ims-shell, main');
+        if (ready && hasNav) { clearInterval(iv); sendReadyOnce(); return; }
+      } else if ('${appCode}' === 'cost') {
+        clearInterval(iv);
+        setTimeout(sendReadyOnce, 180);
+        return;
+      }
+      if (checks >= 60) { clearInterval(iv); sendReadyOnce(); }
+    }, 120);
+  });
+
   function makeRunner(state) {
     return new Proxy({}, {
       get: function(_t, prop) {
@@ -101,6 +192,12 @@ function buildGasShimScript(appCode, ssoInitCode = '') {
         }
         return function() {
           var args = Array.prototype.slice.call(arguments);
+          var firstArg = String(args[0] || '').toLowerCase();
+          if (firstArg === 'logout') {
+            notifyParent('JSV_SSO_LOGOUT');
+            if (typeof state.onSuccess === 'function') state.onSuccess({ success: true });
+            return;
+          }
           fetch('/api/gas/${appCode}/rpc', {
             method: 'POST',
             credentials: 'same-origin',
@@ -110,9 +207,7 @@ function buildGasShimScript(appCode, ssoInitCode = '') {
           .then(function(r) { return r.json().then(function(d){ return { status: r.status, data: d }; }); })
           .then(function(res) {
             if (res.status === 401) {
-              if (window.parent && window.parent !== window) {
-                window.parent.postMessage({ type: 'JSV_SSO_EXPIRED' }, '*');
-              }
+              notifyParent('JSV_SSO_EXPIRED');
               throw new Error((res.data && res.data.error) || 'Session expired');
             }
             if (!res.data || res.data.ok !== true) {
@@ -491,6 +586,144 @@ router.get('/api/gas/status', requireAuth, async (_req, res) => {
   }
 });
 
+// Sync Unified Admin user changes into all 3 apps' Users sheets (Single Source of Truth)
+async function syncUnifiedUserToAllApps(u) {
+  if (!u || !u.username) return;
+  try {
+    await hydrateAllEngines();
+    const uname = String(u.username).trim();
+    const unameLow = uname.toLowerCase();
+    const fullName = String(u.full_name || uname).trim();
+    const roleCode = String(u.role_code || 'SALES').trim().toUpperCase();
+    const email = String(u.email || '').trim();
+    const dept = String(u.sales_zone || 'JSV').trim();
+    const isActive = u.is_active !== false;
+    const nowIso = new Date().toISOString();
+
+    const imsRoleMap = {
+      ADMIN: 'Admin', EXECUTIVE: 'Manager', WAREHOUSE: 'Warehouse',
+      SALES_MGR: 'Manager', PROD_MGR: 'Manager', PLANNER: 'Manager',
+      ACCOUNTING: 'Manager', SALES: 'Viewer', PROD_SUP: 'Warehouse', OPERATOR: 'Viewer'
+    };
+    const costRoleMap = {
+      ADMIN: 'Admin', EXECUTIVE: 'Admin', ACCOUNTING: 'Costing',
+      PROD_MGR: 'Production', PROD_SUP: 'Production', PLANNER: 'Production'
+    };
+
+    // 1. Production Users sheet
+    const prod = getEngine('prod');
+    if (prod) {
+      const sh = prod.workbook._sheets.get('Users');
+      if (sh && sh.getLastRow() >= 1) {
+        const vals = sh.getDataRange().getValues();
+        const hdr = vals[0].map((h) => String(h || '').trim());
+        const iU = hdr.indexOf('Username');
+        const setField = (row, col, val) => { const idx = hdr.indexOf(col); if (idx >= 0) row[idx] = val; };
+        let foundRow = -1;
+        for (let r = 1; r < vals.length; r++) {
+          if (String(vals[r][iU] || '').trim().toLowerCase() === unameLow) { foundRow = r; break; }
+        }
+        if (foundRow >= 1) {
+          const row = vals[foundRow].slice();
+          setField(row, 'FullName', fullName);
+          setField(row, 'Email', email);
+          setField(row, 'Department', dept);
+          setField(row, 'RoleCode', roleCode);
+          setField(row, 'Status', isActive ? 'ACTIVE' : 'INACTIVE');
+          setField(row, 'UpdatedAt', nowIso);
+          sh.getRange(foundRow + 1, 1, 1, row.length).setValues([row]);
+        } else if (isActive) {
+          const row = hdr.map(() => '');
+          setField(row, 'UserID', `USR-${uname.toUpperCase()}`);
+          setField(row, 'Username', uname);
+          setField(row, 'FullName', fullName);
+          setField(row, 'Email', email);
+          setField(row, 'Department', dept);
+          setField(row, 'RoleCode', roleCode);
+          setField(row, 'PasswordHash', 'SSO_MANAGED');
+          setField(row, 'Status', 'ACTIVE');
+          setField(row, 'CreatedAt', nowIso);
+          setField(row, 'UpdatedAt', nowIso);
+          sh.appendRow(row);
+        }
+        await prod.workbook.flushToNeon();
+      }
+    }
+
+    // 2. IMS Users sheet
+    const ims = getEngine('ims');
+    if (ims) {
+      const sh = ims.workbook._sheets.get('Users');
+      if (sh && sh.getLastRow() >= 1) {
+        const vals = sh.getDataRange().getValues();
+        const hdr = vals[0].map((h) => String(h || '').trim());
+        const iE = hdr.indexOf('EmpId');
+        const setField = (row, col, val) => { const idx = hdr.indexOf(col); if (idx >= 0) row[idx] = val; };
+        let foundRow = -1;
+        for (let r = 1; r < vals.length; r++) {
+          if (String(vals[r][iE] || '').trim().toLowerCase() === unameLow) { foundRow = r; break; }
+        }
+        const imsRole = imsRoleMap[roleCode] || 'Warehouse';
+        if (foundRow >= 1) {
+          const row = vals[foundRow].slice();
+          setField(row, 'Name', fullName);
+          setField(row, 'Role', imsRole);
+          setField(row, 'Status', isActive ? 'Active' : 'Inactive');
+          sh.getRange(foundRow + 1, 1, 1, row.length).setValues([row]);
+        } else if (isActive) {
+          const row = hdr.map(() => '');
+          setField(row, 'EmpId', uname.toUpperCase());
+          setField(row, 'PasswordHash', 'SSO_MANAGED');
+          setField(row, 'Name', fullName);
+          setField(row, 'Role', imsRole);
+          setField(row, 'Status', 'Active');
+          setField(row, 'MustChangePassword', 'No');
+          setField(row, 'CreatedAt', nowIso);
+          sh.appendRow(row);
+        }
+        await ims.workbook.flushToNeon();
+      }
+    }
+
+    // 3. Costing users sheet
+    const cost = getEngine('cost');
+    if (cost) {
+      const sh = cost.workbook._sheets.get('users');
+      if (sh && sh.getLastRow() >= 1) {
+        const vals = sh.getDataRange().getValues();
+        const hdr = vals[0].map((h) => String(h || '').trim().toLowerCase());
+        const iU = hdr.indexOf('username');
+        const setField = (row, col, val) => { const idx = hdr.indexOf(col); if (idx >= 0) row[idx] = val; };
+        let foundRow = -1;
+        for (let r = 1; r < vals.length; r++) {
+          if (String(vals[r][iU] || '').trim().toLowerCase() === unameLow) { foundRow = r; break; }
+        }
+        const costRole = costRoleMap[roleCode] || 'Costing';
+        if (foundRow >= 1) {
+          const row = vals[foundRow].slice();
+          setField(row, 'full_name', fullName);
+          setField(row, 'role', costRole);
+          setField(row, 'email', email);
+          setField(row, 'status', isActive ? 'Active' : 'Inactive');
+          sh.getRange(foundRow + 1, 1, 1, row.length).setValues([row]);
+        } else if (isActive) {
+          const row = hdr.map(() => '');
+          setField(row, 'user_id', `USR-${uname.toUpperCase()}`);
+          setField(row, 'username', uname);
+          setField(row, 'full_name', fullName);
+          setField(row, 'role', costRole);
+          setField(row, 'email', email);
+          setField(row, 'status', 'Active');
+          sh.appendRow(row);
+        }
+        await cost.workbook.flushToNeon();
+      }
+    }
+  } catch (err) {
+    console.warn('[UserSync3Apps] skipped:', err.message);
+  }
+}
+
 ensureGasTables().catch((err) => console.warn('[GAS-RUNTIME] Table init skipped:', err.message));
 
-module.exports = { router, getEngine, hydrateAllEngines, mintProdSsoToken, mintImsSsoSession, mintCostSsoUser };
+module.exports = { router, getEngine, hydrateAllEngines, mintProdSsoToken, mintImsSsoSession, mintCostSsoUser, syncUnifiedUserToAllApps };

@@ -647,16 +647,40 @@
     #legacyFrameHost {
       width: 100%;
       height: calc(100vh - 48px);
-      background: #f1f5f9;
+      background: #0f172a;
       display: none;
+      position: relative;
     }
     #legacyFrameHost iframe {
       width: 100%;
       height: 100%;
       border: none;
       display: none;
+      background: #f1f5f9;
     }
     #legacyFrameHost iframe.active-frame { display: block; }
+    #frameLoader {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #e2e8f0;
+      z-index: 15;
+    }
+    #frameLoader.show { display: flex; }
+    .jsv-spinner {
+      width: 40px;
+      height: 40px;
+      border: 3.5px solid rgba(148,163,184,0.28);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: jsvSpin 0.75s linear infinite;
+    }
+    @keyframes jsvSpin { to { transform: rotate(360deg); } }
     #unifiedShellLayout { min-height: calc(100vh - 48px); }
     #unifiedShellLayout .sidebar { height: calc(100vh - 48px); top: 48px; }
     #unifiedShellLayout .topbar { top: 48px; }
@@ -742,6 +766,10 @@
   </header>
 
   <div id="legacyFrameHost">
+    <div id="frameLoader">
+      <div class="jsv-spinner"></div>
+      <div id="frameLoaderText" style="font-size:14px;font-weight:500;">กำลังเปิดระบบ...</div>
+    </div>
     <iframe id="frame-prod" title="JSV Production & Sales"></iframe>
     <iframe id="frame-ims" title="JSV IMS Warehouse"></iframe>
     <iframe id="frame-cost" title="JSV Costing"></iframe>
@@ -991,6 +1019,26 @@ function renderSsoTabs() {
     `).join('');
 }
 
+const LOADED_FRAMES = new Set();
+let frameLoaderFallbackTimer = null;
+
+function showFrameLoader(appId) {
+  const el = document.getElementById('frameLoader');
+  const txt = document.getElementById('frameLoaderText');
+  if (!el) return;
+  const label = LOGIN_SYS_CFG[appId]?.short || 'ระบบ';
+  if (txt) txt.textContent = `กำลังเปิด${label} (Auto-SSO)...`;
+  el.classList.add('show');
+  clearTimeout(frameLoaderFallbackTimer);
+  frameLoaderFallbackTimer = setTimeout(() => { hideFrameLoader(); }, 7000);
+}
+
+function hideFrameLoader() {
+  clearTimeout(frameLoaderFallbackTimer);
+  const el = document.getElementById('frameLoader');
+  if (el) el.classList.remove('show');
+}
+
 function switchSsoApp(appId, portalView = null) {
   STATE.ssoApp = appId;
   if (appId === 'prod' || appId === 'ims' || appId === 'cost') {
@@ -1006,18 +1054,41 @@ function switchSsoApp(appId, portalView = null) {
     portal.style.display = 'none';
     host.style.display = 'block';
     const fr = document.getElementById(`frame-${appId}`);
-    if (!fr.getAttribute('src')) fr.src = `/apps/${appId}`;
+    if (!fr.getAttribute('src')) {
+      showFrameLoader(appId);
+      fr.onload = () => {
+        // Safety dismiss if app doesn't post JSV_APP_READY quickly
+        setTimeout(() => {
+          if (STATE.ssoApp === appId && !LOADED_FRAMES.has(appId)) {
+            LOADED_FRAMES.add(appId);
+            hideFrameLoader();
+          }
+        }, 1800);
+      };
+      fr.src = `/apps/${appId}`;
+    } else if (!LOADED_FRAMES.has(appId)) {
+      showFrameLoader(appId);
+    } else {
+      hideFrameLoader();
+    }
     fr.classList.add('active-frame');
     return;
   }
+  hideFrameLoader();
   host.style.display = 'none';
   portal.style.display = 'flex';
   navigate(portalView || (hasModule('admin') ? 'users' : 'dashboard'));
 }
 
 window.addEventListener('message', (ev) => {
-  if (ev.data && ev.data.type === 'JSV_SSO_EXPIRED') {
+  if (!ev.data || !ev.data.type) return;
+  if (ev.data.type === 'JSV_APP_READY' && ev.data.app) {
+    LOADED_FRAMES.add(ev.data.app);
+    if (STATE.ssoApp === ev.data.app) hideFrameLoader();
+  } else if (ev.data.type === 'JSV_SSO_EXPIRED') {
     showLogin();
+  } else if (ev.data.type === 'JSV_SSO_LOGOUT') {
+    doLogout();
   }
 });
 
@@ -1071,6 +1142,8 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 
 async function doLogout() {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+  LOADED_FRAMES.clear();
+  hideFrameLoader();
   ['frame-prod', 'frame-ims', 'frame-cost'].forEach((id) => {
     const f = document.getElementById(id);
     if (f) f.removeAttribute('src');
@@ -1659,18 +1732,41 @@ async function renderUsersView() {
                   <div style="font-size:11.5px;color:#64748b;">${esc(u.phone || '')} ${esc(u.sales_zone ? '· ' + u.sales_zone : '')}</div>
                 </td>
                 <td><span class="tag tag-blue">${esc(u.role_label)}</span></td>
-                <td>${(u.modules || []).map((m) => `<span class="tag tag-gray" style="margin:1px;">${esc(m)}</span>`).join(' ')}</td>
-                <td><span class="tag ${u.is_active ? 'tag-green' : 'tag-red'}">${u.is_active ? 'เปิดใช้งาน' : 'ระงับ'}</span></td>
                 <td>
+                  ${(u.allowed_apps || []).map((a) => {
+                    const map = { prod: ['🏭 ผลิต & ขาย', 'tag-blue'], ims: ['📦 คลัง IMS', 'tag-green'], cost: ['🧮 ต้นทุน', 'tag-amber'] };
+                    const m = map[a] || [a, 'tag-gray'];
+                    return `<span class="tag ${m[1]}" style="margin:1px;">${m[0]}</span>`;
+                  }).join(' ')}
+                </td>
+                <td><span class="tag ${u.is_active ? 'tag-green' : 'tag-red'}">${u.is_active ? 'เปิดใช้งาน' : 'ระงับ'}</span></td>
+                <td style="white-space:nowrap;">
                   <button class="btn btn-sm" onclick='openUserModal(${JSON.stringify(u.user_id)})'>แก้ไข / รีเซ็ตรหัส</button>
+                  ${STATE.user && STATE.user.user_id !== u.user_id
+                    ? `<button class="btn btn-sm" style="color:#dc2626;border-color:#fecaca;" onclick='deleteUserAccount(${JSON.stringify(u.user_id)}, ${JSON.stringify(u.username)})'>ลบ</button>`
+                    : ''}
                 </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
+      <div style="margin-top:12px;font-size:12.5px;color:#475569;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;">
+        ℹ️ <b>Single Source of Truth:</b> การเพิ่ม / แก้ไข / เปลี่ยนรหัสผ่าน / ลบผู้ใช้งานในหน้านี้ จะอัปเดตสิทธิ์หน้า Login หลัก และซิงค์รายชื่อเข้าทั้ง 3 ระบบ (ผลิต · คลัง · ต้นทุน) อัตโนมัติทันที
+      </div>
     </div>
   `;
+}
+
+async function deleteUserAccount(userId, username) {
+  if (!confirm(`ยืนยันลบบัญชี "@${username}" ออกจากระบบใช่หรือไม่?`)) return;
+  try {
+    await api(`/api/admin/users/${userId}`, { method: 'DELETE' });
+    showToast(`ลบบัญชี @${username} เรียบร้อยแล้ว`);
+    renderUsersView();
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 function openUserModal(userId = null) {
@@ -1703,8 +1799,8 @@ function openUserModal(userId = null) {
         <input class="input" name="sales_zone" value="${esc(u?.sales_zone || '')}" />
       </div>
       <div class="field form-full">
-        <label>${userId ? 'รีเซ็ตรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัวอักษร) *'}</label>
-        <input class="input" type="password" name="password" ${userId ? '' : 'required'} minlength="6" placeholder="••••••••" />
+        <label>${userId ? 'รีเซ็ตรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน · อย่างน้อย 4 ตัวอักษร)' : 'รหัสผ่านเริ่มต้น (อย่างน้อย 4 ตัวอักษร) *'}</label>
+        <input class="input" type="password" name="password" ${userId ? '' : 'required'} minlength="4" placeholder="••••••••" />
       </div>
       ${userId ? `
         <div class="field form-full">
