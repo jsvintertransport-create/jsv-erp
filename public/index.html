@@ -1372,46 +1372,24 @@ function hasModule(mod) {
   return STATE.user && (STATE.user.role_code === 'ADMIN' || (STATE.user.modules || []).includes(mod));
 }
 
-// ==================== SIDEBAR (RBAC-FILTERED) ====================
+// ==================== SIDEBAR (CLEAN CONTROL CENTER + EXPRESS SYNC) ====================
 function renderSidebar() {
   const groups = [
     {
-      title: 'ภาพรวมองค์กร',
+      title: 'ศูนย์ควบคุมกลาง (Control Center)',
       items: [
-        { id: 'dashboard', label: '📊 แดชบอร์ดรวม', badge: 'Live', badgeClass: 'badge-live', show: true }
-      ]
-    },
-    {
-      title: 'ระบบที่ 1 · ขาย & ผลิต (MES)',
-      items: [
-        { id: 'customers', label: '👥 ฐานข้อมูลลูกค้า', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
-        { id: 'quotations', label: '🧾 ใบเสนอราคา (FM-MK-01)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
-        { id: 'jobs', label: '🏭 คิวใบสั่งผลิต (JOB)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
-        { id: 'rewind', label: '🔄 เป่าจัมโบ้ & กรอม้วน', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') },
-        { id: 'products', label: '📦 สเปคสินค้า & ราคา', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') || hasModule('wms') },
-        { id: 'supplies', label: '🛒 สินค้าซัพพลาย (Supply)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('sales_mes') }
-      ]
-    },
-    {
-      title: 'ระบบที่ 2 · คลังสินค้า (WMS)',
-      items: [
-        { id: 'wms', label: '🏭 สต็อก 3 คลัง (WH-01/02/03)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
-        { id: 'pkg_mrp', label: '📋 จัดเตรียมบรรจุภัณฑ์ & MRP', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
-        { id: 'stock_card', label: '📜 บัตรคุมสต็อก (Stock Card)', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') },
-        { id: 'core_box', label: '🧰 แกนกระดาษ & กล่อง Master', badge: 'Live', badgeClass: 'badge-live', show: hasModule('wms') }
-      ]
-    },
-    {
-      title: 'ระบบที่ 3 · ต้นทุน & บัญชี',
-      items: [
+        { id: 'dashboard', label: '📊 แดชบอร์ดรวม', badge: 'Live', badgeClass: 'badge-live', show: true },
+        { id: 'users', label: '🔐 จัดการผู้ใช้งาน & สิทธิ์', badge: 'Admin', badgeClass: 'badge-live', show: hasModule('admin') },
         { id: 'finance', label: '💰 ลูกหนี้ AR & กระแสเงินสด', badge: 'Live', badgeClass: 'badge-live', show: hasModule('costing_finance') },
-        { id: 'phase4_preview', label: '🧮 Auto-Costing & Express', badge: 'Phase 4', badgeClass: 'badge-soon', show: hasModule('costing_finance') }
+        { id: 'phase4_preview', label: '🔄 เชื่อมข้อมูล Express', badge: 'พร้อมเชื่อม', badgeClass: 'badge-live', show: hasModule('admin') || hasModule('costing_finance') }
       ]
     },
     {
-      title: 'ผู้ดูแลระบบ (Admin)',
+      title: 'เปิดใช้งาน 3 ระบบหลัก (ตัวเต็ม)',
       items: [
-        { id: 'users', label: '🔐 จัดการผู้ใช้งาน & สิทธิ์', badge: 'Admin', badgeClass: 'badge-live', show: hasModule('admin') }
+        { app: 'prod', label: '🏭 ผลิต & ขาย (ตัวเต็ม)', badge: '100%', badgeClass: 'badge-live', show: hasModule('sales_mes') },
+        { app: 'ims', label: '📦 คลังสินค้า IMS (ตัวเต็ม)', badge: '100%', badgeClass: 'badge-live', show: hasModule('wms') },
+        { app: 'cost', label: '🧮 ต้นทุน Costing (ตัวเต็ม)', badge: '100%', badgeClass: 'badge-live', show: hasModule('costing_finance') }
       ]
     }
   ];
@@ -1421,12 +1399,22 @@ function renderSidebar() {
     if (!visible.length) return '';
     return `
       <div class="nav-group">${esc(g.title)}</div>
-      ${visible.map((i) => `
-        <button class="nav-btn ${STATE.activeView === i.id ? 'active' : ''}" onclick="navigate('${i.id}')">
-          <span class="left">${esc(i.label)}</span>
-          <span class="${i.badgeClass}">${esc(i.badge)}</span>
-        </button>
-      `).join('')}
+      ${visible.map((i) => {
+        if (i.app) {
+          return `
+            <button class="nav-btn" onclick="switchSsoApp('${i.app}')">
+              <span class="left">${esc(i.label)}</span>
+              <span class="${i.badgeClass}">${esc(i.badge)}</span>
+            </button>
+          `;
+        }
+        return `
+          <button class="nav-btn ${STATE.activeView === i.id ? 'active' : ''}" onclick="navigate('${i.id}')">
+            <span class="left">${esc(i.label)}</span>
+            <span class="${i.badgeClass}">${esc(i.badge)}</span>
+          </button>
+        `;
+      }).join('')}
     `;
   }).join('');
   document.getElementById('sidebarNav').innerHTML = html;
@@ -1434,19 +1422,9 @@ function renderSidebar() {
 
 const VIEW_TITLES = {
   dashboard: 'แดชบอร์ดรวม (Executive Overview)',
-  customers: 'ฐานข้อมูลลูกค้า (Customers Master)',
-  quotations: 'ใบเสนอราคา & พิมพ์ฟอร์ม FM-MK-01',
-  jobs: 'คิวใบสั่งผลิต (Production Jobs · CODE128)',
-  rewind: 'เป่าจัมโบ้ & บันทึกกรอม้วน (Multi-Jumbo Split)',
-  supplies: 'สินค้าซัพพลาย (Supply Products)',
-  products: 'สเปคสินค้า & ราคา (ItemDetails / Products)',
-  wms: 'สต็อกสินค้าแยก 3 คลัง (WH-01 / WH-02 / WH-03)',
-  pkg_mrp: 'จัดเตรียมบรรจุภัณฑ์ (Packaging Prep) & MRP แจ้งเตือนสั่งซื้อ',
-  stock_card: 'บัตรคุมสต็อก & ประวัติเคลื่อนไหว (Stock Card Ledger)',
-  core_box: 'ฐานข้อมูลแกนกระดาษ & กล่อง (Core / Box Master)',
   finance: 'ลูกหนี้ AR Aging & กระแสเงินสด (Finance)',
   users: 'จัดการผู้ใช้งาน & สิทธิ์การเข้าถึง (Unified RBAC)',
-  phase4_preview: 'Phase 4 · Auto-Costing & Express .DBF Sync'
+  phase4_preview: 'ศูนย์เชื่อมข้อมูล Express (.DBF Sync Center)'
 };
 
 async function navigate(viewId) {
@@ -1544,25 +1522,25 @@ async function renderDashboard() {
 
     <div class="card">
       <div class="card-head">
-        <h3>แผนรวม 3 ระบบขึ้น Cloud Run (Unified ERP Roadmap)</h3>
-        <span class="tag tag-green">Phase 3 ออนไลน์แล้ว</span>
+        <h3>สถานะ 3 ระบบหลักบน Cloud Run + เชื่อมต่อ Express</h3>
+        <span class="tag tag-green">ทั้ง 3 ระบบออนไลน์ 100%</span>
       </div>
       <div class="roadmap-grid">
-        <div class="phase-box active">
-          <h4>✅ Phase 1 · Login หน้าเดียว + Master Data</h4>
-          <p>ล็อกอินเดียวใช้รหัสเดิมได้ทุกบัญชี (11 บัญชี), ฐานข้อมูลลูกค้า 274+ ราย, สเปคสินค้า & คลัง, แกน/กล่อง, 3 คลัง</p>
+        <div class="phase-box active" style="cursor:pointer;" onclick="switchSsoApp('prod')">
+          <h4>✅ 🏭 ผลิต &amp; ขาย (Sales &amp; MES)</h4>
+          <p>ใบเสนอราคา FM-MK-01, คำสั่งซื้อ SO, ใบสั่งผลิต JOB + ป้ายพาเลท, ผสมเม็ด/Regrind, กรอม้วน Multi-Jumbo ครบตัวเต็ม</p>
         </div>
-        <div class="phase-box active">
-          <h4>✅ Phase 2 · ระบบขาย & ผลิต (Sales & MES)</h4>
-          <p>ใบเสนอราคา (พิมพ์ FM-MK-01), แปลงเป็น SO/JOB, พิมพ์ใบ JOB บาร์โค้ด CODE128, เป่าจัมโบ้ & กรอม้วน Multi-Jumbo รับเข้า WH-03 ทันที, ป้ายพาเลท, Supply Products</p>
+        <div class="phase-box active" style="cursor:pointer;" onclick="switchSsoApp('ims')">
+          <h4>✅ 📦 คลังสินค้า (IMS / WMS)</h4>
+          <p>สต็อก 3 คลัง (WH-01/02/03), PR/PO รับสินค้าเข้า, จ่ายเม็ดเข้าผลิต, รับ FG จากผลิต, จัดเตรียมกล่อง/แกน &amp; Stock Card</p>
         </div>
-        <div class="phase-box active">
-          <h4>✅ Phase 3 · ระบบคลังสินค้า (WMS / IMS)</h4>
-          <p>สต็อกแยก 3 คลัง (WH-01/02/03), รับเข้า PO/GR, เบิกจ่าย FIFO/Lot, โอนย้ายคลัง, ปรับยอดนับสต็อก, คิวจัดเตรียมบรรจุภัณฑ์ & MRP, บัตรคุมสต็อก Stock Card</p>
+        <div class="phase-box active" style="cursor:pointer;" onclick="switchSsoApp('cost')">
+          <h4>✅ 🧮 ต้นทุน (Costing &amp; Finance)</h4>
+          <p>Auto-Costing V8.34 (Job-level + Direct Blow), ต้นทุนเม็ดบด/Scrap, เชื่อม Bridge ตรงกับผลิต &amp; คลัง IMS</p>
         </div>
-        <div class="phase-box">
-          <h4>🔜 Phase 4 · ต้นทุน (Costing) & AR/AP</h4>
-          <p>Auto-Costing V8.34 (Job-level), Express .DBF Read-Only Sync, ลูกหนี้/เจ้าหนี้ตัดชำระเงินโอน + หัก ณ ที่จ่าย</p>
+        <div class="phase-box" style="cursor:pointer;border-color:#93c5fd;background:#eff6ff;" onclick="navigate('phase4_preview')">
+          <h4>🔄 ศูนย์เชื่อมข้อมูล Express (.DBF Sync)</h4>
+          <p>เชื่อมรหัสลูกค้า Express 434 รายเข้าฐานข้อมูลแล้ว — ขั้นตอนถัดไป: ซิงก์รายการสินค้า, บิลขาย/ซื้อ และเจ้าหนี้-ลูกหนี้จาก Express</p>
         </div>
       </div>
     </div>
@@ -2179,15 +2157,41 @@ function openChangePassModal() {
 }
 
 function renderPhasePreview(id) {
-  const info = {
-    phase2_preview: ['Phase 2 · ระบบขาย & ผลิต (Sales & MES)', 'กำลังจะทยอยย้าย ใบเสนอราคา (FM-MK-01), ใบสั่งผลิต (JOB + บาร์โค้ด CODE128), บันทึกกรอม้วน Multi-Jumbo และป้ายพาเลท ขึ้นบนหน้านี้โดยตรง (เชื่อมกับฐานข้อมูลลูกค้าและสเปคสินค้าที่นำเข้าแล้ว)'],
-    phase3_preview: ['Phase 3 · ระบบคลังสินค้า (WMS / IMS)', 'กำลังจะทยอยย้าย รับของเข้า PO/GR, จ่ายวัตถุดิบ/บรรจุภัณฑ์, Packaging Prep & MRP และ Stock Card แยก 3 คลัง (WH-01/02/03) แบบตัดสต็อก Real-time'],
-    phase4_preview: ['Phase 4 · ต้นทุน (Costing) & Express Sync', 'กำลังจะทยอยย้าย Auto-Costing V8.34 (Job-level + Multi-Jumbo), ตัว Sync ข้อมูล Express .DBF อัตโนมัติ และระบบตัดชำระลูกหนี้/เจ้าหนี้']
-  }[id] || ['กำลังพัฒนา', 'โมดูลนี้อยู่ในแผนการอัปขึ้น Cloud Run'];
+  if (id === 'phase4_preview') {
+    document.getElementById('viewContainer').innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>🔄 ศูนย์เชื่อมข้อมูล Express (.DBF Sync Center)</h3>
+          <span class="tag tag-blue">ขั้นตอนถัดไป · Express Bridge</span>
+        </div>
+        <p style="color:#475569;line-height:1.7;margin-top:0;">
+          ศูนย์กลางสำหรับเชื่อมต่อข้อมูลจากโปรแกรมบัญชี <b>Express (.DBF Read-Only)</b> เข้าสู่ฐานข้อมูลกลาง Neon แล้วกระจายอัปเดตให้ทั้ง 3 ระบบ (<b>ผลิต &amp; ขาย</b> · <b>คลัง IMS</b> · <b>ต้นทุน</b>) ใช้งานรหัสเดียวกัน 100%
+        </p>
+        <div class="roadmap-grid" style="margin-bottom:16px;">
+          <div class="phase-box active">
+            <h4>✅ 1. ฐานข้อมูลลูกค้า (Express ARMAS)</h4>
+            <p>เชื่อมรหัสลูกค้า 4 หลักจาก Express (<code>0001–0434</code>) เข้าทั้งตารางกลางและระบบผลิตฯ เรียบร้อยแล้ว พร้อม API <code>/api/express-sync/customers</code></p>
+          </div>
+          <div class="phase-box">
+            <h4>🔜 2. สินค้า &amp; วัตถุดิบ (Express STMAS)</h4>
+            <p>ซิงก์รหัสสินค้า <code>00-xxxx</code>, สเปก และราคาทุนมาตรฐานระหว่าง Express ↔ คลัง IMS ↔ ต้นทุน</p>
+          </div>
+          <div class="phase-box">
+            <h4>🔜 3. บิลซื้อ-ขาย &amp; เจ้าหนี้/ลูกหนี้</h4>
+            <p>ดึงยอดขาย (IV), รับเข้า/ซื้อ (RR/PO) และอายุหนี้ AR/AP แบบ Read-Only ปลอดภัยไม่กระทบไฟล์จริงใน Express</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="navigate('dashboard')">กลับหน้าแดชบอร์ดรวม</button>
+          <button class="btn" onclick="navigate('users')">🔐 ไปหน้าจัดการผู้ใช้ &amp; สิทธิ์</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
   document.getElementById('viewContainer').innerHTML = `
     <div class="card">
-      <h3 style="margin-top:0;">${esc(info[0])}</h3>
-      <p style="color:#475569;line-height:1.7;">${esc(info[1])}</p>
+      <h3 style="margin-top:0;">JSV Control Center</h3>
       <button class="btn btn-primary" onclick="navigate('dashboard')">กลับหน้าแดชบอร์ดรวม</button>
     </div>
   `;
