@@ -1228,16 +1228,20 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnAuditUnmatchedOwners" onclick="showUnmatchedSalesOwners()"><i class="bi bi-exclamation-triangle me-1"></i>ตรวจชื่อผู้ดูแลไม่ตรงบัญชี</button>
 </div>
 </div>
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 p-2 rounded-3 bg-light border">
-<div class="d-flex flex-wrap gap-1" id="myCustCreditChips">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 p-2 rounded-3 bg-light border">
+<div class="d-flex flex-wrap align-items-center gap-1" id="myCustCreditChips">
 <button type="button" class="btn btn-sm btn-primary fw-semibold py-1 px-2" data-cf="ALL" onclick="setMyCustCreditFilter('ALL')">ทั้งหมด <span class="badge bg-white text-primary ms-1" id="mcCountAll">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-success fw-semibold py-1 px-2" data-cf="GREEN" onclick="setMyCustCreditFilter('GREEN')">ปกติ (0–70%) <span class="badge bg-success ms-1" id="mcCountGreen">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold py-1 px-2" data-cf="ORANGE" onclick="setMyCustCreditFilter('ORANGE')">ใกล้เต็ม (71–95%) <span class="badge bg-warning text-dark ms-1" id="mcCountOrange">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-danger fw-semibold py-1 px-2" data-cf="RED" onclick="setMyCustCreditFilter('RED')">เสี่ยงสูง (>95%/เกินกำหนด) <span class="badge bg-danger ms-1" id="mcCountRed">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary fw-semibold py-1 px-2" data-cf="CASH" onclick="setMyCustCreditFilter('CASH')">เงินสด/ยังไม่ตั้งวงเงิน <span class="badge bg-secondary ms-1" id="mcCountCash">0</span></button>
+<span class="vr mx-1 text-muted d-none d-md-inline"></span>
+<button type="button" class="btn btn-sm btn-outline-info text-dark fw-semibold py-1 px-2" data-cf="NO_ORDER" onclick="setMyCustCreditFilter('NO_ORDER')"><i class="bi bi-pause-circle me-1 text-info"></i>ไม่มีการสั่งซื้อ / ห่างสั่ง <span class="badge bg-info text-dark ms-1" id="mcCountNoOrder">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-dark fw-semibold py-1 px-2" data-cf="CANCELLED_TRADING" onclick="setMyCustCreditFilter('CANCELLED_TRADING')"><i class="bi bi-slash-circle me-1 text-danger"></i>ยกเลิกซื้อขาย / ปิดบัญชี <span class="badge bg-dark ms-1" id="mcCountCancelled">0</span></button>
 </div>
-<button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="loadMyCustomers(1, true)"><i class="bi bi-arrow-clockwise me-1"></i>อัปเดตวงเงิน</button>
+<button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="loadMyCustomers(1, true)"><i class="bi bi-arrow-clockwise me-1"></i>อัปเดตข้อมูล</button>
 </div>
+<div id="myCustAnalysisBanner" class="d-none mb-2"></div>
 <div class="table-responsive">
 <table class="table table-hover table-sm align-middle small">
 <thead class="table-light"><tr><th>รหัสลูกค้า</th><th>ชื่อลูกค้า (คลิกดู 360°)</th><th style="min-width:210px;">วงเงิน &amp; ภาระผูกพัน</th><th>ผู้ติดต่อ / โทร</th><th>ผู้ดูแล / เขตขาย</th><th class="text-end">จัดการ</th></tr></thead>
@@ -2793,9 +2797,9 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <div class="small text-white-50" id="c360Subtitle">-</div>
 </div>
 </div>
-<div class="d-flex align-items-center gap-2 ms-auto">
-<button type="button" class="btn btn-light btn-sm fw-bold shadow-sm px-3 text-primary" id="c360BtnQuickQT" onclick="c360QuickCreateQT()"><i class="bi bi-file-earmark-plus-fill me-1"></i>+ QT</button>
-<button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ SO</button>
+<div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+<button type="button" class="btn btn-light btn-sm fw-bold shadow-sm px-3 text-primary" id="c360BtnQuickQT" onclick="c360QuickCreateQT()"><i class="bi bi-file-earmark-plus-fill me-1"></i>+ สร้างใบเสนอราคา (QT)</button>
+<button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ สร้างคำสั่งซื้อ (SO)</button>
 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
 </div>
 </div>
@@ -5431,9 +5435,29 @@ btn.classList.toggle('active', active);
 renderMyCustomersLocal(1);
 }
 
+function buildCustomerActivityBadgeHtml(c) {
+const act = String(c.ActivityStatus || '').toUpperCase();
+const reason = String(c.ActivityReason || '').trim();
+if (act === 'CANCELLED_TRADING') {
+return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" style="font-size:10.5px;"><i class="bi bi-slash-circle me-1"></i>${esc(reason || 'ยกเลิกซื้อขาย')}</span>`;
+}
+if (act === 'DORMANT_90') {
+return `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size:10.5px;"><i class="bi bi-clock-history me-1"></i>${esc(reason || 'ห่างสั่งซื้อ > 90 วัน')}</span>`;
+}
+if (act === 'NO_ORDER') {
+return `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10.5px;"><i class="bi bi-pause-circle me-1"></i>${esc(reason || 'ยังไม่เคยสั่งซื้อ')}</span>`;
+}
+return '';
+}
+
 function updateMyCustSummaryChips(all) {
-const counts = { ALL: all.length, GREEN: 0, ORANGE: 0, RED: 0, CASH: 0 };
+const counts = { ALL: 0, GREEN: 0, ORANGE: 0, RED: 0, CASH: 0, NO_ORDER: 0, CANCELLED_TRADING: 0 };
 all.forEach(c => {
+const act = String(c.ActivityStatus || '').toUpperCase();
+if (act === 'CANCELLED_TRADING') counts.CANCELLED_TRADING++;
+if (c.IsInactive) return;
+counts.ALL++;
+if (act === 'NO_ORDER' || act === 'DORMANT_90') counts.NO_ORDER++;
 const st = String(c.CreditStatus || '').toUpperCase();
 if (st === 'RED') counts.RED++;
 else if (st === 'ORANGE') counts.ORANGE++;
@@ -5446,25 +5470,57 @@ setT('mcCountGreen', counts.GREEN);
 setT('mcCountOrange', counts.ORANGE);
 setT('mcCountRed', counts.RED);
 setT('mcCountCash', counts.CASH);
+setT('mcCountNoOrder', counts.NO_ORDER);
+setT('mcCountCancelled', counts.CANCELLED_TRADING);
+return counts;
 }
 
 function renderMyCustomersLocal(page) {
 const q = String((document.getElementById('myCustSearch') || {}).value || '').trim().toLowerCase();
 const all = _MY_CUST_ALL || [];
-updateMyCustSummaryChips(all);
-let filtered = q ? all.filter(c =>
-String(c.CustomerName || '').toLowerCase().includes(q) ||
-String(c.CustomerCode || '').toLowerCase().includes(q) ||
-String(c.ExpressCode || '').toLowerCase().includes(q) ||
-String(c.ContactPerson || c.ContactName || '').toLowerCase().includes(q) ||
-String(c.Phone || '').toLowerCase().includes(q)
-) : all.slice();
-if (_MY_CUST_CREDIT_FILTER && _MY_CUST_CREDIT_FILTER !== 'ALL') {
+const counts = updateMyCustSummaryChips(all);
+
+const bannerEl = document.getElementById('myCustAnalysisBanner');
+if (bannerEl) {
+if (_MY_CUST_CREDIT_FILTER === 'NO_ORDER') {
+const neverCount = all.filter(c => !c.IsInactive && c.ActivityStatus === 'NO_ORDER').length;
+const dormantCount = all.filter(c => !c.IsInactive && c.ActivityStatus === 'DORMANT_90').length;
+bannerEl.className = 'alert alert-info py-2 px-3 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2';
+bannerEl.innerHTML = `<span><i class="bi bi-graph-down-arrow me-1"></i><strong>วิเคราะห์ลูกค้าไม่มีการสั่งซื้อ / ห่างสั่ง:</strong> ยังไม่เคยเปิด SO <strong>${neverCount}</strong> ราย · ขาดสั่งซื้อเกิน 90 วัน <strong>${dormantCount}</strong> ราย (แนะนำกดเข้าดู 360° เพื่อโทรติดตามหรือออกใบเสนอราคาใหม่)</span>`;
+} else if (_MY_CUST_CREDIT_FILTER === 'CANCELLED_TRADING') {
+const inactiveExp = all.filter(c => c.IsInactive).length;
+const activeRisk = all.filter(c => !c.IsInactive && c.ActivityStatus === 'CANCELLED_TRADING').length;
+bannerEl.className = 'alert alert-danger py-2 px-3 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2';
+bannerEl.innerHTML = `<span><i class="bi bi-slash-circle-fill me-1"></i><strong>วิเคราะห์ลูกค้ายกเลิกซื้อขาย / ปิดบัญชี:</strong> ปิดใช้งานจาก Express <strong>${inactiveExp}</strong> ราย · ลูกค้าประวัติเสีย/เลิกกิจการ/ยกเลิกทุก SO <strong>${activeRisk}</strong> ราย</span>`;
+} else {
+bannerEl.className = 'd-none mb-2';
+bannerEl.innerHTML = '';
+}
+}
+
+let filtered = all.slice();
+if (_MY_CUST_CREDIT_FILTER === 'CANCELLED_TRADING') {
+filtered = filtered.filter(c => String(c.ActivityStatus || '').toUpperCase() === 'CANCELLED_TRADING');
+} else {
+filtered = filtered.filter(c => !c.IsInactive);
+if (_MY_CUST_CREDIT_FILTER === 'NO_ORDER') {
+filtered = filtered.filter(c => c.ActivityStatus === 'NO_ORDER' || c.ActivityStatus === 'DORMANT_90');
+} else if (_MY_CUST_CREDIT_FILTER && _MY_CUST_CREDIT_FILTER !== 'ALL') {
 filtered = filtered.filter(c => {
 const st = String(c.CreditStatus || '').toUpperCase();
 if (_MY_CUST_CREDIT_FILTER === 'CASH') return st === 'CASH' || st === 'NO_LIMIT' || Number(c.CreditLimit || 0) <= 0;
 return st === _MY_CUST_CREDIT_FILTER;
 });
+}
+}
+if (q) {
+filtered = filtered.filter(c =>
+String(c.CustomerName || '').toLowerCase().includes(q) ||
+String(c.CustomerCode || '').toLowerCase().includes(q) ||
+String(c.ExpressCode || '').toLowerCase().includes(q) ||
+String(c.ContactPerson || c.ContactName || '').toLowerCase().includes(q) ||
+String(c.Phone || '').toLowerCase().includes(q)
+);
 }
 const pageSize = 25;
 const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -5477,21 +5533,22 @@ if (auditBtn) auditBtn.classList.toggle('d-none', !['ADMIN', 'EXECUTIVE', 'SALES
 const tbody = document.getElementById('myCustBody');
 if (tbody) {
 const emptyMsg = q || _MY_CUST_CREDIT_FILTER !== 'ALL' ? 'ไม่พบลูกค้าที่ตรงกับตัวกรอง' : 'ไม่พบลูกค้าในเขตขาย';
-tbody.innerHTML = slice.map(c => `<tr class="clickable-row" onclick="if(!event.target.closest('button,a'))openCustomer360Modal('${esc(c.CustomerID)}','INFO')">
+tbody.innerHTML = slice.map(c => `<tr class="clickable-row ${c.IsInactive ? 'table-light text-muted' : ''}" onclick="if(!event.target.closest('button,a'))openCustomer360Modal('${esc(c.CustomerID)}','INFO')">
 <td>
 <div class="font-monospace fw-bold">${esc(c.CustomerCode || '-')}</div>
 ${c.ExpressCode && c.ExpressCode !== c.CustomerCode ? `<span class="badge bg-light text-muted border font-monospace" style="font-size:10px;">EXP:${esc(c.ExpressCode)}</span>` : ''}
 </td>
 <td>
-<a href="#" class="fw-semibold text-primary text-decoration-none" onclick="event.preventDefault();openCustomer360Modal('${esc(c.CustomerID)}','INFO')">${esc(c.CustomerName)}</a>
-<div class="text-muted" style="font-size:11px;">${c.TotalSOCount ? `สั่งซื้อแล้ว ${c.TotalSOCount} SO` : 'ยังไม่มีประวัติ SO'}${c.LastOrderDate ? ` · ล่าสุด ${esc(fmtDateTH(c.LastOrderDate))}` : ''}</div>
+<a href="#" class="fw-semibold ${c.IsInactive ? 'text-secondary text-decoration-line-through' : 'text-primary text-decoration-none'}" onclick="event.preventDefault();openCustomer360Modal('${esc(c.CustomerID)}','INFO')">${esc(c.CustomerName)}</a>
+${buildCustomerActivityBadgeHtml(c)}
+<div class="text-muted" style="font-size:11px;">${c.ActiveSOCount ? `สั่งซื้อแล้ว ${c.ActiveSOCount} SO` : 'ยังไม่เคยเปิด SO'}${c.LastOrderDate ? ` · ล่าสุด ${esc(fmtDateTH(c.LastOrderDate))}` : ''}${c.QuoteCount ? ` · เสนอราคา ${c.QuoteCount} ใบ` : ''}</div>
 </td>
 <td>${buildCreditProgressHtml(c, false)}</td>
 <td>${esc(c.ContactPerson || c.ContactName || '-')} <span class="text-muted">${esc(c.Phone || '')}</span></td>
 <td>${esc(c.AssignedSalesUsername || '-')} ${c.SalesCode ? `<span class="badge bg-light text-dark border">${esc(c.SalesCode)}</span>` : ''}</td>
 <td class="text-end text-nowrap">
-<button type="button" class="btn btn-sm btn-primary py-0 px-2 me-1" onclick="startSOForCustomer('${esc(c.CustomerID)}')"><i class="bi bi-cart-plus me-1"></i>+ SO</button>
-<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')" title="ลบลูกค้า"><i class="bi bi-trash"></i></button>
+${!c.IsInactive ? `<button type="button" class="btn btn-sm btn-primary py-0 px-2 me-1" onclick="startSOForCustomer('${esc(c.CustomerID)}')"><i class="bi bi-cart-plus me-1"></i>+ สร้างคำสั่งซื้อ</button>
+<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')" title="ลบลูกค้า"><i class="bi bi-trash"></i></button>` : `<span class="badge bg-secondary-subtle text-dark border">ปิดบัญชีแล้ว</span>`}
 </td>
 </tr>`).join('') || `<tr><td colspan="6" class="text-center text-muted py-4"><i class="bi bi-inbox fs-5 d-block mb-1 opacity-50"></i>${emptyMsg}</td></tr>`;
 }
@@ -5508,7 +5565,7 @@ renderSkeletonRows('myCustBody', 6);
 const pgEl = document.getElementById('myCustPagination');
 if (pgEl) pgEl.innerHTML = '';
 try {
-const res = await callApi('getMyCustomers', { page: 1, pageSize: 1000, scope: SALES_SCOPE });
+const res = await callApi('getMyCustomers', { page: 1, pageSize: 1000, scope: SALES_SCOPE, includeInactive: true });
 if (seq !== _MY_CUST_REQ_SEQ || myEpoch !== SESSION_EPOCH) return;
 _MY_CUST_ALL = (res && res.items) || [];
 _MY_CUST_SCOPE_LOADED = SALES_SCOPE;
@@ -5716,7 +5773,12 @@ if (!bodyEl) return;
 const c = (data && data.profile) || header || {};
 
 if (tab === 'INFO') {
-bodyEl.innerHTML = `<form id="c360InfoForm" onsubmit="saveCustomer360Info(event)" class="bg-white rounded-3 border p-3 p-md-4 shadow-sm">
+const actBanner = c.ActivityStatus === 'CANCELLED_TRADING'
+? `<div class="alert alert-danger py-2 small mb-3"><i class="bi bi-slash-circle-fill me-2"></i><strong>ลูกค้าสถานะยกเลิกซื้อขาย / ปิดบัญชี:</strong> ${esc(c.ActivityReason || 'ปิดใช้งาน')}</div>`
+: ((c.ActivityStatus === 'NO_ORDER' || c.ActivityStatus === 'DORMANT_90')
+? `<div class="alert alert-info py-2 small mb-3"><i class="bi bi-pause-circle-fill me-2"></i><strong>วิเคราะห์การสั่งซื้อ:</strong> ${esc(c.ActivityReason || '')}</div>`
+: '');
+bodyEl.innerHTML = `${actBanner}<form id="c360InfoForm" onsubmit="saveCustomer360Info(event)" class="bg-white rounded-3 border p-3 p-md-4 shadow-sm">
 <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
 <div>
 <h6 class="fw-bold mb-0 text-primary"><i class="bi bi-person-vcard me-2"></i>ข้อมูลพื้นฐาน &amp; เงื่อนไขเครดิต</h6>

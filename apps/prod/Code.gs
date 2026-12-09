@@ -2110,12 +2110,13 @@ function getMyCustomers_(user, params) {
   params = params || {};
   const role = String(user.RoleCode || '').toUpperCase();
   const scope = (role === 'SALES' || String(params.scope || '').toUpperCase() === 'MINE') ? 'MINE' : 'ALL';
+  const includeInactive = params.includeInactive === true || String(params.includeInactive) === 'true';
   const q = String(params.search || '').trim().toLowerCase();
   const page = Math.max(1, Number(params.page || 1));
   const pageSize = Math.max(1, Math.min(1000, Number(params.pageSize || 25)));
 
   const ver = getProdCacheVersion_();
-  const cKey = 'PROD_MYC_' + ver + '_' + role + '_' + String(user.Username || '').slice(0, 16) + '_' + scope + '_' + page + '_' + pageSize + '_' + q.slice(0, 24);
+  const cKey = 'PROD_MYC_' + ver + '_' + role + '_' + String(user.Username || '').slice(0, 16) + '_' + scope + '_' + (includeInactive ? '1' : '0') + '_' + page + '_' + pageSize + '_' + q.slice(0, 24);
   if (!params.force) {
     try {
       const cached = CacheService.getScriptCache().get(cKey);
@@ -2123,9 +2124,12 @@ function getMyCustomers_(user, params) {
     } catch (e) {}
   }
 
-  let list = readCachedMasterSheet_('Customers', 180).filter(c => c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+  let list = readCachedMasterSheet_('Customers', 180);
+  if (!includeInactive) {
+    list = list.filter(c => c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+  }
   if (scope === 'MINE') {
-    const accessibleIds = getAccessibleCustomerIdSet_(user);
+    const accessibleIds = getAccessibleCustomerIdSet_(user, includeInactive);
     list = list.filter(c => accessibleIds[String(c.CustomerID || '')] === true);
   }
   const creditCtx = buildCustomerCreditContext_();
@@ -2145,11 +2149,15 @@ function getMyCustomers_(user, params) {
   }
   const creditFilter = String(params.creditFilter || '').trim().toUpperCase();
   if (creditFilter === 'WARN_OR_OVER') {
-    list = list.filter(c => c.CreditStatus === 'ORANGE' || c.CreditStatus === 'RED');
+    list = list.filter(c => !c.IsInactive && (c.CreditStatus === 'ORANGE' || c.CreditStatus === 'RED'));
   } else if (creditFilter === 'RED') {
-    list = list.filter(c => c.CreditStatus === 'RED');
+    list = list.filter(c => !c.IsInactive && c.CreditStatus === 'RED');
   } else if (creditFilter === 'CASH') {
-    list = list.filter(c => c.CreditMode === 'CASH');
+    list = list.filter(c => !c.IsInactive && c.CreditMode === 'CASH');
+  } else if (creditFilter === 'NO_ORDER') {
+    list = list.filter(c => !c.IsInactive && (c.ActivityStatus === 'NO_ORDER' || c.ActivityStatus === 'DORMANT_90'));
+  } else if (creditFilter === 'CANCELLED_TRADING') {
+    list = list.filter(c => c.ActivityStatus === 'CANCELLED_TRADING');
   }
   list.sort((a, b) => String(a.CustomerName || '').localeCompare(String(b.CustomerName || '')));
   const start = (page - 1) * pageSize;
@@ -12892,8 +12900,11 @@ function issueJobPalletTags_(user, payload, requestId) {
 // CUSTOMER 360° MODULE (Credit Meter + 6 Lazy Tabs + Express AR Hook + Notes)
 // =========================================================================
 
-function getAccessibleCustomerIdSet_(user) {
-  const custs = readCachedMasterSheet_('Customers', 180).filter(c => c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+function getAccessibleCustomerIdSet_(user, includeInactive) {
+  let custs = readCachedMasterSheet_('Customers', 180);
+  if (!includeInactive) {
+    custs = custs.filter(c => c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+  }
   const assignMap = {};
   readCachedMasterSheet_('CustomerAssignments', 180).forEach(a => {
     if (a.IsActive !== false && a.CustomerID && (
@@ -12931,11 +12942,11 @@ function getAccessibleCustomerIdSet_(user) {
 function assertCustomerAccess_(user, custId) {
   const id = String(custId || '').trim();
   if (!id) throwAppError_('INVALID_INPUT', 'กรุณาระบุรหัสอ้างอิงลูกค้า (CustomerID)');
-  const cust = readCachedMasterSheet_('Customers', 180).find(c => String(c.CustomerID) === id && c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+  const cust = readCachedMasterSheet_('Customers', 180).find(c => String(c.CustomerID) === id);
   if (!cust) throwAppError_('NOT_FOUND', 'ไม่พบข้อมูลลูกค้า');
   const role = String((user && user.RoleCode) || '').toUpperCase();
   if (role === 'SALES') {
-    const allowed = getAccessibleCustomerIdSet_(user);
+    const allowed = getAccessibleCustomerIdSet_(user, true);
     if (!allowed[id]) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ดูข้อมูลลูกค้าของพนักงานขายท่านอื่น');
   }
   return cust;
@@ -13010,14 +13021,24 @@ function buildCustomerCreditContext_() {
   const orders = readSheetObjects_('SalesOrders');
   const openByCust = {};
   const totalCountByCust = {};
+  const activeCountByCust = {};
+  const cancelledCountByCust = {};
   const lastDateByCust = {};
   const openOrdersByCust = {};
   orders.forEach(so => {
     const cid = String(so.CustomerID || '').trim();
     if (!cid) return;
     totalCountByCust[cid] = (totalCountByCust[cid] || 0) + 1;
+    const appr = String(so.ApprovalStatus || '').toUpperCase();
+    const prod = String(so.ProductionStatus || '').toUpperCase();
+    const isCancelledSo = appr === 'REJECTED' || appr === 'CANCELLED' || prod === 'CANCELLED';
     const d = String(so.SODate || so.CreatedAt || '').slice(0, 10);
-    if (d && (!lastDateByCust[cid] || d > lastDateByCust[cid])) lastDateByCust[cid] = d;
+    if (isCancelledSo) {
+      cancelledCountByCust[cid] = (cancelledCountByCust[cid] || 0) + 1;
+    } else {
+      activeCountByCust[cid] = (activeCountByCust[cid] || 0) + 1;
+      if (d && (!lastDateByCust[cid] || d > lastDateByCust[cid])) lastDateByCust[cid] = d;
+    }
     if (isOpenCreditSalesOrder_(so)) {
       const amt = Number(so.TotalAmount || 0);
       openByCust[cid] = Number(((openByCust[cid] || 0) + amt).toFixed(2));
@@ -13034,11 +13055,30 @@ function buildCustomerCreditContext_() {
       });
     }
   });
+  const quoteCountByCust = {};
+  const lastQuoteDateByCust = {};
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (ss && ss.getSheetByName('Quotations')) {
+      readSheetObjects_('Quotations').forEach(qt => {
+        if (String(qt.Status || 'ACTIVE').toUpperCase() === 'DELETED') return;
+        const cid = String(qt.CustomerID || '').trim();
+        if (!cid) return;
+        quoteCountByCust[cid] = (quoteCountByCust[cid] || 0) + 1;
+        const qd = String(qt.QuoteDate || qt.CreatedAt || '').slice(0, 10);
+        if (qd && (!lastQuoteDateByCust[cid] || qd > lastQuoteDateByCust[cid])) lastQuoteDateByCust[cid] = qd;
+      });
+    }
+  } catch (eQt) {}
   const arMap = buildCustomerARMap_();
   return {
     openByCust: openByCust,
     totalCountByCust: totalCountByCust,
+    activeCountByCust: activeCountByCust,
+    cancelledCountByCust: cancelledCountByCust,
     lastDateByCust: lastDateByCust,
+    quoteCountByCust: quoteCountByCust,
+    lastQuoteDateByCust: lastQuoteDateByCust,
     openOrdersByCust: openOrdersByCust,
     arMap: arMap
   };
@@ -13081,13 +13121,51 @@ function computeCustomerCreditProfile_(cust, creditCtx) {
     else creditStatus = 'GREEN';
   }
 
+  const isInactive = cust.IsActive === false || String(cust.Status || 'ACTIVE').toUpperCase() === 'INACTIVE';
+  const cType = String(cust.CustomerType || '').trim();
+  const isDiscontinuedType = /เลิกกิจการ|ยกเลิก|ประวัติเสีย|ไม่ชำระ|ปิดกิจการ/.test(cType);
+  const totalSOCount = (creditCtx && creditCtx.totalCountByCust && creditCtx.totalCountByCust[cid]) || 0;
+  const activeSOCount = (creditCtx && creditCtx.activeCountByCust && creditCtx.activeCountByCust[cid]) || 0;
+  const cancelledSOCount = (creditCtx && creditCtx.cancelledCountByCust && creditCtx.cancelledCountByCust[cid]) || 0;
+  const lastOrderDate = (creditCtx && creditCtx.lastDateByCust && creditCtx.lastDateByCust[cid]) || '';
+  const quoteCount = (creditCtx && creditCtx.quoteCountByCust && creditCtx.quoteCountByCust[cid]) || 0;
+  const lastQuoteDate = (creditCtx && creditCtx.lastQuoteDateByCust && creditCtx.lastQuoteDateByCust[cid]) || '';
+  const lastMs = lastOrderDate ? Date.parse(lastOrderDate) : NaN;
+  const daysSinceLastOrder = !isNaN(lastMs) ? Math.max(0, Math.floor((Date.now() - lastMs) / 86400000)) : null;
+
+  let activityStatus = 'ACTIVE_BUYER';
+  let activityReason = '';
+  if (isInactive || isDiscontinuedType || (cancelledSOCount > 0 && activeSOCount === 0)) {
+    activityStatus = 'CANCELLED_TRADING';
+    if (isDiscontinuedType) activityReason = cType;
+    else if (isInactive) activityReason = 'ปิดบัญชี / ยกเลิกซื้อขาย (Express)';
+    else activityReason = 'เปิด SO แล้วยกเลิกทั้งหมด (' + cancelledSOCount + ' ใบ)';
+  } else if (activeSOCount === 0) {
+    activityStatus = 'NO_ORDER';
+    activityReason = quoteCount > 0 ? ('เคยเสนอราคา ' + quoteCount + ' ใบ · ยังไม่เปิด SO') : 'ยังไม่เคยสั่งซื้อ (0 SO)';
+  } else if (daysSinceLastOrder !== null && daysSinceLastOrder > 90) {
+    activityStatus = 'DORMANT_90';
+    activityReason = 'ขาดสั่งซื้อมาแล้ว ' + daysSinceLastOrder + ' วัน';
+  } else {
+    activityStatus = 'ACTIVE_BUYER';
+    activityReason = daysSinceLastOrder === 0 ? 'สั่งซื้อวันนี้' : ('สั่งซื้อล่าสุด ' + daysSinceLastOrder + ' วันที่แล้ว');
+  }
+
   return {
+    IsInactive: isInactive,
     CreditLimit: creditLimit,
     CreditTermDays: Math.max(0, Number(cust.CreditTermDays || 0)),
     OpenSOAmount: openSOAmount,
     OpenSOCount: openOrders.length,
-    TotalSOCount: (creditCtx && creditCtx.totalCountByCust && creditCtx.totalCountByCust[cid]) || 0,
-    LastOrderDate: (creditCtx && creditCtx.lastDateByCust && creditCtx.lastDateByCust[cid]) || '',
+    TotalSOCount: totalSOCount,
+    ActiveSOCount: activeSOCount,
+    CancelledSOCount: cancelledSOCount,
+    QuoteCount: quoteCount,
+    LastQuoteDate: lastQuoteDate,
+    LastOrderDate: lastOrderDate,
+    DaysSinceLastOrder: daysSinceLastOrder,
+    ActivityStatus: activityStatus,
+    ActivityReason: activityReason,
     AROutstanding: arOutstanding,
     OverdueAmount: overdueAmount,
     NotDueAmount: notDueAmount,
