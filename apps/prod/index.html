@@ -1219,7 +1219,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <div>
 <h6 class="fw-bold mb-0"><i class="bi bi-building-check text-primary me-2"></i>ลูกค้าของฉัน 360° (ตามเขตขายปัจจุบัน)</h6>
-<div class="small text-muted">คลิกชื่อลูกค้าหรือปุ่ม <strong>360°</strong> เพื่อดูประวัติสั่งซื้อ สเปกผลิต เครดิต และบันทึกโน้ต</div>
+<div class="small text-muted">คลิกที่แถวหรือชื่อลูกค้า เพื่อดู/แก้ไขข้อมูล Customer 360° ประวัติสั่งซื้อ สเปกผลิต และเครดิต</div>
 </div>
 <div class="d-flex flex-wrap gap-2">
 <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="openAddSalesCustomerModal(true)"><i class="bi bi-plus-circle me-1"></i>เพิ่มลูกค้าใหม่</button>
@@ -2794,7 +2794,8 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 <div class="d-flex align-items-center gap-2 ms-auto">
-<button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ เปิด SO</button>
+<button type="button" class="btn btn-light btn-sm fw-bold shadow-sm px-3 text-primary" id="c360BtnQuickQT" onclick="c360QuickCreateQT()"><i class="bi bi-file-earmark-plus-fill me-1"></i>+ QT</button>
+<button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ SO</button>
 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
 </div>
 </div>
@@ -5489,10 +5490,8 @@ ${c.ExpressCode && c.ExpressCode !== c.CustomerCode ? `<span class="badge bg-lig
 <td>${esc(c.ContactPerson || c.ContactName || '-')} <span class="text-muted">${esc(c.Phone || '')}</span></td>
 <td>${esc(c.AssignedSalesUsername || '-')} ${c.SalesCode ? `<span class="badge bg-light text-dark border">${esc(c.SalesCode)}</span>` : ''}</td>
 <td class="text-end text-nowrap">
-<button type="button" class="btn btn-sm btn-outline-info fw-semibold py-0 px-2 me-1" onclick="openCustomer360Modal('${esc(c.CustomerID)}','INFO')" title="เปิดโปรไฟล์ Customer 360°"><i class="bi bi-person-badge me-1"></i>360°</button>
 <button type="button" class="btn btn-sm btn-primary py-0 px-2 me-1" onclick="startSOForCustomer('${esc(c.CustomerID)}')"><i class="bi bi-cart-plus me-1"></i>+ SO</button>
-<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 me-1" onclick="openEditSalesCustomerModal('${esc(c.CustomerID)}')"><i class="bi bi-pencil-square"></i></button>
-<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')"><i class="bi bi-trash"></i></button>
+<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')" title="ลบลูกค้า"><i class="bi bi-trash"></i></button>
 </td>
 </tr>`).join('') || `<tr><td colspan="6" class="text-center text-muted py-4"><i class="bi bi-inbox fs-5 d-block mb-1 opacity-50"></i>${emptyMsg}</td></tr>`;
 }
@@ -5608,6 +5607,55 @@ const cid = _CUST360_ACTIVE_ID;
 if (!cid) return;
 hideFormModal('modalCustomer360');
 startSOForCustomer(cid);
+}
+
+async function c360QuickCreateQT() {
+const cid = _CUST360_ACTIVE_ID;
+if (!cid) return;
+hideFormModal('modalCustomer360');
+switchView('quotations');
+await openCreateQuotationModal();
+const existRadio = document.getElementById('qtCustModeExist');
+const newRadio = document.getElementById('qtCustModeNew');
+if (existRadio && newRadio) {
+existRadio.checked = true;
+newRadio.checked = false;
+if (typeof toggleQtCustomerMode === 'function') toggleQtCustomerMode();
+}
+const cSel = document.getElementById('qtCustomerSelect');
+if (cSel) {
+cSel.value = cid;
+if (typeof onQtCustomerSelect === 'function') onQtCustomerSelect();
+}
+}
+
+async function printCustomer360Quote(quoteId) {
+const qid = String(quoteId || '').trim();
+if (!qid) return;
+let found = (_QT_ALL_CACHE || []).find(x => String(x.QuoteID) === qid);
+if (!found) {
+try {
+Swal.showLoading && Swal.fire({ title: 'กำลังเตรียมใบเสนอราคา...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+const res = await callApi('getQuotations', { scope: SALES_SCOPE || 'ALL' });
+const profMap = (res && res.salesProfiles) || {};
+_QT_ALL_CACHE = ((res && res.items) || []).map(q => {
+const p = q.SalesProfileKey ? profMap[q.SalesProfileKey] : null;
+return p ? Object.assign({}, q, {
+SalesLineId: q.SalesLineId || p.SalesLineId || '',
+SalesLineQr: q.SalesLineQr || p.SalesLineQr || '',
+SalesEmail: q.SalesEmail || p.SalesEmail || '',
+SalesSignature: q.SalesSignature || p.SalesSignature || ''
+}) : q;
+});
+found = _QT_ALL_CACHE.find(x => String(x.QuoteID) === qid);
+if (Swal.isVisible()) Swal.close();
+} catch (err) {
+if (Swal.isVisible()) Swal.close();
+return Swal.fire('โหลดใบเสนอราคาไม่สำเร็จ', (err && err.message) || 'เกิดข้อผิดพลาดในการเชื่อมต่อ', 'error');
+}
+}
+if (!found) return Swal.fire('ไม่พบใบเสนอราคา', 'อาจถูกลบหรืออยู่นอกขอบเขตการเข้าถึง', 'warning');
+printQuotationFM_MK_01(qid);
 }
 
 async function switchCustomer360Tab(tabName, forceRefresh) {
@@ -5868,7 +5916,7 @@ const chips = [
 const rows = docs.map(d => {
 const typeBadge = d.docType === 'QT' ? 'bg-info text-dark' : (d.docType === 'SO' ? 'bg-primary' : 'bg-dark');
 let actionBtn = '';
-if (d.docType === 'QT') actionBtn = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="printQuotationFM_MK_01('${esc(d.docId)}')"><i class="bi bi-file-earmark-pdf me-1"></i>พิมพ์ FM-MK-01</button>`;
+if (d.docType === 'QT') actionBtn = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="printCustomer360Quote('${esc(d.docId)}')"><i class="bi bi-file-earmark-pdf me-1"></i>พิมพ์ FM-MK-01</button>`;
 else if (d.docType === 'JOB') actionBtn = `<button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" onclick="printJobDoc('${esc(d.docId)}')"><i class="bi bi-printer me-1"></i>พิมพ์ JOB</button>`;
 else actionBtn = `<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="openCustomer360SODocument('${esc(d.docId)}')"><i class="bi bi-eye me-1"></i>ดูใบ SO</button>`;
 return `<tr>
