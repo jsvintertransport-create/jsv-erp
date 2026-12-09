@@ -6,7 +6,7 @@ const helmet = require('helmet');
 const { query } = require('./db');
 const phase2Router = require('./routes/phase2');
 const phase3Router = require('./routes/phase3');
-const { router: gasAppsRouter, syncUnifiedUserToAllApps } = require('./routes/gasApps');
+const { router: gasAppsRouter, getEngine, syncUnifiedUserToAllApps } = require('./routes/gasApps');
 const {
   ROLE_DEFINITIONS,
   APP_META,
@@ -884,13 +884,15 @@ app.post('/api/express-sync/customers', async (req, res) => {
       return res.status(401).json({ ok: false, error: 'Unauthorized sync key' });
     }
     const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_SYNC').trim() || 'EXPRESS_SYNC';
     let upserted = 0;
     for (const it of items) {
-      const rawCode = String(it.express_code || it.CUSCOD || '').trim();
+      const rawCode = String(it.express_code || it.ExpressCode || it.CUSCOD || '').trim();
       const expCode = /^\d{1,4}$/.test(rawCode) ? rawCode.padStart(4, '0') : rawCode;
-      const name = String(it.customer_name || it.CUSNAM || '').trim();
+      const name = String(it.customer_name || it.CustomerName || it.CUSNAM || '').trim();
       if (!expCode || !name) continue;
-      const creditDays = Number(it.credit_days ?? it.PAYTRM ?? 30);
+      const creditDays = Number(it.credit_days ?? it.CreditTermDays ?? it.PAYTRM ?? 30);
+      const status = String(it.status || it.Status || 'ACTIVE').trim().toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
       await query(
         `INSERT INTO customers (
            express_code, customer_name, tax_id, address, contact_name, phone, email,
@@ -907,27 +909,97 @@ app.post('/api/express-sync/customers', async (req, res) => {
            sales_owner = COALESCE(EXCLUDED.sales_owner, customers.sales_owner),
            credit_days = EXCLUDED.credit_days,
            credit_limit_thb = EXCLUDED.credit_limit_thb,
+           billing_schedule = COALESCE(EXCLUDED.billing_schedule, customers.billing_schedule),
+           payment_schedule = COALESCE(EXCLUDED.payment_schedule, customers.payment_schedule),
            status = EXCLUDED.status,
            updated_at = NOW()`,
         [
           expCode, name,
-          String(it.tax_id || it.TAXID || '').trim() || null,
-          String(it.address || it.ADDR01 || '').trim() || null,
-          String(it.contact_name || it.CONTACT || '').trim() || null,
-          String(it.phone || it.TELNUM || '').trim() || null,
-          String(it.email || '').trim() || null,
-          String(it.sales_owner || it.SLMCOD || '').trim() || null,
+          String(it.tax_id || it.TaxID || it.TAXID || '').trim() || null,
+          String(it.address || it.BillingAddress || it.ADDR01 || '').trim() || null,
+          String(it.contact_name || it.ContactPerson || it.CONTACT || '').trim() || null,
+          String(it.phone || it.Phone || it.TELNUM || '').trim() || null,
+          String(it.email || it.Email || '').trim() || null,
+          String(it.sales_owner || it.SalesCode || it.SLMCOD || '').trim() || null,
           creditDays === 0 ? 'CASH' : 'CREDIT',
-          creditDays,
-          Number(it.credit_limit_thb ?? it.CRLINE ?? 0),
-          String(it.billing_schedule || '').trim() || null,
-          String(it.payment_schedule || '').trim() || null,
-          String(it.status || 'ACTIVE').toUpperCase()
+          isNaN(creditDays) ? 0 : Math.max(0, Math.round(creditDays)),
+          Number(it.credit_limit_thb ?? it.CreditLimit ?? it.CRLINE ?? 0) || 0,
+          String(it.billing_schedule || it.BillingNote || '').trim() || null,
+          String(it.payment_schedule || it.PaymentCondition || '').trim() || null,
+          status
         ]
       );
       upserted++;
     }
-    res.json({ ok: true, upserted });
+
+    let prodSync = null;
+    if (items.length > 0) {
+      const prodEngine = getEngine('prod');
+      if (prodEngine) {
+        prodSync = await prodEngine.runFunction('syncExpressCustomersBatch_', [items, sourceTag]);
+      }
+    }
+    res.json({ ok: true, upserted, prodSync });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (_req, res) => {
+  try {
+    const sqlRes = await query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE')::int AS active_cnt, MAX(updated_at) AS last_updated FROM customers");
+    const prodSheetRes = await query("SELECT rows_json, updated_at FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'Customers' LIMIT 1");
+    const auditRes = await query("SELECT rows_json FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'AuditLogs' LIMIT 1");
+    let prodTotal = 0, prodActive = 0, prodInactive = 0, prodWithExpress = 0;
+    const rows = prodSheetRes.rows[0] && prodSheetRes.rows[0].rows_json;
+    if (Array.isArray(rows) && rows.length > 1) {
+      const hdr = rows[0] || [];
+      const idxExp = hdr.indexOf('ExpressCode');
+      const idxStatus = hdr.indexOf('Status');
+      const idxAct = hdr.indexOf('IsActive');
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        if (!r.some(v => v !== '' && v !== null && v !== undefined)) continue;
+        prodTotal++;
+        const st = idxStatus >= 0 ? String(r[idxStatus] || 'ACTIVE').toUpperCase() : 'ACTIVE';
+        const isAct = idxAct >= 0 ? (r[idxAct] !== false && String(r[idxAct]).toLowerCase() !== 'false') : true;
+        if (st === 'INACTIVE' || !isAct) prodInactive++;
+        else prodActive++;
+        if (idxExp >= 0 && String(r[idxExp] || '').trim()) prodWithExpress++;
+      }
+    }
+    const recentSyncs = [];
+    const audRows = auditRes.rows[0] && auditRes.rows[0].rows_json;
+    if (Array.isArray(audRows) && audRows.length > 1) {
+      const hdr = audRows[0] || [];
+      const idxTs = hdr.indexOf('Timestamp') >= 0 ? hdr.indexOf('Timestamp') : hdr.indexOf('CreatedAt');
+      const idxAct = hdr.indexOf('Action');
+      const idxDet = hdr.indexOf('Details');
+      const idxBy = hdr.indexOf('Username');
+      for (let i = audRows.length - 1; i >= 1 && recentSyncs.length < 5; i--) {
+        const r = audRows[i] || [];
+        if (idxAct >= 0 && String(r[idxAct] || '').toUpperCase() === 'IMPORT_EXPRESS') {
+          recentSyncs.push({
+            timestamp: idxTs >= 0 ? r[idxTs] : '',
+            by: idxBy >= 0 ? r[idxBy] : '',
+            details: idxDet >= 0 ? r[idxDet] : ''
+          });
+        }
+      }
+    }
+    res.json({
+      ok: true,
+      syncKeyConfigured: Boolean(process.env.SYNC_API_KEY),
+      sql: sqlRes.rows[0] || { total: 0, active_cnt: 0, last_updated: null },
+      prod: {
+        total: prodTotal,
+        active: prodActive,
+        inactive: prodInactive,
+        withExpressCode: prodWithExpress,
+        updatedAt: prodSheetRes.rows[0] ? prodSheetRes.rows[0].updated_at : null
+      },
+      recentSyncs
+    });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

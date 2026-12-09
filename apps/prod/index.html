@@ -2798,6 +2798,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+<span class="badge bg-white bg-opacity-25 text-white border border-white border-opacity-25 px-2 py-2 small fw-semibold d-inline-flex align-items-center" id="c360HdrOwner"><i class="bi bi-person-badge me-1"></i>ผู้ดูแล: -</span>
 <button type="button" class="btn btn-light btn-sm fw-bold shadow-sm px-3 text-primary" id="c360BtnQuickQT" onclick="c360QuickCreateQT()"><i class="bi bi-file-earmark-plus-fill me-1"></i>+ สร้างใบเสนอราคา (QT)</button>
 <button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ สร้างคำสั่งซื้อ (SO)</button>
 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
@@ -2814,7 +2815,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <span class="text-dark fw-semibold" id="c360HdrContact">-</span>
 <span class="text-muted" id="c360HdrPhone"></span>
 </div>
-<div class="small text-muted mt-1 text-truncate" id="c360HdrOwner">-</div>
+<div class="small text-muted mt-1 text-truncate" id="c360HdrMeta">-</div>
 </div>
 <div class="col-12 col-lg-7">
 <div class="row g-2 align-items-center">
@@ -4868,15 +4869,24 @@ let FILM_PRICE_TIERS = { t1_9: 69, t10_29: 68, t30_49: 67, t50_99: 65, t100_plus
 async function openAddSalesCustomerModal(fromMyCustomers) {
 const res = await Swal.fire({
 title: 'เพิ่มลูกค้าใหม่ของฉัน',
+width: 620,
 html:
-'<div class="text-start">' +
-'<div class="mb-2"><label class="form-label small fw-bold">ชื่อบริษัท / ลูกค้า *</label><input id="newCusName" class="form-control form-control-sm" placeholder="บริษัท ... จำกัด"></div>' +
+'<div class="text-start small">' +
+'<div class="mb-2"><label class="form-label fw-bold mb-1">ชื่อบริษัท / ลูกค้า *</label><input id="newCusName" class="form-control form-control-sm" placeholder="บริษัท ... จำกัด"></div>' +
 '<div class="row g-2 mb-2">' +
-'<div class="col-6"><label class="form-label small fw-bold">รหัสลูกค้า (ถ้ามี)</label><input id="newCusCode" class="form-control form-control-sm" placeholder="ปล่อยว่าง=สร้างอัตโนมัติ"></div>' +
-'<div class="col-6"><label class="form-label small fw-bold">เบอร์โทรติดต่อ</label><input id="newCusPhone" class="form-control form-control-sm" placeholder="08x-xxx-xxxx"></div>' +
+'<div class="col-6"><label class="form-label fw-bold mb-1">รหัสลูกค้า / Express (ถ้ามี)</label><input id="newCusCode" class="form-control form-control-sm font-monospace" placeholder="เช่น 0435 หรือปล่อยว่าง=สร้างอัตโนมัติ"></div>' +
+'<div class="col-6"><label class="form-label fw-bold mb-1">เลขประจำตัวผู้เสียภาษี (Tax ID)</label><input id="newCusTax" class="form-control form-control-sm font-monospace" placeholder="เลข 13 หลัก (ถ้ามี)"></div>' +
 '</div>' +
-'<div class="mb-2"><label class="form-label small fw-bold">ผู้ติดต่อ / เลขผู้เสียภาษี</label><input id="newCusContact" class="form-control form-control-sm" placeholder="ชื่อผู้ติดต่อ"></div>' +
-'<div><label class="form-label small fw-bold">ที่อยู่จัดส่ง</label><input id="newCusAddress" class="form-control form-control-sm" placeholder="ที่อยู่"></div>' +
+'<div class="row g-2 mb-2">' +
+'<div class="col-6"><label class="form-label fw-bold mb-1">ชื่อผู้ติดต่อ</label><input id="newCusContact" class="form-control form-control-sm" placeholder="ชื่อ-สกุล / ชื่อเล่นผู้ติดต่อ"></div>' +
+'<div class="col-6"><label class="form-label fw-bold mb-1">เบอร์โทรติดต่อ</label><input id="newCusPhone" class="form-control form-control-sm" placeholder="08x-xxx-xxxx"></div>' +
+'</div>' +
+'<div class="row g-2 mb-2">' +
+'<div class="col-5"><label class="form-label fw-bold mb-1">อีเมลส่งเอกสาร</label><input id="newCusEmail" type="email" class="form-control form-control-sm" placeholder="name@company.com"></div>' +
+'<div class="col-3"><label class="form-label fw-bold mb-1">เครดิตเทอม (วัน)</label><input id="newCusCreditDays" type="number" min="0" step="1" class="form-control form-control-sm text-end" value="0"></div>' +
+'<div class="col-4"><label class="form-label fw-bold mb-1">วงเงินเครดิต (บาท)</label><input id="newCusCreditLimit" type="number" min="0" step="0.01" class="form-control form-control-sm text-end" value="0"></div>' +
+'</div>' +
+'<div><label class="form-label fw-bold mb-1">ที่อยู่จัดส่ง / ออกบิล</label>' + '<' + 'textarea id="newCusAddress" class="form-control form-control-sm" rows="2" placeholder="ที่อยู่สำหรับออกบิลและจัดส่งสินค้า">' + '<' + '/textarea></div>' +
 '</div>',
 showCancelButton: true,
 confirmButtonText: 'บันทึกลูกค้า &amp; ผูกสิทธิ์อัตโนมัติ',
@@ -4886,10 +4896,14 @@ const name = String((document.getElementById('newCusName') || {}).value || '').t
 if (!name) { Swal.showValidationMessage('กรุณาระบุชื่อบริษัท / ลูกค้า'); return false; }
 return {
 customerName: name,
-customerCode: (document.getElementById('newCusCode') || {}).value || '',
-phone: (document.getElementById('newCusPhone') || {}).value || '',
-contactName: (document.getElementById('newCusContact') || {}).value || '',
-address: (document.getElementById('newCusAddress') || {}).value || ''
+customerCode: String((document.getElementById('newCusCode') || {}).value || '').trim(),
+taxId: String((document.getElementById('newCusTax') || {}).value || '').trim(),
+contactName: String((document.getElementById('newCusContact') || {}).value || '').trim(),
+phone: String((document.getElementById('newCusPhone') || {}).value || '').trim(),
+email: String((document.getElementById('newCusEmail') || {}).value || '').trim(),
+creditTermDays: Number((document.getElementById('newCusCreditDays') || {}).value || 0),
+creditLimit: Number((document.getElementById('newCusCreditLimit') || {}).value || 0),
+address: String((document.getElementById('newCusAddress') || {}).value || '').trim()
 };
 }
 });
@@ -4897,12 +4911,16 @@ if (!res.isConfirmed || !res.value) return;
 try {
 const apiRes = await callApi('createSalesCustomer', res.value);
 const c = apiRes.customer;
+_MY_CUST_ALL = null;
 const sel = document.getElementById('soCustomer');
 if (sel && c) {
 MASTER_CUSTOMERS.unshift(c);
 sel.add(new Option(`${c.CustomerCode} - ${c.CustomerName}`, c.CustomerID), 1);
 sel.value = c.CustomerID;
+if (typeof syncSoCustomerComboDisplay === 'function') syncSoCustomerComboDisplay();
 onSoCustomerChange();
+} else {
+MASTER_CUSTOMERS = [];
 }
 if (fromMyCustomers) loadMyCustomers(1, true);
 Swal.fire('สำเร็จ', 'เพิ่มลูกค้า "' + c.CustomerName + '" และผูกสิทธิ์ให้คุณเรียบร้อยแล้ว', 'success');
@@ -5622,7 +5640,9 @@ expEl.textContent = expVal ? ('Express: ' + expVal) : '';
 }
 setT('c360HdrContact', h.ContactPerson || h.ContactName || 'ยังไม่ระบุผู้ติดต่อ');
 setT('c360HdrPhone', h.Phone ? (' · ' + h.Phone) : '');
-setT('c360HdrOwner', 'ผู้ดูแล: ' + (h.SalesOwnerName || h.AssignedSalesUsername || '-') + (h.SalesCode ? (' (' + h.SalesCode + ')') : ''));
+const ownerEl = document.getElementById('c360HdrOwner');
+if (ownerEl) ownerEl.innerHTML = `<i class="bi bi-person-badge me-1"></i>ผู้ดูแล: ${esc(h.SalesOwnerName || h.AssignedSalesUsername || '-')}${h.SalesCode ? (' (' + esc(h.SalesCode) + ')') : ''}`;
+setT('c360HdrMeta', (h.Email ? ('อีเมล: ' + h.Email + ' · ') : '') + (h.LastOrderDate ? ('สั่งซื้อล่าสุด: ' + fmtDateTH(h.LastOrderDate)) : 'ยังไม่มีประวัติสั่งซื้อในระบบ') + (h.BillingNote ? (' · วางบิล: ' + h.BillingNote) : ''));
 
 const limit = Number(h.CreditLimit || 0);
 const used = Number(h.CreditUsedAmount != null ? h.CreditUsedAmount : (Number(h.AROutstanding || 0) + Number(h.OpenSOAmount || 0)));

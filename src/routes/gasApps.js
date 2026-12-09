@@ -864,6 +864,53 @@ async function reverseSyncAppUserToUnified(appCode, fn, args, result, reqUser, p
         console.log(`[ReverseUserSync] prod changePassword -> updated Neon password (${reqUser.username})`);
         return;
       }
+
+      if ((action === 'createSalesCustomer' || action === 'updateSalesCustomer') && result?.data?.customer) {
+        const c = result.data.customer;
+        const expCode = String(c.ExpressCode || '').trim();
+        const name = String(c.CustomerName || '').trim();
+        if (/^\d{3,6}$/.test(expCode) && name) {
+          const creditDays = Math.max(0, Number(c.CreditTermDays || 0));
+          await query(
+            `INSERT INTO customers (
+               express_code, customer_name, tax_id, address, contact_name, phone, email,
+               sales_owner, payment_term, credit_days, credit_limit_thb, billing_schedule,
+               payment_schedule, status
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+             ON CONFLICT (express_code) DO UPDATE SET
+               customer_name = EXCLUDED.customer_name,
+               tax_id = COALESCE(EXCLUDED.tax_id, customers.tax_id),
+               address = COALESCE(EXCLUDED.address, customers.address),
+               contact_name = COALESCE(EXCLUDED.contact_name, customers.contact_name),
+               phone = COALESCE(EXCLUDED.phone, customers.phone),
+               email = COALESCE(EXCLUDED.email, customers.email),
+               credit_days = EXCLUDED.credit_days,
+               credit_limit_thb = EXCLUDED.credit_limit_thb,
+               billing_schedule = COALESCE(EXCLUDED.billing_schedule, customers.billing_schedule),
+               payment_schedule = COALESCE(EXCLUDED.payment_schedule, customers.payment_schedule),
+               status = EXCLUDED.status,
+               updated_at = NOW()`,
+            [
+              expCode,
+              name,
+              String(c.TaxID || '').trim() || null,
+              String(c.BillingAddress || c.ShippingAddress || c.Address || '').trim() || null,
+              String(c.ContactPerson || c.ContactName || '').trim() || null,
+              String(c.Phone || '').trim() || null,
+              String(c.Email || '').trim() || null,
+              String(c.SalesCode || c.AssignedSalesUsername || '').trim() || null,
+              creditDays === 0 ? 'CASH' : 'CREDIT',
+              creditDays,
+              Math.max(0, Number(c.CreditLimit || 0)),
+              String(c.BillingNote || '').trim() || null,
+              String(c.PaymentCondition || '').trim() || null,
+              String(c.Status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE'
+            ]
+          );
+          console.log(`[ReverseCustomerSync] prod ${action} -> Neon customers (${expCode})`);
+        }
+        return;
+      }
     }
   } catch (err) {
     console.warn('[ReverseUserSync] skipped:', err.message);

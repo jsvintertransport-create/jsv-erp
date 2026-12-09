@@ -2290,31 +2290,36 @@ function renderPhasePreview(id) {
       <div class="card">
         <div class="card-head">
           <h3>🔄 ศูนย์เชื่อมข้อมูล Express (.DBF Sync Center)</h3>
-          <span class="tag tag-blue">ขั้นตอนถัดไป · Express Bridge</span>
+          <span class="tag tag-green">พร้อมเชื่อม Express ARMAS → ระบบผลิต</span>
         </div>
         <p style="color:#475569;line-height:1.7;margin-top:0;">
-          ศูนย์กลางสำหรับเชื่อมต่อข้อมูลจากโปรแกรมบัญชี <b>Express (.DBF Read-Only)</b> เข้าสู่ฐานข้อมูลกลาง Neon แล้วกระจายอัปเดตให้ทั้ง 3 ระบบ (<b>ผลิต &amp; ขาย</b> · <b>คลัง IMS</b> · <b>ต้นทุน</b>) ใช้งานรหัสเดียวกัน 100%
+          ศูนย์กลางสำหรับเชื่อมต่อข้อมูลจากโปรแกรมบัญชี <b>Express (.DBF Read-Only)</b> เข้าสู่ฐานข้อมูลกลาง Neon และส่งต่อเข้าระบบ <b>ผลิต &amp; ขาย (Customer 360°)</b> อัตโนมัติแบบเรียลไทม์
         </p>
+        <div id="expressSyncLiveBox" style="padding:14px 16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:16px;font-size:13px;color:#334155;">
+          กำลังตรวจสอบสถานะการซิงก์ลูกค้า Express...
+        </div>
         <div class="roadmap-grid" style="margin-bottom:16px;">
           <div class="phase-box active">
             <h4>✅ 1. ฐานข้อมูลลูกค้า (Express ARMAS)</h4>
-            <p>เชื่อมรหัสลูกค้า 4 หลักจาก Express (<code>0001–0434</code>) เข้าทั้งตารางกลางและระบบผลิตฯ เรียบร้อยแล้ว พร้อม API <code>/api/express-sync/customers</code></p>
+            <p><code>POST /api/express-sync/customers</code> เชื่อมเข้าทั้งตาราง SQL กลาง และชีต <code>Customers</code> ในระบบผลิต &amp; ขายแล้ว พร้อมสคริปต์อ่าน <code>express-bridge/sync_armas_readonly.js</code> (อ่านอย่างเดียว 100%)</p>
           </div>
           <div class="phase-box">
             <h4>🔜 2. สินค้า &amp; วัตถุดิบ (Express STMAS)</h4>
             <p>ซิงก์รหัสสินค้า <code>00-xxxx</code>, สเปก และราคาทุนมาตรฐานระหว่าง Express ↔ คลัง IMS ↔ ต้นทุน</p>
           </div>
           <div class="phase-box">
-            <h4>🔜 3. บิลซื้อ-ขาย &amp; เจ้าหนี้/ลูกหนี้</h4>
-            <p>ดึงยอดขาย (IV), รับเข้า/ซื้อ (RR/PO) และอายุหนี้ AR/AP แบบ Read-Only ปลอดภัยไม่กระทบไฟล์จริงใน Express</p>
+            <h4>🔜 3. บิลซื้อ-ขาย &amp; เจ้าหนี้/ลูกหนี้ (ARTRN)</h4>
+            <p>ดึงบิลค้างชำระ (IV/AR) เข้าแท็บ 4 และหลอด % เครดิตใน Customer 360° แบบอัตโนมัติ</p>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button class="btn btn-primary" onclick="navigate('dashboard')">กลับหน้าแดชบอร์ดรวม</button>
+          <button class="btn btn-primary" onclick="loadExpressSyncLiveStatus()">🔄 รีเฟรชสถานะ Express Sync</button>
+          <button class="btn" onclick="navigate('dashboard')">กลับหน้าแดชบอร์ดรวม</button>
           <button class="btn" onclick="navigate('users')">🔐 ไปหน้าจัดการผู้ใช้ &amp; สิทธิ์</button>
         </div>
       </div>
     `;
+    loadExpressSyncLiveStatus();
     return;
   }
   document.getElementById('viewContainer').innerHTML = `
@@ -2323,6 +2328,37 @@ function renderPhasePreview(id) {
       <button class="btn btn-primary" onclick="navigate('dashboard')">กลับหน้าแดชบอร์ดรวม</button>
     </div>
   `;
+}
+
+async function loadExpressSyncLiveStatus() {
+  const el = document.getElementById('expressSyncLiveStatus') || document.getElementById('expressSyncLiveBox');
+  if (!el) return;
+  try {
+    const res = await api('/api/express-sync/status');
+    const recents = (res.recentSyncs || []).map(s => `<li style="margin-top:4px;"><code>${esc(String(s.timestamp || '').slice(0, 19).replace('T', ' '))}</code> — ${esc(s.details || '')} (${esc(s.by || '')})</li>`).join('') || '<li>ยังไม่มีประวัติการซิงก์ผ่านระบบใหม่</li>';
+    el.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;">
+        <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
+          <div style="font-size:11px;color:#64748b;">ฐานกลาง SQL (customers)</div>
+          <div style="font-size:20px;font-weight:700;color:#0f172a;">${Number(res.sql?.total || 0)} ราย</div>
+          <div style="font-size:11px;color:#16a34a;">Active ${Number(res.sql?.active_cnt || 0)} ราย</div>
+        </div>
+        <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
+          <div style="font-size:11px;color:#64748b;">ระบบผลิตฯ (Customer 360°)</div>
+          <div style="font-size:20px;font-weight:700;color:#1d4ed8;">${Number(res.prod?.total || 0)} ราย</div>
+          <div style="font-size:11px;color:#475569;">ใช้งาน ${Number(res.prod?.active || 0)} · ปิดบัญชี ${Number(res.prod?.inactive || 0)}</div>
+        </div>
+        <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
+          <div style="font-size:11px;color:#64748b;">สถานะกุญแจ Bridge (SYNC_API_KEY)</div>
+          <div style="font-size:15px;font-weight:700;margin-top:4px;color:${res.syncKeyConfigured ? '#16a34a' : '#d97706'};">${res.syncKeyConfigured ? '✅ ตั้งค่าพร้อมซิงก์แล้ว' : '⚠️ ยังไม่ได้ตั้งค่าใน Cloud Run'}</div>
+        </div>
+      </div>
+      <div style="font-weight:600;margin-bottom:4px;">ประวัติการซิงก์ลูกค้า Express ล่าสุด:</div>
+      <ul style="margin:0;padding-left:18px;font-size:12px;color:#475569;">${recents}</ul>
+    `;
+  } catch (err) {
+    el.innerHTML = `<span style="color:#b91c1c;">ไม่สามารถโหลดสถานะได้: ${esc(err.message || err)}</span>`;
+  }
 }
 
 // ==================== BOOTSTRAP ====================

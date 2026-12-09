@@ -7499,6 +7499,18 @@ function createSalesCustomer_(user, payload) {
     const custId = generateUuid_('CUS');
     const salesCode = String(user.SalesCode || user.Username || '').trim();
     const now = nowIso_();
+    const creditTermDays = Math.max(0, Math.round(Number(payload.creditTermDays || 0)));
+    const creditLimit = Math.max(0, Number(payload.creditLimit || 0));
+    const billAddr = String(payload.billingAddress || payload.address || '').trim();
+    const shipAddr = String(payload.shippingAddress || payload.address || billAddr).trim();
+    const payCond = String(payload.paymentCondition || (creditTermDays > 0 ? ('เครดิต ' + creditTermDays + ' วัน') : 'เงินสด')).trim();
+    const custType = String(payload.customerType || (creditTermDays > 0 ? 'ลูกค้าประจำ' : 'ลูกค้าขายเงินสดเท่านั้น')).trim();
+
+    ensureSheetColumns_('Customers', [
+      'ExpressCode', 'TaxID', 'Email', 'BillingAddress', 'ShippingAddress',
+      'CreditTermDays', 'CreditLimit', 'PaymentCondition', 'CustomerType', 'BillingNote'
+    ]);
+
     const rec = {
       CustomerID: custId,
       CustomerCode: custCode,
@@ -7508,8 +7520,14 @@ function createSalesCustomer_(user, payload) {
       ContactPerson: String(payload.contactName || '').trim(),
       ContactName: String(payload.contactName || '').trim(),
       Phone: String(payload.phone || '').trim(),
-      BillingAddress: String(payload.address || '').trim(),
-      Address: String(payload.address || '').trim(),
+      Email: String(payload.email || '').trim(),
+      BillingAddress: billAddr,
+      ShippingAddress: shipAddr,
+      Address: shipAddr || billAddr,
+      CreditTermDays: creditTermDays,
+      CreditLimit: creditLimit,
+      PaymentCondition: payCond,
+      CustomerType: custType,
       AssignedSalesUsername: resolveCanonicalSalesOwnerName_(user),
       SalesCode: salesCode,
       SourceSalesOwner: resolveCanonicalSalesOwnerName_(user),
@@ -7530,6 +7548,9 @@ function createSalesCustomer_(user, payload) {
         CreatedAt: now
       });
     } catch (ignoreAsg) {}
+    invalidateSheetCache_('Customers');
+    try { CacheService.getScriptCache().remove('MASTER_Customers'); } catch (e) {}
+    invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'CREATE_SALES_CUSTOMER', 'Customers', custId, '', 'เพิ่มลูกค้าใหม่และผูกสิทธิ์ให้ ' + user.Username + ' (' + salesCode + ')');
     return { customer: rec };
   } finally {
@@ -12482,18 +12503,176 @@ function normCustNameForMatch_(name) {
     .replace(/[\s\.\-\(\)]+/g, '');
 }
 
+function normalizeTaxIdKey_(val) {
+  const digits = String(val || '').replace(/\D+/g, '');
+  return digits.length >= 10 ? digits : '';
+}
+
+function upsertExpressCustomersIntoSheet_(actorName, actorRole, incomingItems, sourceTag, auditTarget) {
+  const list = Array.isArray(incomingItems) ? incomingItems : [];
+  if (list.length === 0) {
+    return { totalParsed: 0, updatedCount: 0, insertedCount: 0, inactiveCount: 0, syncedCodes: [] };
+  }
+  ensureSheetColumns_('Customers', [
+    'CustomerID', 'CustomerCode', 'ExpressCode', 'CustomerName', 'TaxID', 'SalesCode', 'SalesUsername',
+    'SalesOwnerName', 'CustomerType', 'CreditTermDays', 'CreditLimit', 'PaymentCondition',
+    'ContactPerson', 'Phone', 'Email', 'BillingAddress', 'ShippingAddress', 'BillingNote', 'AccountNo',
+    'Status', 'IsActive', 'UpdatedAt', 'UpdatedBy'
+  ]);
+
+  const existing = readSheetObjects_('Customers', true);
+  const byExpress = {};
+  const byTaxId = {};
+  const byNormName = {};
+  let maxCustNum = existing.length;
+  existing.forEach(c => {
+    const rawEc = String(c.ExpressCode || '').trim();
+    const ec = /^\d{1,4}$/.test(rawEc) ? rawEc.padStart(4, '0') : rawEc;
+    if (ec) byExpress[ec] = c;
+    const tx = normalizeTaxIdKey_(c.TaxID);
+    if (tx && !byTaxId[tx]) byTaxId[tx] = c;
+    const nk = normCustNameForMatch_(c.CustomerName);
+    if (nk && !byNormName[nk]) byNormName[nk] = c;
+    const cm = String(c.CustomerCode || '').match(/(\d+)$/);
+    if (cm && Number(cm[1]) > maxCustNum) maxCustNum = Number(cm[1]);
+  });
+
+  const now = nowIso_();
+  let updatedCount = 0, insertedCount = 0, inactiveCount = 0;
+  const syncedCodes = [];
+
+  list.forEach(r => {
+    const rawCode = String(r.ExpressCode || r.express_code || r.CUSCOD || '').trim();
+    const expCode = /^\d{1,4}$/.test(rawCode) ? rawCode.padStart(4, '0') : rawCode;
+    const name = String(r.CustomerName || r.customer_name || r.CUSNAM || '').trim();
+    if (!expCode || !name) return;
+
+    const rawStatus = String(r.Status || r.status || 'ACTIVE').trim().toUpperCase();
+    const status = rawStatus === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (status === 'INACTIVE') inactiveCount++;
+
+    const rawTax = String(r.TaxID || r.tax_id || r.TAXID || '').trim();
+    const txKey = normalizeTaxIdKey_(rawTax);
+    const nk = normCustNameForMatch_(name);
+    const hit = byExpress[expCode]
+      || (txKey && byTaxId[txKey])
+      || (nk && byNormName[nk] && !byNormName[nk].ExpressCode ? byNormName[nk] : null);
+
+    const creditDays = Number(r.CreditTermDays !== undefined ? r.CreditTermDays : (r.credit_days !== undefined ? r.credit_days : (r.PAYTRM !== undefined ? r.PAYTRM : 0)));
+    const creditLimit = Number(r.CreditLimit !== undefined ? r.CreditLimit : (r.credit_limit_thb !== undefined ? r.credit_limit_thb : (r.CRLINE !== undefined ? r.CRLINE : 0)));
+    const billAddr = String(r.BillingAddress || r.address || r.ADDR01 || '').trim();
+    const shipAddr = String(r.ShippingAddress || r.shipping_address || '').trim();
+    const salesCode = String(r.SalesCode || r.sales_owner || r.SLMCOD || '').trim();
+    const salesUser = String(r.SalesUsername || '').trim();
+    const salesOwnerName = String(r.SalesOwnerName || '').trim();
+    const custType = String(r.CustomerType || r.customer_type || '').trim();
+    const payCond = String(r.PaymentCondition || r.payment_schedule || '').trim();
+    const contact = String(r.ContactPerson || r.contact_name || r.CONTACT || '').trim();
+    const phone = String(r.Phone || r.phone || r.TELNUM || '').trim();
+    const email = String(r.Email || r.email || '').trim();
+    const billNote = String(r.BillingNote || r.billing_schedule || '').trim();
+    const accNo = String(r.AccountNo || '').trim();
+
+    if (hit && hit.CustomerID) {
+      const patch = {
+        ExpressCode: expCode,
+        CustomerName: name,
+        CreditTermDays: isNaN(creditDays) ? Number(hit.CreditTermDays || 0) : Math.max(0, Math.round(creditDays)),
+        CreditLimit: isNaN(creditLimit) ? Number(hit.CreditLimit || 0) : Math.max(0, creditLimit),
+        Status: status,
+        IsActive: status === 'ACTIVE',
+        UpdatedAt: now,
+        UpdatedBy: sourceTag || actorName
+      };
+      if (rawTax && rawTax !== '-') patch.TaxID = rawTax;
+      if (salesCode) patch.SalesCode = salesCode;
+      if (salesUser) patch.SalesUsername = salesUser;
+      if (salesOwnerName) patch.SalesOwnerName = salesOwnerName;
+      if (custType) patch.CustomerType = custType;
+      if (payCond) patch.PaymentCondition = payCond;
+      if (contact && contact !== '-') patch.ContactPerson = contact;
+      if (phone && phone !== '-') patch.Phone = phone;
+      if (email && email !== '-') patch.Email = email;
+      if (billAddr && billAddr !== '-') patch.BillingAddress = billAddr;
+      if (shipAddr && shipAddr !== '-') patch.ShippingAddress = shipAddr;
+      else if (billAddr && billAddr !== '-' && (!hit.ShippingAddress || hit.ShippingAddress === '-')) patch.ShippingAddress = billAddr;
+      if (billNote && billNote !== '-') patch.BillingNote = billNote;
+      if (accNo) patch.AccountNo = accNo;
+
+      updateRowObjectByKey_('Customers', 'CustomerID', hit.CustomerID, patch);
+      const merged = Object.assign({}, hit, patch);
+      byExpress[expCode] = merged;
+      if (txKey) byTaxId[txKey] = merged;
+      updatedCount++;
+    } else {
+      maxCustNum++;
+      const newRec = {
+        CustomerID: generateUuid_('CUST'),
+        CustomerCode: expCode,
+        ExpressCode: expCode,
+        CustomerName: name,
+        TaxID: rawTax,
+        SalesCode: salesCode,
+        SalesUsername: salesUser,
+        SalesOwnerName: salesOwnerName,
+        CustomerType: custType || (creditDays === 0 ? 'ลูกค้าขายเงินสดเท่านั้น' : 'ลูกค้าประจำ'),
+        CreditTermDays: isNaN(creditDays) ? 0 : Math.max(0, Math.round(creditDays)),
+        CreditLimit: isNaN(creditLimit) ? 0 : Math.max(0, creditLimit),
+        PaymentCondition: payCond || (creditDays > 0 ? ('เครดิต ' + Math.round(creditDays) + ' วัน') : 'เงินสด'),
+        ContactPerson: contact,
+        Phone: phone,
+        Email: email,
+        BillingAddress: billAddr,
+        ShippingAddress: shipAddr || billAddr,
+        BillingNote: billNote,
+        AccountNo: accNo,
+        Status: status,
+        IsActive: status === 'ACTIVE',
+        CreatedAt: now,
+        CreatedBy: sourceTag || actorName,
+        UpdatedAt: now,
+        UpdatedBy: sourceTag || actorName
+      };
+      appendRowObject_('Customers', newRec);
+      byExpress[expCode] = newRec;
+      if (txKey) byTaxId[txKey] = newRec;
+      insertedCount++;
+    }
+    syncedCodes.push(expCode);
+  });
+
+  invalidateSheetCache_('Customers');
+  try { CacheService.getScriptCache().remove('MASTER_Customers'); } catch (e) {}
+  invalidateProdCacheVersion_();
+  writeAudit_(
+    actorName || 'EXPRESS_SYNC',
+    actorRole || 'SYSTEM',
+    'CUSTOMERS',
+    'IMPORT_EXPRESS',
+    'Customers',
+    auditTarget || 'EXPRESS_SYNC',
+    '',
+    'ซิงก์/นำเข้าลูกค้า Express ' + list.length + ' ราย (อัปเดต ' + updatedCount + ', เพิ่มใหม่ ' + insertedCount + ', Inactive ' + inactiveCount + ')'
+  );
+  return { totalParsed: list.length, updatedCount: updatedCount, insertedCount: insertedCount, inactiveCount: inactiveCount, syncedCodes: syncedCodes };
+}
+
+function syncExpressCustomersBatch_(items, sourceTag) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    return upsertExpressCustomersIntoSheet_(sourceTag || 'EXPRESS_SYNC', 'SYSTEM', items, sourceTag || 'EXPRESS_SYNC', 'EXPRESS_DBF_API');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function importExpressCustomers_(user, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
     const csvText = String((payload && payload.csvText) || '').trim();
     if (!csvText) throwAppError_('INVALID_INPUT', 'กรุณาวางหรืออัปโหลดข้อมูล CSV ลูกค้าจาก Express (1F3.csv)');
-    ensureSheetColumns_('Customers', [
-      'CustomerID', 'CustomerCode', 'ExpressCode', 'CustomerName', 'SalesCode', 'SalesUsername',
-      'SalesOwnerName', 'CustomerType', 'CreditTermDays', 'CreditLimit', 'PaymentCondition',
-      'ContactPerson', 'Phone', 'Email', 'BillingAddress', 'BillingNote', 'AccountNo',
-      'Status', 'IsActive', 'UpdatedAt', 'UpdatedBy'
-    ]);
     const lines = csvText.split(/\r?\n/);
     let hdr = null;
     const parsed = [];
@@ -12506,7 +12685,6 @@ function importExpressCustomers_(user, payload) {
         continue;
       }
       if (!hdr) continue;
-      // Stop if we reach Email_Review_32 table (6 cols with RawEmail_FromExpress)
       if (hdr.indexOf('RawEmail_FromExpress') >= 0) continue;
       if (cols.length < 4) continue;
       const rec = {};
@@ -12517,71 +12695,7 @@ function importExpressCustomers_(user, payload) {
       parsed.push(rec);
     }
     if (parsed.length === 0) throwAppError_('INVALID_INPUT', 'ไม่พบแถวข้อมูลลูกค้าที่ขึ้นต้นด้วย ExpressCode,CustomerName ในไฟล์ที่ส่งมา');
-
-    const existing = readSheetObjects_('Customers', true);
-    const byExpress = {};
-    const byNormName = {};
-    let maxCustNum = existing.length;
-    existing.forEach(c => {
-      const ec = String(c.ExpressCode || '').trim();
-      if (ec) byExpress[ec] = c;
-      const nk = normCustNameForMatch_(c.CustomerName);
-      if (nk && !byNormName[nk]) byNormName[nk] = c;
-      const cm = String(c.CustomerCode || '').match(/(\d+)$/);
-      if (cm && Number(cm[1]) > maxCustNum) maxCustNum = Number(cm[1]);
-    });
-
-    const now = nowIso_();
-    let updatedCount = 0, insertedCount = 0, inactiveCount = 0;
-    parsed.forEach(r => {
-      const expCode = String(r.ExpressCode || '').trim();
-      const name = String(r.CustomerName || '').trim();
-      const status = String(r.Status || 'ACTIVE').trim().toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
-      if (status === 'INACTIVE') inactiveCount++;
-      const nk = normCustNameForMatch_(name);
-      const hit = byExpress[expCode] || (nk && byNormName[nk] && !byNormName[nk].ExpressCode ? byNormName[nk] : null);
-      const creditDays = Number(r.CreditTermDays || 0);
-      const patch = {
-        ExpressCode: expCode,
-        CustomerName: name,
-        SalesCode: String(r.SalesCode || '').trim(),
-        SalesUsername: String(r.SalesUsername || '').trim(),
-        SalesOwnerName: String(r.SalesOwnerName || '').trim(),
-        CustomerType: String(r.CustomerType || 'ลูกค้าประจำ').trim(),
-        CreditTermDays: isNaN(creditDays) ? 0 : creditDays,
-        CreditLimit: Number(r.CreditLimit || 0) || 0,
-        PaymentCondition: String(r.PaymentCondition || '').trim(),
-        ContactPerson: String(r.ContactPerson || '').trim(),
-        Phone: String(r.Phone || '').trim(),
-        Email: String(r.Email || '').trim(),
-        BillingAddress: String(r.BillingAddress || '').trim(),
-        BillingNote: String(r.BillingNote || '').trim(),
-        AccountNo: String(r.AccountNo || '').trim(),
-        Status: status,
-        IsActive: status === 'ACTIVE',
-        UpdatedAt: now,
-        UpdatedBy: user.Username
-      };
-      if (hit && hit.CustomerID) {
-        updateRowObjectByKey_('Customers', 'CustomerID', hit.CustomerID, patch);
-        byExpress[expCode] = Object.assign({}, hit, patch);
-        updatedCount++;
-      } else {
-        maxCustNum++;
-        const newRec = Object.assign({
-          CustomerID: generateUuid_('CUST'),
-          CustomerCode: 'C-' + String(maxCustNum).padStart(4, '0')
-        }, patch);
-        appendRowObject_('Customers', newRec);
-        byExpress[expCode] = newRec;
-        insertedCount++;
-      }
-    });
-    invalidateSheetCache_('Customers');
-    try { CacheService.getScriptCache().remove('MASTER_Customers'); } catch (e) {}
-    invalidateProdCacheVersion_();
-    writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'IMPORT_EXPRESS', 'Customers', '1F3_CSV', '', 'นำเข้า/อัปเดตลูกค้า Express ' + parsed.length + ' ราย (อัปเดต ' + updatedCount + ', เพิ่มใหม่ ' + insertedCount + ', Inactive ' + inactiveCount + ')');
-    return { totalParsed: parsed.length, updatedCount: updatedCount, insertedCount: insertedCount, inactiveCount: inactiveCount };
+    return upsertExpressCustomersIntoSheet_(user.Username, user.RoleCode, parsed, user.Username, '1F3_CSV');
   } finally {
     lock.releaseLock();
   }
