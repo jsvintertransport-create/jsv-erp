@@ -13420,11 +13420,14 @@ primaryStepBtn = `<button type="button" class="btn btn-primary btn-sm py-0 px-2 
 primaryStepBtn = `<button type="button" class="btn btn-warning text-dark fw-semibold btn-sm py-0 px-2 me-1" onclick="submitQuotationForApprovalUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})"><i class="bi bi-send-check me-1"></i>ส่ง ผจก.</button>`;
 } else if (isPend && isMgr) {
 primaryStepBtn = `<button type="button" class="btn btn-success btn-sm py-0 px-2 me-1" onclick="decideQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}','APPROVED')"><i class="bi bi-check-lg"></i> อนุมัติ</button>`;
-} else if (isApp && !isSupplyOnly) {
-primaryStepBtn = `<button type="button" class="btn btn-outline-success btn-sm py-0 px-2 me-1" onclick="startSampleFromQuotation('${esc(q.QuoteID)}')"><i class="bi bi-gift-fill"></i> ขอตัวอย่าง</button>`;
+} else if (isApp) {
+const hasConvSo = !!String(q.ConvertedSONumber || '').trim();
+primaryStepBtn = hasConvSo
+  ? `<span class="badge bg-success-subtle text-success border border-success-subtle font-monospace me-1" title="แปลงเป็นใบสั่งขายแล้ว"><i class="bi bi-check2-circle me-1"></i>${esc(q.ConvertedSONumber)}</span>`
+  : `<button type="button" class="btn btn-primary btn-sm py-0 px-2 me-1 fw-semibold" onclick="convertQuotationToSOUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-arrow-right-circle-fill me-1"></i>แปลงเป็น SO</button>`;
 }
 return `<tr class="clickable-row ${rowAccent}" onclick="openQuotationDetailModal('${esc(q.QuoteID)}')" title="คลิกเพื่อดูรายละเอียดใบเสนอราคา">
-<td class="text-nowrap"><div class="font-monospace fw-bold text-primary">${esc(q.QuoteNumber)} <span class="badge bg-light text-secondary border">Rev.${revNo}</span></div>${histCnt > 0 ? `<div class="small text-muted">มีประวัติเดิม ${histCnt} ฉบับ</div>` : ''}</td>
+<td class="text-nowrap"><div class="font-monospace fw-bold text-primary">${esc(q.QuoteNumber)} <span class="badge bg-light text-secondary border">Rev.${revNo}</span></div>${histCnt > 0 ? `<div class="small text-muted">มีประวัติเดิม ${histCnt} ฉบับ</div>` : ''}${q.ConvertedSONumber ? `<div><span class="badge bg-success-subtle text-success border border-success-subtle font-monospace" style="font-size:0.7rem;">→ ${esc(q.ConvertedSONumber)}</span></div>` : ''}</td>
 <td class="text-nowrap small tabular-nums">${esc(formatThaiDateBE_(q.QuoteDate))}</td>
 <td class="fw-semibold">${esc(q.CustomerName)}${newCustTag}${supplyTag}<div class="small text-muted">${qLines.length} รายการ</div></td>
 <td class="text-nowrap">${payBadge}</td>
@@ -13442,6 +13445,8 @@ ${isDraft ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault
 ${isPend && isMgr ? `<li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();decideQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}','REJECTED')"><i class="bi bi-x-lg me-2"></i>ไม่อนุมัติ</a></li>` : ''}
 ${!isCanc && !isApp ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();openEditQuotationModal('${esc(q.QuoteID)}')"><i class="bi bi-pencil-square me-2 text-warning"></i>แก้ไขใบเสนอราคา</a></li>` : ''}
 ${isApp && q.hasUnsyncedNew && !isSupplyOnly ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();syncQuotationToMasterUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-database-add me-2 text-primary"></i>บันทึกเข้าฐานข้อมูล</a></li>` : ''}
+${isApp && !isSupplyOnly ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();startSampleFromQuotation('${esc(q.QuoteID)}')"><i class="bi bi-gift-fill me-2 text-success"></i>ขอผลิตตัวอย่างจากใบเสนอราคานี้</a></li>` : ''}
+${isApp && q.ConvertedSONumber ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();convertQuotationToSOUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',true)"><i class="bi bi-cart-plus me-2 text-primary"></i>แปลงเป็น SO อีกฉบับ (${esc(q.ConvertedSONumber)})</a></li>` : ''}
 ${!isCanc ? `<li><hr class="dropdown-divider"></li><li><a class="dropdown-item text-secondary" href="#" onclick="event.preventDefault();cancelQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-x-circle me-2"></i>ยกเลิกใบเสนอราคา</a></li>` : ''}
 <li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();deleteQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-trash me-2"></i>ลบใบเสนอราคา</a></li>
 </ul>
@@ -14770,6 +14775,46 @@ _MY_ITEMS_ALL = null;
 refresh: () => loadQuotations(1, true)
 });
 }
+async function convertQuotationToSOUI(quoteId, quoteNumber, forceReconvert) {
+const q = (_QT_ALL_CACHE || []).find(x => String(x.QuoteID) === String(quoteId));
+const defDeliv = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); })();
+const ask = await Swal.fire({
+icon: 'question',
+title: `แปลง ${quoteNumber} เป็นใบสั่งขาย (SO)?`,
+width: 520,
+html: `<div class="text-start small row g-2">
+<div class="col-12 p-2 rounded bg-light border">ลูกค้า: <strong>${esc((q && q.CustomerName) || '-')}</strong> | มูลค่าสุทธิ: <strong class="text-primary">฿${Number((q && q.GrandTotal) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}</strong></div>
+<div class="col-12 p-2 rounded bg-info bg-opacity-10 border border-info-subtle text-dark">ระบบจะคัดลอกสินค้าและราคาจากใบเสนอราคา${q && q.hasUnsyncedNew ? ' พร้อมสร้างลูกค้า/รหัสสินค้าใหม่เข้าฐานข้อมูล' : ''} และออกใบสั่งขาย (SO) ให้อัตโนมัติ</div>
+<div class="col-6"><label class="form-label fw-bold mb-1">เลขที่ PO ลูกค้า (ถ้ามี)</label><input type="text" id="convSoPo" class="form-control form-control-sm" placeholder="เช่น PO-2026-001"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">กำหนดส่งสินค้า *</label><input type="date" id="convSoDeliv" class="form-control form-control-sm" value="${defDeliv}"></div>
+</div>`,
+showCancelButton: true,
+confirmButtonText: '<i class="bi bi-arrow-right-circle-fill me-1"></i>ยืนยันแปลงเป็น SO ทันที',
+confirmButtonColor: '#2563EB',
+cancelButtonText: 'ยกเลิก',
+preConfirm: () => ({
+customerPO: String((document.getElementById('convSoPo') || {}).value || '').trim(),
+deliveryDate: (document.getElementById('convSoDeliv') || {}).value || defDeliv
+})
+});
+if (!ask.isConfirmed || !ask.value) return;
+await JSV_ASYNC_SAVE.run({
+key: 'convertQtToSo:' + quoteId,
+action: 'convertQuotationToSO',
+payload: { quoteId, customerPO: ask.value.customerPO, deliveryDate: ask.value.deliveryDate, forceReconvert: Boolean(forceReconvert) },
+successTitle: 'แปลงเป็นใบสั่งขาย (SO) สำเร็จ',
+successText: (res) => res && res.alreadyConverted
+  ? `ใบเสนอราคานี้แปลงเป็น ${res.soNumber} ไว้แล้ว`
+  : `ออกใบสั่งขายเลขที่ ${res && res.soNumber ? res.soNumber : ''} เรียบร้อยแล้ว`,
+onSuccess: () => {
+MASTER_CUSTOMERS = [];
+_MY_CUST_ALL = null;
+_MY_ITEMS_ALL = null;
+},
+refresh: () => loadQuotations(1, true)
+});
+}
+
 async function startSampleFromQuotation(quoteId) {
 switchView('sample');
 await loadSampleView();
@@ -14910,6 +14955,8 @@ ${isDraft ? `<button type="button" class="btn btn-info text-dark btn-sm" onclick
 ${(isDraft || isSent) ? `<button type="button" class="btn btn-primary btn-sm" onclick="hideFormModal('jsvFloatingDetailModal');recordQuotationCustomerAcceptedUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})">ลูกค้าตกลงแล้ว</button>` : ''}
 ${isCustAcc ? `<button type="button" class="btn btn-warning text-dark fw-semibold btn-sm" onclick="hideFormModal('jsvFloatingDetailModal');submitQuotationForApprovalUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})"><i class="bi bi-send-check me-1"></i>ส่งผู้จัดการอนุมัติ</button>` : ''}
 ${isPend && isMgr ? `<button type="button" class="btn btn-success btn-sm" onclick="hideFormModal('jsvFloatingDetailModal');decideQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}','APPROVED')"><i class="bi bi-check-lg me-1"></i>อนุมัติ</button><button type="button" class="btn btn-outline-danger btn-sm" onclick="hideFormModal('jsvFloatingDetailModal');decideQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}','REJECTED')">ไม่อนุมัติ</button>` : ''}
+${isApp && !q.ConvertedSONumber ? `<button type="button" class="btn btn-primary btn-sm fw-semibold" onclick="hideFormModal('jsvFloatingDetailModal');convertQuotationToSOUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-arrow-right-circle-fill me-1"></i>แปลงเป็น SO</button>` : ''}
+${isApp && q.ConvertedSONumber ? `<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-2 font-monospace"><i class="bi bi-check2-circle me-1"></i>แปลงเป็น ${esc(q.ConvertedSONumber)} แล้ว</span>` : ''}
 ${!isCanc && !isApp ? `<button type="button" class="btn btn-outline-warning text-dark btn-sm" onclick="hideFormModal('jsvFloatingDetailModal');openEditQuotationModal('${esc(q.QuoteID)}')"><i class="bi bi-pencil-square me-1"></i>แก้ไข</button>` : ''}
 ${!isCanc ? `<button type="button" class="btn btn-outline-secondary btn-sm" onclick="hideFormModal('jsvFloatingDetailModal');cancelQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-x-circle me-1"></i>ยกเลิก</button>` : ''}`;
 

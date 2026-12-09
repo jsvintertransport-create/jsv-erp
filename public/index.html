@@ -1156,6 +1156,12 @@ function showApp(user, preferredApp = null) {
   } else {
     switchSsoApp('portal', 'dashboard');
   }
+  if (user.must_change_password) {
+    setTimeout(() => {
+      switchSsoApp('portal', 'users');
+      openChangePassModal(true);
+    }, 500);
+  }
 }
 
 STATE.ssoApp = 'prod';
@@ -1895,15 +1901,33 @@ async function renderFinanceView() {
 
 // ==================== VIEW 6: ADMIN USERS & RBAC ====================
 async function renderUsersView() {
-  const [uRes, rRes] = await Promise.all([api('/api/admin/users'), api('/api/admin/roles')]);
+  const [uRes, rRes, secRes] = await Promise.all([
+    api('/api/admin/users'),
+    api('/api/admin/roles'),
+    api('/api/admin/security').catch(() => ({ settings: { ip_geofence_enabled: false, allowed_factory_ips: '', max_failed_attempts: 5, lockout_minutes: 15 }, current_ip: '' }))
+  ]);
   STATE.users = uRes.users;
   STATE.roles = rRes.roles;
+  STATE.security = secRes;
+  const sec = secRes.settings || {};
 
   document.getElementById('viewContainer').innerHTML = `
     <div class="card">
       <div class="card-head">
         <h3>จัดการผู้ใช้งาน & สิทธิ์การเข้าถึง 3 ระบบ (${uRes.users.length} บัญชี)</h3>
-        <button class="btn btn-primary" onclick="openUserModal()">+ เพิ่มพนักงาน / ผู้ใช้งานใหม่</button>
+        <div class="toolbar">
+          <button class="btn" onclick="openSecurityModal()" style="border-color:${sec.ip_geofence_enabled ? '#10b981' : '#cbd5e1'};background:${sec.ip_geofence_enabled ? '#ecfdf5' : '#fff'};color:${sec.ip_geofence_enabled ? '#065f46' : '#0f172a'};">
+            🛡️ IP โรงงาน (${sec.ip_geofence_enabled ? 'เปิดใช้' : 'ปิดอยู่'})
+          </button>
+          <button class="btn btn-primary" onclick="openUserModal()">+ เพิ่มพนักงาน / ผู้ใช้งานใหม่</button>
+        </div>
+      </div>
+      <div style="margin-bottom:12px;font-size:12.5px;padding:9px 13px;border-radius:10px;background:${sec.ip_geofence_enabled ? '#ecfdf5' : '#f8fafc'};border:1px solid ${sec.ip_geofence_enabled ? '#a7f3d0' : '#e2e8f0'};color:#334155;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span>
+          🛡️ <b>IP Geofencing:</b> ${sec.ip_geofence_enabled ? `<span style="color:#059669;font-weight:700;">เปิดบังคับแล้ว</span> (IP โรงงาน: <code>${esc(sec.allowed_factory_ips || '-')}</code>)` : 'ยังไม่เปิดบังคับ (ตั้ง IP โรงงานก่อนเปิดใช้งานได้)'}
+          &nbsp;|&nbsp; <b>ล็อกรหัสผิด:</b> ${sec.max_failed_attempts || 5} ครั้ง → ล็อก ${sec.lockout_minutes || 15} นาที
+        </span>
+        <span style="font-size:11.5px;color:#64748b;">IP ปัจจุบันของคุณ: <code>${esc(secRes.current_ip || '-')}</code></span>
       </div>
       <div class="table-wrap">
         <table>
@@ -1913,7 +1937,7 @@ async function renderUsersView() {
               <th>ชื่อ-นามสกุล</th>
               <th>ตำแหน่ง (Role)</th>
               <th>โมดูลที่เข้าถึงได้</th>
-              <th>สถานะ</th>
+              <th>สถานะ / เครือข่าย</th>
               <th>จัดการ</th>
             </tr>
           </thead>
@@ -1934,8 +1958,17 @@ async function renderUsersView() {
                   }).join(' ')}
                   ${u.has_custom_apps ? '<span class="tag tag-gray" style="margin:1px;font-size:10px;">กำหนดเอง</span>' : ''}
                 </td>
-                <td><span class="tag ${u.is_active ? 'tag-green' : 'tag-red'}">${u.is_active ? 'เปิดใช้งาน' : 'ระงับ'}</span></td>
+                <td>
+                  <span class="tag ${u.is_active ? 'tag-green' : 'tag-red'}">${u.is_active ? 'เปิดใช้งาน' : 'ระงับ'}</span>
+                  ${u.is_locked ? '<span class="tag tag-red" style="margin-left:2px;">🔒 ถูกล็อก</span>' : ''}
+                  <div style="margin-top:3px;font-size:11px;color:${u.allow_external_access === false ? '#b45309' : '#64748b'};">
+                    ${u.allow_external_access === false ? '🏭 เฉพาะ IP โรงงาน' : '🌐 เข้าจากภายนอกได้'}
+                  </div>
+                </td>
                 <td style="white-space:nowrap;">
+                  ${u.is_locked || Number(u.failed_attempts || 0) > 0
+                    ? `<button class="btn btn-sm" style="color:#059669;border-color:#6ee7b7;margin-right:2px;" onclick='unlockUserAccount(${JSON.stringify(u.user_id)}, ${JSON.stringify(u.username)})'>🔓 ปลดล็อก</button>`
+                    : ''}
                   <button class="btn btn-sm" onclick='openUserModal(${JSON.stringify(u.user_id)})'>แก้ไข / รีเซ็ตรหัส</button>
                   ${STATE.user && STATE.user.user_id !== u.user_id
                     ? `<button class="btn btn-sm" style="color:#dc2626;border-color:#fecaca;" onclick='deleteUserAccount(${JSON.stringify(u.user_id)}, ${JSON.stringify(u.username)})'>ลบ</button>`
@@ -1947,10 +1980,83 @@ async function renderUsersView() {
         </table>
       </div>
       <div style="margin-top:12px;font-size:12.5px;color:#475569;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;">
-        ℹ️ <b>Single Source of Truth:</b> การเพิ่ม / แก้ไข / เปลี่ยนรหัสผ่าน / ลบผู้ใช้งานในหน้านี้ จะอัปเดตสิทธิ์หน้า Login หลัก และซิงค์รายชื่อเข้าทั้ง 3 ระบบ (ผลิต · คลัง · ต้นทุน) อัตโนมัติทันที
+        ℹ️ <b>Single Source of Truth:</b> การเพิ่ม / แก้ไข / เปลี่ยนรหัสผ่าน / ปรับโมดูล / ลบผู้ใช้งานในหน้านี้ จะอัปเดตสิทธิ์หน้า Login หลัก และซิงค์รายชื่อเข้าทั้ง 3 ระบบ (ผลิต · คลัง · ต้นทุน) อัตโนมัติทันที
       </div>
     </div>
   `;
+}
+
+async function unlockUserAccount(userId, username) {
+  try {
+    await api(`/api/admin/users/${userId}`, { method: 'PATCH', body: JSON.stringify({ unlock: true }) });
+    showToast(`ปลดล็อกบัญชี @${username} เรียบร้อยแล้ว`);
+    renderUsersView();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function openSecurityModal() {
+  const sec = (STATE.security && STATE.security.settings) || {};
+  const myIp = (STATE.security && STATE.security.current_ip) || '';
+  openModal(`
+    <h3>🛡️ ตั้งค่าความปลอดภัย &amp; IP โรงงาน (Geofencing)</h3>
+    <form id="secForm" class="form-grid">
+      <div class="field form-full" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;color:#0f172a;font-weight:700;">
+          <input type="checkbox" name="ip_geofence_enabled" style="width:16px;height:16px;" ${sec.ip_geofence_enabled ? 'checked' : ''} />
+          เปิดใช้งาน IP Geofencing (จำกัดผู้ใช้หน้างานเข้าเฉพาะ IP โรงงาน)
+        </label>
+        <div style="font-size:11.5px;color:#64748b;margin-top:4px;">บัญชีระดับ Admin และบัญชีที่ติ๊ก "เข้าจากภายนอกได้" จะยังใช้งานจากข้างนอกได้ตามปกติ</div>
+      </div>
+      <div class="field form-full">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <label style="margin:0;">รายการ IP โรงงานที่อนุญาต (คั่นด้วย , รองรับ CIDR เช่น /24 หรือ .*)</label>
+          ${myIp ? `<button type="button" class="btn btn-sm" id="btnAddMyIp" style="font-size:11px;padding:2px 8px;">+ ดึง IP ปัจจุบัน (${esc(myIp)})</button>` : ''}
+        </div>
+        <textarea class="input" name="allowed_factory_ips" id="secIpsInput" rows="2" placeholder="เช่น 203.150.xx.xx, 110.168.xx.*">${esc(sec.allowed_factory_ips || '')}</textarea>
+      </div>
+      <div class="field">
+        <label>จำนวนครั้งที่กรอกรหัสผิดก่อนล็อก *</label>
+        <input class="input" type="number" name="max_failed_attempts" min="3" max="20" value="${Number(sec.max_failed_attempts || 5)}" />
+      </div>
+      <div class="field">
+        <label>ระยะเวลาล็อกอัตโนมัติ (นาที) *</label>
+        <input class="input" type="number" name="lockout_minutes" min="1" max="1440" value="${Number(sec.lockout_minutes || 15)}" />
+      </div>
+      <div class="modal-actions form-full">
+        <button type="button" class="btn" onclick="closeModal()">ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึกการตั้งค่าความปลอดภัย</button>
+      </div>
+    </form>
+  `);
+  document.getElementById('btnAddMyIp')?.addEventListener('click', () => {
+    const ta = document.getElementById('secIpsInput');
+    if (!ta || !myIp) return;
+    const parts = ta.value.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+    if (!parts.includes(myIp)) parts.push(myIp);
+    ta.value = parts.join(', ');
+  });
+  document.getElementById('secForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/api/admin/security', {
+        method: 'PUT',
+        body: JSON.stringify({
+          ip_geofence_enabled: Boolean(e.target.ip_geofence_enabled.checked),
+          allowed_factory_ips: fd.get('allowed_factory_ips'),
+          max_failed_attempts: Number(fd.get('max_failed_attempts') || 5),
+          lockout_minutes: Number(fd.get('lockout_minutes') || 15)
+        })
+      });
+      closeModal();
+      showToast('บันทึกการตั้งค่าความปลอดภัยและ IP โรงงานเรียบร้อย');
+      renderUsersView();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
 }
 
 async function deleteUserAccount(userId, username) {
@@ -2026,6 +2132,16 @@ function openUserModal(userId = null) {
         <label>${userId ? 'รีเซ็ตรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน · อย่างน้อย 4 ตัวอักษร)' : 'รหัสผ่านเริ่มต้น (อย่างน้อย 4 ตัวอักษร) *'}</label>
         <input class="input" type="password" name="password" ${userId ? '' : 'required'} minlength="4" placeholder="••••••••" />
       </div>
+      <div class="field form-full" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 11px;">
+        <label style="display:flex;align-items:center;gap:7px;margin:0;cursor:pointer;font-size:12px;color:#0f172a;">
+          <input type="checkbox" id="uAllowExternal" name="allow_external_access" style="width:15px;height:15px;" ${(userId ? u.allow_external_access !== false : !['OPERATOR', 'PROD_SUP'].includes(initRole)) ? 'checked' : ''} />
+          🌐 เข้าใช้งานจากภายนอกโรงงานได้
+        </label>
+        <label style="display:flex;align-items:center;gap:7px;margin:0;cursor:pointer;font-size:12px;color:#0f172a;">
+          <input type="checkbox" id="uMustChangePw" name="must_change_password" style="width:15px;height:15px;" ${u?.must_change_password ? 'checked' : ''} />
+          🔑 บังคับเปลี่ยนรหัสผ่านครั้งถัดไป
+        </label>
+      </div>
       ${userId ? `
         <div class="field form-full">
           <label>สถานะบัญชี</label>
@@ -2076,6 +2192,10 @@ function openUserModal(userId = null) {
   document.getElementById('uRoleSelect')?.addEventListener('change', (ev) => {
     if (!isManualModOverride) applyRoleDefaultMods(ev.target.value);
     else refreshModStyles();
+    if (!userId) {
+      const extCb = document.getElementById('uAllowExternal');
+      if (extCb) extCb.checked = !['OPERATOR', 'PROD_SUP'].includes(ev.target.value);
+    }
   });
 
   document.getElementById('btnResetRoleMods')?.addEventListener('click', () => {
@@ -2100,6 +2220,8 @@ function openUserModal(userId = null) {
     const payload = Object.fromEntries(fd.entries());
     delete payload.app_mod;
 
+    const allowExt = Boolean(document.getElementById('uAllowExternal')?.checked);
+    const mustChg = Boolean(document.getElementById('uMustChangePw')?.checked);
     const rCode = payload.role_code;
     const defs = getRoleDefaults(rCode).slice().sort();
     const cur = selectedApps.slice().sort();
@@ -2113,6 +2235,8 @@ function openUserModal(userId = null) {
           phone: payload.phone,
           sales_zone: payload.sales_zone,
           is_active: payload.is_active === 'true',
+          allow_external_access: allowExt,
+          must_change_password: mustChg,
           custom_apps: customAppsToSave
         };
         if (payload.password) body.new_password = payload.password;
@@ -2120,6 +2244,8 @@ function openUserModal(userId = null) {
         showToast('อัปเดตผู้ใช้งานและโมดูลเรียบร้อย');
       } else {
         payload.custom_apps = customAppsToSave;
+        payload.allow_external_access = allowExt;
+        payload.must_change_password = mustChg;
         await api('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) });
         showToast('สร้างผู้ใช้งานใหม่เรียบร้อย');
       }
@@ -2131,14 +2257,15 @@ function openUserModal(userId = null) {
   };
 }
 
-function openChangePassModal() {
+function openChangePassModal(isForced = false) {
   openModal(`
-    <h3>เปลี่ยนรหัสผ่านของฉัน (@${esc(STATE.user.username)})</h3>
+    <h3>${isForced ? '🔑 กรุณาตั้งรหัสผ่านใหม่ส่วนตัว' : 'เปลี่ยนรหัสผ่านของฉัน'} (@${esc(STATE.user.username)})</h3>
+    ${isForced ? '<div style="margin-bottom:10px;padding:8px 10px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:12px;">ผู้ดูแลระบบกำหนดให้คุณเปลี่ยนรหัสผ่านใหม่ก่อนเข้าใช้งาน</div>' : ''}
     <form id="passForm" class="form-grid">
       <div class="field form-full"><label>รหัสผ่านเดิม *</label><input class="input" type="password" name="current_password" required /></div>
       <div class="field form-full"><label>รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร) *</label><input class="input" type="password" name="new_password" required minlength="6" /></div>
       <div class="modal-actions form-full">
-        <button type="button" class="btn" onclick="closeModal()">ยกเลิก</button>
+        ${isForced ? '' : '<button type="button" class="btn" onclick="closeModal()">ยกเลิก</button>'}
         <button type="submit" class="btn btn-primary">บันทึกรหัสผ่านใหม่</button>
       </div>
     </form>
@@ -2148,6 +2275,7 @@ function openChangePassModal() {
     const fd = new FormData(e.target);
     try {
       await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd.entries())) });
+      if (STATE.user) STATE.user.must_change_password = false;
       closeModal();
       showToast('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
     } catch (err) {

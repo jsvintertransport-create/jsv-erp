@@ -325,6 +325,46 @@ function requireModule(moduleName) {
   };
 }
 
+function getClientIp(req) {
+  const xff = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  const raw = xff || req?.ip || req?.socket?.remoteAddress || '';
+  return raw.replace(/^::ffff:/i, '').trim();
+}
+
+function ipv4ToInt(ip) {
+  const m = String(ip || '').trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const parts = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  if (parts.some((n) => n < 0 || n > 255)) return null;
+  return (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0;
+}
+
+function isIpAllowedByList(clientIp, allowedIpsRaw) {
+  const ip = String(clientIp || '').trim();
+  if (!ip) return false;
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+  const rules = String(allowedIpsRaw || '').split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+  if (rules.length === 0) return true;
+
+  const ipInt = ipv4ToInt(ip);
+  for (const rule of rules) {
+    if (rule === '*') return true;
+    if (rule === ip) return true;
+    if (rule.endsWith('.*') && ip.startsWith(rule.slice(0, -1))) return true;
+    if (rule.endsWith('.') && ip.startsWith(rule)) return true;
+    if (rule.includes('/') && ipInt !== null) {
+      const [netStr, bitsStr] = rule.split('/');
+      const bits = Number(bitsStr);
+      const netInt = ipv4ToInt(netStr);
+      if (netInt !== null && Number.isInteger(bits) && bits >= 0 && bits <= 32) {
+        const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+        if ((ipInt & mask) === (netInt & mask)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 module.exports = {
   COOKIE_NAME,
   ROLE_DEFINITIONS,
@@ -340,6 +380,8 @@ module.exports = {
   resolveUserPermissions,
   canAccessApp,
   getAllowedApps,
+  getClientIp,
+  isIpAllowedByList,
   requireAuth,
   requireModule
 };

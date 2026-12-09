@@ -20,6 +20,8 @@ const {
   resolveUserPermissions,
   canAccessApp,
   getAllowedApps,
+  getClientIp,
+  isIpAllowedByList,
   requireAuth,
   requireModule
 } = require('./auth');
@@ -33,10 +35,25 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-// Ensure default admin account and custom_apps column exist so first login & module overrides always work cleanly
+// Ensure default admin account and security/geofencing columns & settings exist cleanly
 async function ensureBootstrapAdmin() {
   try {
     await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_apps JSONB DEFAULT NULL');
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_external_access BOOLEAN NOT NULL DEFAULT TRUE');
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_attempts INT NOT NULL DEFAULT 0');
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ DEFAULT NULL');
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE');
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ DEFAULT NULL');
+    await query('ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip VARCHAR(64) DEFAULT NULL');
+    await query(
+      `INSERT INTO system_settings (setting_key, setting_label, setting_value, category)
+       VALUES
+         ('IP_GEOFENCE_ENABLED', 'เปิดใช้งานล็อก IP โรงงาน (Geofencing)', 'false', 'SECURITY'),
+         ('ALLOWED_FACTORY_IPS', 'รายการ Public IP / Subnet ของโรงงาน', '', 'SECURITY'),
+         ('MAX_FAILED_ATTEMPTS', 'จำนวนครั้งสูงสุดที่กรอกรหัสผิดก่อนล็อกบัญชี', '5', 'SECURITY'),
+         ('LOCKOUT_MINUTES', 'ระยะเวลาล็อกบัญชีอัตโนมัติ (นาที)', '15', 'SECURITY')
+       ON CONFLICT (setting_key) DO NOTHING`
+    );
     const existing = await query('SELECT COUNT(*)::int AS cnt FROM users');
     if ((existing.rows[0]?.cnt || 0) === 0) {
       const defaultPass = process.env.DEFAULT_ADMIN_PASSWORD || 'Jsv@2026';
@@ -73,6 +90,28 @@ app.get('/health', async (_req, res) => {
   }
 });
 
+async function getSecuritySettings() {
+  const out = {
+    ip_geofence_enabled: false,
+    allowed_factory_ips: '',
+    max_failed_attempts: 5,
+    lockout_minutes: 15
+  };
+  try {
+    const r = await query(
+      `SELECT setting_key, setting_value FROM system_settings
+       WHERE setting_key IN ('IP_GEOFENCE_ENABLED','ALLOWED_FACTORY_IPS','MAX_FAILED_ATTEMPTS','LOCKOUT_MINUTES')`
+    );
+    for (const row of r.rows) {
+      if (row.setting_key === 'IP_GEOFENCE_ENABLED') out.ip_geofence_enabled = String(row.setting_value).toLowerCase() === 'true';
+      if (row.setting_key === 'ALLOWED_FACTORY_IPS') out.allowed_factory_ips = String(row.setting_value || '').trim();
+      if (row.setting_key === 'MAX_FAILED_ATTEMPTS') out.max_failed_attempts = Math.max(3, Number(row.setting_value || 5));
+      if (row.setting_key === 'LOCKOUT_MINUTES') out.lockout_minutes = Math.max(1, Number(row.setting_value || 15));
+    }
+  } catch {}
+  return out;
+}
+
 // ============================================================================
 // 2. UNIFIED SINGLE LOGIN & SESSION AUTH
 // ============================================================================
@@ -82,14 +121,17 @@ app.post('/api/auth/login', async (req, res) => {
     const password = String(req.body?.password || '');
     const remember = Boolean(req.body?.remember);
     const targetApp = String(req.body?.target_app || '').trim().toLowerCase();
+    const clientIp = getClientIp(req);
 
     if (!username || !password) {
       return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน' });
     }
 
+    const secCfg = await getSecuritySettings();
     const normNum = /^\d+$/.test(username) ? (username.replace(/^0+/, '') || '0') : '';
     const r = await query(
-      `SELECT user_id, username, full_name, role_code, custom_apps, password_hash, phone, email, sales_zone, is_active
+      `SELECT user_id, username, full_name, role_code, custom_apps, password_hash, phone, email, sales_zone,
+              is_active, allow_external_access, failed_attempts, locked_until, must_change_password
        FROM users
        WHERE LOWER(username) = $1
           OR LOWER(COALESCE(email, '')) = $1
@@ -98,8 +140,42 @@ app.post('/api/auth/login', async (req, res) => {
       [username, normNum]
     );
     const user = r.rows[0];
+
+    if (user && user.locked_until && new Date(user.locked_until) > new Date()) {
+      const minsLeft = Math.max(1, Math.ceil((new Date(user.locked_until).getTime() - Date.now()) / 60000));
+      return res.status(423).json({
+        ok: false,
+        code: 'ACCOUNT_LOCKED',
+        error: `บัญชี "@${user.username}" ถูกล็อกชั่วคราวเนื่องจากกรอกรหัสผิดเกิน ${secCfg.max_failed_attempts} ครั้ง กรุณารออีก ${minsLeft} นาที หรือแจ้ง Admin ปลดล็อก`
+      });
+    }
+
     const pwOk = user && (verifyPassword(password, user.password_hash) || verifyPassword(password.trim(), user.password_hash));
     if (!pwOk) {
+      if (user) {
+        const nextFails = Number(user.failed_attempts || 0) + 1;
+        if (nextFails >= secCfg.max_failed_attempts) {
+          await query(
+            `UPDATE users
+             SET failed_attempts = $2,
+                 locked_until = NOW() + ($3 || ' minutes')::interval,
+                 updated_at = NOW()
+             WHERE user_id = $1`,
+            [user.user_id, nextFails, String(secCfg.lockout_minutes)]
+          );
+          return res.status(423).json({
+            ok: false,
+            code: 'ACCOUNT_LOCKED',
+            error: `กรอกรหัสผ่านผิดครบ ${secCfg.max_failed_attempts} ครั้ง ระบบล็อกบัญชี "@${user.username}" ชั่วคราว ${secCfg.lockout_minutes} นาที`
+          });
+        }
+        await query('UPDATE users SET failed_attempts = $2, updated_at = NOW() WHERE user_id = $1', [user.user_id, nextFails]);
+        const left = secCfg.max_failed_attempts - nextFails;
+        return res.status(401).json({
+          ok: false,
+          error: `รหัสผ่านไม่ถูกต้อง (เหลือโอกาสอีก ${left} ครั้งก่อนถูกล็อก)`
+        });
+      }
       return res.status(401).json({ ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
     }
     if (!user.is_active) {
@@ -108,6 +184,27 @@ app.post('/api/auth/login', async (req, res) => {
 
     const perms = resolveUserPermissions(user);
     const allowedApps = perms.allowed_apps;
+
+    // Enforce IP Geofencing when enabled (Admin always retains recovery access)
+    if (
+      secCfg.ip_geofence_enabled &&
+      secCfg.allowed_factory_ips &&
+      perms.role_code !== 'ADMIN' &&
+      user.allow_external_access === false &&
+      !isIpAllowedByList(clientIp, secCfg.allowed_factory_ips)
+    ) {
+      return res.status(403).json({
+        ok: false,
+        code: 'IP_FORBIDDEN',
+        error: `บัญชี "@${user.username}" อนุญาตให้เข้าใช้งานเฉพาะเครือข่าย IP โรงงานเท่านั้น (IP ปัจจุบันของคุณ: ${clientIp || 'ไม่ทราบ'})`
+      });
+    }
+
+    // Reset failed attempts & log latest IP on successful auth
+    await query(
+      `UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = NOW(), last_login_ip = $2 WHERE user_id = $1`,
+      [user.user_id, clientIp || null]
+    );
 
     // Enforce target system access check right at Login
     if (targetApp && APP_META[targetApp] && !canAccessApp(perms, targetApp)) {
@@ -143,6 +240,8 @@ app.post('/api/auth/login', async (req, res) => {
         ...tokenPayload,
         role_label: perms.role_label,
         has_custom_apps: perms.has_custom_apps,
+        allow_external_access: user.allow_external_access !== false,
+        must_change_password: Boolean(user.must_change_password),
         phone: user.phone || '',
         email: user.email || ''
       }
@@ -160,7 +259,8 @@ app.post('/api/auth/logout', (_req, res) => {
 app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
     const r = await query(
-      `SELECT user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active
+      `SELECT user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone,
+              is_active, allow_external_access, must_change_password
        FROM users WHERE user_id = $1 LIMIT 1`,
       [req.user.user_id]
     );
@@ -169,7 +269,19 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
       clearAuthCookie(res);
       return res.status(401).json({ ok: false, error: 'Session expired' });
     }
+    const secCfg = await getSecuritySettings();
+    const clientIp = getClientIp(req);
     const perms = resolveUserPermissions(user);
+    if (
+      secCfg.ip_geofence_enabled &&
+      secCfg.allowed_factory_ips &&
+      perms.role_code !== 'ADMIN' &&
+      user.allow_external_access === false &&
+      !isIpAllowedByList(clientIp, secCfg.allowed_factory_ips)
+    ) {
+      clearAuthCookie(res);
+      return res.status(403).json({ ok: false, code: 'IP_FORBIDDEN', error: 'จำกัดการใช้งานเฉพาะเครือข่าย IP โรงงานเท่านั้น' });
+    }
     if (
       req.user.role_code !== perms.role_code ||
       JSON.stringify(req.user.allowed_apps || []) !== JSON.stringify(perms.allowed_apps) ||
@@ -197,6 +309,8 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
         modules: perms.modules,
         allowed_apps: perms.allowed_apps,
         has_custom_apps: perms.has_custom_apps,
+        allow_external_access: user.allow_external_access !== false,
+        must_change_password: Boolean(user.must_change_password),
         phone: user.phone || '',
         email: user.email || '',
         sales_zone: user.sales_zone || ''
@@ -218,7 +332,7 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
     if (!r.rows[0] || !verifyPassword(currentPassword, r.rows[0].password_hash)) {
       return res.status(400).json({ ok: false, error: 'รหัสผ่านเดิมไม่ถูกต้อง' });
     }
-    await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE user_id = $2', [
+    await query('UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = NOW() WHERE user_id = $2', [
       hashPassword(newPassword),
       req.user.user_id
     ]);
@@ -270,18 +384,23 @@ app.get('/api/admin/roles', requireAuth, (_req, res) => {
 app.get('/api/admin/users', requireAuth, requireModule('admin'), async (_req, res) => {
   try {
     const r = await query(
-      `SELECT user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active, created_at, updated_at
+      `SELECT user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone,
+              is_active, allow_external_access, failed_attempts, locked_until, must_change_password,
+              last_login_at, last_login_ip, created_at, updated_at
        FROM users
        ORDER BY is_active DESC, created_at ASC`
     );
+    const nowMs = Date.now();
     const users = r.rows.map((u) => {
       const perms = resolveUserPermissions(u);
+      const isLocked = Boolean(u.locked_until && new Date(u.locked_until).getTime() > nowMs);
       return {
         ...u,
         role_label: perms.role_label,
         modules: perms.modules,
         allowed_apps: perms.allowed_apps,
-        has_custom_apps: perms.has_custom_apps
+        has_custom_apps: perms.has_custom_apps,
+        is_locked: isLocked
       };
     });
     res.json({ ok: true, users });
@@ -301,6 +420,9 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
     const salesZone = String(req.body?.sales_zone || '').trim() || null;
     const hasCustomProp = Object.prototype.hasOwnProperty.call(req.body || {}, 'custom_apps');
     const customApps = hasCustomProp ? normalizeCustomApps(req.body.custom_apps) : null;
+    const defaultExternal = !['OPERATOR', 'PROD_SUP'].includes(roleCode);
+    const allowExternal = req.body?.allow_external_access !== undefined ? Boolean(req.body.allow_external_access) : defaultExternal;
+    const mustChange = Boolean(req.body?.must_change_password);
 
     if (!username || !/^[a-z0-9._-]{2,40}$/.test(username)) {
       return res.status(400).json({ ok: false, error: 'Username ต้องเป็นภาษาอังกฤษ/ตัวเลข 2–40 ตัวอักษร' });
@@ -319,10 +441,10 @@ app.post('/api/admin/users', requireAuth, requireModule('admin'), async (req, re
     }
 
     const r = await query(
-      `INSERT INTO users (username, full_name, role_code, custom_apps, password_hash, phone, email, sales_zone, is_active)
-       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, TRUE)
-       RETURNING user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active, created_at`,
-      [username, fullName, roleCode, customApps ? JSON.stringify(customApps) : null, hashPassword(password), phone, email, salesZone]
+      `INSERT INTO users (username, full_name, role_code, custom_apps, password_hash, phone, email, sales_zone, allow_external_access, must_change_password, is_active)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, TRUE)
+       RETURNING user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, allow_external_access, must_change_password, is_active, created_at`,
+      [username, fullName, roleCode, customApps ? JSON.stringify(customApps) : null, hashPassword(password), phone, email, salesZone, allowExternal, mustChange]
     );
     await syncUnifiedUserToAllApps(r.rows[0]);
     res.status(201).json({ ok: true, user: r.rows[0] });
@@ -343,6 +465,9 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
     const email = req.body?.email !== undefined ? String(req.body.email).trim() : null;
     const salesZone = req.body?.sales_zone !== undefined ? String(req.body.sales_zone).trim() : null;
     const isActive = req.body?.is_active !== undefined ? Boolean(req.body.is_active) : null;
+    const allowExternal = req.body?.allow_external_access !== undefined ? Boolean(req.body.allow_external_access) : null;
+    const mustChange = req.body?.must_change_password !== undefined ? Boolean(req.body.must_change_password) : null;
+    const unlockUser = Boolean(req.body?.unlock);
     const newPassword = req.body?.new_password ? String(req.body.new_password) : null;
     const updateCustomApps = Object.prototype.hasOwnProperty.call(req.body || {}, 'custom_apps');
     const customApps = updateCustomApps ? normalizeCustomApps(req.body.custom_apps) : null;
@@ -359,17 +484,21 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
 
     const r = await query(
       `UPDATE users
-       SET full_name     = COALESCE($2, full_name),
-           role_code     = COALESCE($3, role_code),
-           phone         = COALESCE($4, phone),
-           email         = COALESCE($5, email),
-           sales_zone    = COALESCE($6, sales_zone),
-           is_active     = COALESCE($7, is_active),
-           password_hash = COALESCE($8, password_hash),
-           custom_apps   = CASE WHEN $9::boolean THEN $10::jsonb ELSE custom_apps END,
-           updated_at    = NOW()
+       SET full_name             = COALESCE($2, full_name),
+           role_code             = COALESCE($3, role_code),
+           phone                 = COALESCE($4, phone),
+           email                 = COALESCE($5, email),
+           sales_zone            = COALESCE($6, sales_zone),
+           is_active             = COALESCE($7, is_active),
+           password_hash         = COALESCE($8, password_hash),
+           custom_apps           = CASE WHEN $9::boolean THEN $10::jsonb ELSE custom_apps END,
+           allow_external_access = COALESCE($11, allow_external_access),
+           must_change_password  = COALESCE($12, must_change_password),
+           failed_attempts       = CASE WHEN $13::boolean OR $8 IS NOT NULL THEN 0 ELSE failed_attempts END,
+           locked_until          = CASE WHEN $13::boolean OR $8 IS NOT NULL THEN NULL ELSE locked_until END,
+           updated_at            = NOW()
        WHERE user_id = $1
-       RETURNING user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, is_active, updated_at`,
+       RETURNING user_id, username, full_name, role_code, custom_apps, phone, email, sales_zone, allow_external_access, must_change_password, is_active, updated_at`,
       [
         id,
         fullName,
@@ -380,7 +509,10 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
         isActive,
         newPassword ? hashPassword(newPassword) : null,
         updateCustomApps,
-        customApps ? JSON.stringify(customApps) : null
+        customApps ? JSON.stringify(customApps) : null,
+        allowExternal,
+        mustChange,
+        unlockUser
       ]
     );
     if (!r.rows[0]) {
@@ -388,6 +520,44 @@ app.patch('/api/admin/users/:id', requireAuth, requireModule('admin'), async (re
     }
     await syncUnifiedUserToAllApps(r.rows[0]);
     res.json({ ok: true, user: r.rows[0] });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/security', requireAuth, requireModule('admin'), async (req, res) => {
+  try {
+    const settings = await getSecuritySettings();
+    res.json({ ok: true, settings, current_ip: getClientIp(req) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.put('/api/admin/security', requireAuth, requireModule('admin'), async (req, res) => {
+  try {
+    const enabled = Boolean(req.body?.ip_geofence_enabled) ? 'true' : 'false';
+    const ips = String(req.body?.allowed_factory_ips || '').trim();
+    const maxFails = String(Math.max(3, Math.min(20, Number(req.body?.max_failed_attempts || 5))));
+    const lockMins = String(Math.max(1, Math.min(1440, Number(req.body?.lockout_minutes || 15))));
+
+    if (enabled === 'true' && !ips) {
+      return res.status(400).json({ ok: false, error: 'กรุณาระบุ Public IP ของโรงงานอย่างน้อย 1 รายการก่อนเปิดใช้งาน IP Geofencing' });
+    }
+
+    const pairs = [
+      ['IP_GEOFENCE_ENABLED', enabled],
+      ['ALLOWED_FACTORY_IPS', ips],
+      ['MAX_FAILED_ATTEMPTS', maxFails],
+      ['LOCKOUT_MINUTES', lockMins]
+    ];
+    for (const [k, v] of pairs) {
+      await query(
+        `UPDATE system_settings SET setting_value = $2, updated_by = $3, updated_at = NOW() WHERE setting_key = $1`,
+        [k, v, req.user.username]
+      );
+    }
+    res.json({ ok: true, settings: await getSecuritySettings() });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

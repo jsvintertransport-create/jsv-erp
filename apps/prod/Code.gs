@@ -355,6 +355,10 @@ function apiCall(action, payload, sessionToken) {
         requirePermission_(user, 'SALES_ORDER', 'CREATE');
         data = syncQuotationToMaster_(user, payload || {});
         break;
+      case 'convertQuotationToSO':
+        requirePermission_(user, 'SALES_ORDER', 'CREATE');
+        data = convertQuotationToSO_(user, payload || {}, requestId);
+        break;
       case 'cancelQuotation':
         requirePermission_(user, 'SALES_ORDER', 'EDIT');
         data = cancelQuotation_(user, payload || {});
@@ -2538,8 +2542,27 @@ function evaluateSOPricing_(payload, allItems, policies, tiers, existingSOs) {
   let needsPriceApproval = false;
   const priceWarnParts = [];
   const evaluatedLines = reqLines.map((ln, idx) => {
-    const item = allItems.find(i => (ln.itemId && String(i.ItemID) === String(ln.itemId)) || (ln.itemCode && String(i.ItemCode) === String(ln.itemCode)));
+    let item = allItems.find(i => (ln.itemId && String(i.ItemID) === String(ln.itemId)) || (ln.itemCode && String(i.ItemCode) === String(ln.itemCode)));
+    let isSupplyLine = String(ln.productType || (item && item.ProductType) || '').trim().toUpperCase() === 'SUPPLY' || /^SUP-/i.test(String(ln.itemCode || ''));
+    if (!item && isSupplyLine) {
+      const supMatch = getSupplyProductsList_().find(s => String(s.SupplyCode || '').trim().toUpperCase() === String(ln.itemCode || '').trim().toUpperCase());
+      if (supMatch) {
+        item = {
+          ItemID: supMatch.SupplyCode,
+          ItemCode: supMatch.SupplyCode,
+          ItemName: supMatch.ItemName,
+          ProductType: 'SUPPLY',
+          StandardUnit: supMatch.Unit || 'ม้วน',
+          RollsPerCarton: 1,
+          NetFilmWeightKg: 0,
+          CoreWeightKg: 0,
+          GrossWeightKg: 0,
+          Price1: Number(supMatch.Price1 || 0)
+        };
+      }
+    }
     if (!item) throwAppError_('ITEM_NOT_FOUND', 'ไม่พบรหัสสินค้า: ' + (ln.itemCode || ln.itemId));
+    isSupplyLine = isSupplyLine || String(item.ProductType || '').trim().toUpperCase() === 'SUPPLY';
 
     const qty = Number(ln.quantity || 0);
     const unitPrice = Number(ln.unitPrice || 0);
@@ -2547,14 +2570,17 @@ function evaluateSOPricing_(payload, allItems, policies, tiers, existingSOs) {
     if (!Number.isFinite(qty) || qty <= 0) throwAppError_('INVALID_QTY', 'จำนวนสั่งซื้อต้องมากกว่า 0');
     if (!Number.isFinite(unitPrice) || unitPrice < 0) throwAppError_('INVALID_PRICE', 'ราคาต่อหน่วยต้องไม่ติดลบ');
 
-    const rollsPerCarton = Math.max(1, Number(item.RollsPerCarton || item.RollsPerPackage || 1));
-    const netKg = Number(item.NetFilmWeightKg || 0);
-    const coreKg = Number(item.CoreWeightKg || 0);
-    const grossKg = Number(item.GrossWeightKg || (netKg + coreKg));
+    const rollsPerCarton = isSupplyLine ? 1 : Math.max(1, Number(item.RollsPerCarton || item.RollsPerPackage || 1));
+    const netKg = isSupplyLine ? 0 : Number(item.NetFilmWeightKg || 0);
+    const coreKg = isSupplyLine ? 0 : Number(item.CoreWeightKg || 0);
+    const grossKg = isSupplyLine ? 0 : Number(item.GrossWeightKg || (netKg + coreKg));
 
     let cartons = 1;
     let remainderRolls = 0;
-    if (unit === 'ลัง') {
+    if (isSupplyLine) {
+      cartons = Math.max(1, Math.ceil(qty));
+      remainderRolls = 0;
+    } else if (unit === 'ลัง') {
       cartons = Math.max(1, Math.ceil(qty));
       remainderRolls = 0;
     } else if (unit === 'กก.') {
@@ -2566,7 +2592,9 @@ function evaluateSOPricing_(payload, allItems, policies, tiers, existingSOs) {
       if (cartons === 0 && remainderRolls > 0) cartons = 1;
     }
 
-    const priceEval = computeFilmMinPrice_(item, Math.max(1, cartons), policies, tiers, unit, payload.paymentTerm || 'CREDIT');
+    const priceEval = isSupplyLine
+      ? { minPricePerUnit: Number(item.Price1 || 0), source: 'SUPPLY_PRICE1' }
+      : computeFilmMinPrice_(item, Math.max(1, cartons), policies, tiers, unit, payload.paymentTerm || 'CREDIT');
     const minPolicyPrice = Number(priceEval.minPricePerUnit || 0);
     const policyPass = minPolicyPrice <= 0 || unitPrice >= minPolicyPrice;
     if (!policyPass) {
@@ -2777,7 +2805,12 @@ function getSalesOrders_(user, params) {
 
   if (params.readyForPlanning) {
     orders = orders.filter(o => {
-      const oLines = (linesBySo[String(o.SOID)] || []).filter(l => l.RemainingToPlanQty > 0 && String(l.LineStatus || '').toUpperCase() !== 'CANCELLED');
+      const oLines = (linesBySo[String(o.SOID)] || []).filter(l =>
+        l.RemainingToPlanQty > 0 &&
+        String(l.LineStatus || '').toUpperCase() !== 'CANCELLED' &&
+        String(l.ProductType || '').toUpperCase() !== 'SUPPLY' &&
+        !/^SUP-/i.test(String(l.ItemCode || ''))
+      );
       return oLines.length > 0;
     });
   }
@@ -2787,7 +2820,12 @@ function getSalesOrders_(user, params) {
     const oLines = linesBySo[String(o.SOID)] || [];
     const totalOrigLines = oLines.length;
     const targetLines = (params.readyForPlanning
-      ? oLines.filter(l => l.RemainingToPlanQty > 0 && String(l.LineStatus || '').toUpperCase() !== 'CANCELLED')
+      ? oLines.filter(l =>
+          l.RemainingToPlanQty > 0 &&
+          String(l.LineStatus || '').toUpperCase() !== 'CANCELLED' &&
+          String(l.ProductType || '').toUpperCase() !== 'SUPPLY' &&
+          !/^SUP-/i.test(String(l.ItemCode || ''))
+        )
       : oLines).map(l => Object.assign({}, l, { TotalOriginalLines: totalOrigLines }));
     return Object.assign({}, o, {
       TotalOriginalLines: totalOrigLines,
@@ -2874,6 +2912,7 @@ function createSO_(user, payload, requestId) {
             BoxSKU: String(l.item.BoxSKU || '').trim(),
             CoreSKU: resolveCanonicalCoreSpec_(l.item.CoreCode || '', l.coreWeightKg, l.item.ProductType, l.item.ItemCode, l.item.CoreSKU).coreSku,
             PriceUnit: l.priceUnit,
+            ProductType: String(l.item.ProductType || ''),
             LineStatus: 'ACTIVE'
           });
         });
@@ -2950,6 +2989,7 @@ function createSO_(user, payload, requestId) {
       BoxSKU: String(l.item.BoxSKU || '').trim(),
       CoreSKU: resolveCanonicalCoreSpec_(l.item.CoreCode || '', l.coreWeightKg, l.item.ProductType, l.item.ItemCode, l.item.CoreSKU).coreSku,
       PriceUnit: l.priceUnit,
+      ProductType: String(l.item.ProductType || ''),
       LineStatus: 'ACTIVE'
     }));
 
@@ -2963,6 +3003,8 @@ function createSO_(user, payload, requestId) {
       CustomerCode: cust.CustomerCode,
       CustomerName: cust.CustomerName,
       CustomerPO: payload.customerPO || '',
+      SourceQuoteID: String(payload.sourceQuoteId || '').trim(),
+      SourceQuoteNumber: String(payload.sourceQuoteNumber || '').trim(),
       PaymentTerm: String(payload.paymentTerm || 'CREDIT').toUpperCase() === 'CASH' ? 'CASH' : 'CREDIT',
       SalesUsername: user.Username,
       SalesCode: String(user.SalesCode || ''),
@@ -10199,7 +10241,7 @@ const QUOTATION_HEADERS_ = [
   'CustomerAcceptedRev', 'CustomerAcceptedAt', 'CustomerAcceptedBy', 'CustomerAcceptanceNote',
   'SubmittedForApprovalAt', 'SubmittedForApprovalBy', 'RevisionHistoryJson',
   'RemarksText', 'SalesUsername', 'SalesFullName', 'SalesPhone', 'SalesEmail', 'SalesPosition',
-  'SyncedToMaster', 'RequestID', 'CreatedAt', 'CreatedBy', 'UpdatedAt', 'UpdatedBy', 'Status'
+  'SyncedToMaster', 'ConvertedSOID', 'ConvertedSONumber', 'ConvertedAt', 'RequestID', 'CreatedAt', 'CreatedBy', 'UpdatedAt', 'UpdatedBy', 'Status'
 ];
 
 const QUOTATION_WORKFLOW_EXTRA_COLS_ = [
@@ -10769,7 +10811,8 @@ function syncQuotationToMaster_(user, payload) {
     const createdItems = [];
 
     qLines.forEach(l => {
-      if (!String(l.ItemID || '').trim() || String(l.IsNewItem) === 'true' || l.IsNewItem === true) {
+      const isSup = String(l.ProductType || '').trim().toUpperCase() === 'SUPPLY' || /^SUP-/i.test(String(l.ItemCode || ''));
+      if (!isSup && (!String(l.ItemID || '').trim() || String(l.IsNewItem) === 'true' || l.IsNewItem === true)) {
         const pt = String(l.ProductType || 'HAND_ROLL').trim() || 'HAND_ROLL';
         const newCode = getNextItemCodeByType_(pt, allItems);
         const newItemId = generateUuid_('ITM');
@@ -10828,6 +10871,105 @@ function syncQuotationToMaster_(user, payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function convertQuotationToSO_(user, payload, requestId) {
+  const quoteId = String((payload && payload.quoteId) || '').trim();
+  if (!quoteId) throwAppError_('INVALID_INPUT', 'ไม่พบรหัสใบเสนอราคา');
+
+  ensureQuotationSheets_(true);
+  let qt = readSheetObjects_('Quotations', true).find(q => String(q.QuoteID) === quoteId);
+  if (!qt) throwAppError_('NOT_FOUND', 'ไม่พบใบเสนอราคา');
+  if (String(qt.ApprovalStatus || '').toUpperCase() !== 'APPROVED') {
+    throwAppError_('QUOTE_NOT_APPROVED', 'ใบเสนอราคาต้องได้รับการอนุมัติก่อนจึงจะแปลงเป็นใบสั่งขาย (SO) ได้');
+  }
+  const role = String((user && user.RoleCode) || '').toUpperCase();
+  if (role === 'SALES' && !matchesSalesOwner_(qt.SalesUsername, user) && !matchesSalesOwner_(qt.CreatedBy, user)) {
+    throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ดำเนินการกับใบเสนอราคาของพนักงานขายท่านอื่น');
+  }
+
+  // Prevent accidental duplicate conversion if an active SO already exists
+  if (qt.ConvertedSOID && qt.ConvertedSONumber && !payload.forceReconvert) {
+    const existingSo = readSheetObjects_('SalesOrders', true).find(s => String(s.SOID) === String(qt.ConvertedSOID));
+    if (existingSo && String(existingSo.ProductionStatus || '').toUpperCase() !== 'CANCELLED' && String(existingSo.ApprovalStatus || '').toUpperCase() !== 'REJECTED') {
+      return {
+        soId: existingSo.SOID,
+        soNumber: existingSo.SONumber,
+        approvalStatus: existingSo.ApprovalStatus,
+        totalAmount: Number(existingSo.TotalAmount || 0),
+        alreadyConverted: true
+      };
+    }
+  }
+
+  // Auto-sync any new prospect customer or new film item to Master Data first
+  let qLines = readSheetObjects_('QuotationItems', true).filter(l => String(l.QuoteID) === quoteId);
+  if (qLines.length === 0) throwAppError_('INVALID_INPUT', 'ใบเสนอราคานี้ไม่มีรายการสินค้า');
+  const needsMasterSync = !String(qt.CustomerID || '').trim() || qLines.some(l =>
+    String(l.ProductType || '').toUpperCase() !== 'SUPPLY' &&
+    (!String(l.ItemID || '').trim() || String(l.IsNewItem) === 'true' || l.IsNewItem === true)
+  );
+  let syncRes = null;
+  if (needsMasterSync) {
+    syncRes = syncQuotationToMaster_(user, { quoteId: quoteId });
+    qt = readSheetObjects_('Quotations', true).find(q => String(q.QuoteID) === quoteId) || qt;
+    qLines = readSheetObjects_('QuotationItems', true).filter(l => String(l.QuoteID) === quoteId);
+  }
+
+  const custId = String(qt.CustomerID || '').trim();
+  if (!custId) throwAppError_('SYNC_FAILED', 'ไม่สามารถระบุ CustomerID จากใบเสนอราคาได้');
+
+  const deliveryDate = String(payload.deliveryDate || '').trim() || (function() {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd');
+  })();
+
+  const soLines = qLines.map(l => {
+    const qty = Number(l.Quantity || 0);
+    const unitPrice = Number(l.UnitPrice || 0);
+    const disc = Math.max(0, Number(l.Discount || 0));
+    const effectiveUnitPrice = (qty > 0 && disc > 0) ? Math.max(0, Number(((qty * unitPrice - disc) / qty).toFixed(4))) : unitPrice;
+    return {
+      itemId: String(l.ItemID || '').trim(),
+      itemCode: String(l.ItemCode || '').trim(),
+      productType: String(l.ProductType || '').trim(),
+      quantity: qty,
+      unit: String(l.Unit || 'ม้วน').trim(),
+      unitPrice: effectiveUnitPrice,
+      priceUnit: 'บาท/' + String(l.Unit || 'ม้วน').trim()
+    };
+  });
+
+  const soRes = createSO_(user, {
+    customerId: custId,
+    customerPO: String(payload.customerPO || '').trim(),
+    paymentTerm: String(qt.PaymentTerm || 'CREDIT').toUpperCase() === 'CASH' ? 'CASH' : 'CREDIT',
+    deliveryDate: deliveryDate,
+    priceReason: String(qt.PriceOverrideReason || '').trim() || ('แปลงจากใบเสนอราคา ' + qt.QuoteNumber),
+    sourceQuoteId: quoteId,
+    sourceQuoteNumber: String(qt.QuoteNumber || ''),
+    lines: soLines
+  }, requestId);
+
+  const now = nowIso_();
+  updateRowObjectByKey_('Quotations', 'QuoteID', quoteId, {
+    ConvertedSOID: soRes.soId,
+    ConvertedSONumber: soRes.soNumber,
+    ConvertedAt: now,
+    UpdatedAt: now,
+    UpdatedBy: user.Username
+  });
+  invalidateSheetCache_('Quotations');
+  invalidateProdCacheVersion_();
+  writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'CONVERT_TO_SO', 'Quotations', quoteId, '', 'แปลง ' + qt.QuoteNumber + ' → ' + soRes.soNumber);
+
+  return Object.assign({}, soRes, {
+    quoteId: quoteId,
+    quoteNumber: qt.QuoteNumber,
+    syncedCustomer: syncRes && syncRes.createdCustomer ? syncRes.createdCustomer : null,
+    syncedItemsCount: syncRes && Array.isArray(syncRes.createdItems) ? syncRes.createdItems.length : 0
+  });
 }
 
 function updateQuotation_(user, payload) {
