@@ -2450,12 +2450,17 @@ function updateSalesCustomer_(user, payload) {
       const allowed = getMyCustomers_(user, { pageSize: 1000, scope: 'MINE' }).items.map(c => String(c.CustomerID));
       if (!allowed.includes(custId)) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์แก้ไขลูกค้าของพนักงานขายท่านอื่น');
     }
+    const rawUpdCode = String(payload.customerCode || cust.CustomerCode || '').trim();
+    const normUpdCode = /^\d{1,4}$/.test(rawUpdCode) ? rawUpdCode.padStart(4, '0') : rawUpdCode;
+    const updExpressCode = /^\d{3,6}$/.test(normUpdCode) ? normUpdCode : String(payload.expressCode || cust.ExpressCode || '').trim();
     const upd = {
-      CustomerCode: String(payload.customerCode || cust.CustomerCode || '').trim(),
+      CustomerCode: normUpdCode,
+      ExpressCode: updExpressCode,
       CustomerName: custName,
       ContactPerson: String(payload.contactName || '').trim(),
       ContactName: String(payload.contactName || '').trim(),
       Phone: String(payload.phone || '').trim(),
+      BillingAddress: String(payload.address || '').trim(),
       Address: String(payload.address || '').trim(),
       TaxID: String(payload.taxId || '').trim(),
       UpdatedAt: nowIso_(),
@@ -7399,17 +7404,23 @@ function createSalesCustomer_(user, payload) {
   try {
     const custName = String(payload.customerName || '').trim();
     if (!custName) throwAppError_('INVALID_INPUT', 'กรุณาระบุชื่อบริษัท / ลูกค้า');
-    const custCode = String(payload.customerCode || '').trim() || ('CUS-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyMMddHHmmss'));
+    const rawCode = String(payload.customerCode || payload.expressCode || '').trim();
+    const normCode = /^\d{1,4}$/.test(rawCode) ? rawCode.padStart(4, '0') : rawCode;
+    const custCode = normCode || ('CUS-' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyMMddHHmmss'));
+    const expressCode = /^\d{3,6}$/.test(custCode) ? custCode : String(payload.expressCode || '').trim();
     const custId = generateUuid_('CUS');
     const salesCode = String(user.SalesCode || user.Username || '').trim();
     const now = nowIso_();
     const rec = {
       CustomerID: custId,
       CustomerCode: custCode,
+      ExpressCode: expressCode,
       CustomerName: custName,
       TaxID: String(payload.taxId || '').trim(),
+      ContactPerson: String(payload.contactName || '').trim(),
       ContactName: String(payload.contactName || '').trim(),
       Phone: String(payload.phone || '').trim(),
+      BillingAddress: String(payload.address || '').trim(),
       Address: String(payload.address || '').trim(),
       AssignedSalesUsername: resolveCanonicalSalesOwnerName_(user),
       SalesCode: salesCode,

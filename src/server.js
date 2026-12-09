@@ -653,6 +653,63 @@ app.post('/api/express-sync/stock', async (req, res) => {
   }
 });
 
+// 8B. EXPRESS ARMAS.DBF CUSTOMER MASTER SYNC (Updates Neon `customers` + Production `Customers` sheet)
+app.post('/api/express-sync/customers', async (req, res) => {
+  try {
+    const apiKey = String(req.headers['x-sync-key'] || '');
+    if (!process.env.SYNC_API_KEY || apiKey !== process.env.SYNC_API_KEY) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized sync key' });
+    }
+    const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+    let upserted = 0;
+    for (const it of items) {
+      const rawCode = String(it.express_code || it.CUSCOD || '').trim();
+      const expCode = /^\d{1,4}$/.test(rawCode) ? rawCode.padStart(4, '0') : rawCode;
+      const name = String(it.customer_name || it.CUSNAM || '').trim();
+      if (!expCode || !name) continue;
+      const creditDays = Number(it.credit_days ?? it.PAYTRM ?? 30);
+      await query(
+        `INSERT INTO customers (
+           express_code, customer_name, tax_id, address, contact_name, phone, email,
+           sales_owner, payment_term, credit_days, credit_limit_thb, billing_schedule,
+           payment_schedule, status
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         ON CONFLICT (express_code) DO UPDATE SET
+           customer_name = EXCLUDED.customer_name,
+           tax_id = COALESCE(EXCLUDED.tax_id, customers.tax_id),
+           address = COALESCE(EXCLUDED.address, customers.address),
+           contact_name = COALESCE(EXCLUDED.contact_name, customers.contact_name),
+           phone = COALESCE(EXCLUDED.phone, customers.phone),
+           email = COALESCE(EXCLUDED.email, customers.email),
+           sales_owner = COALESCE(EXCLUDED.sales_owner, customers.sales_owner),
+           credit_days = EXCLUDED.credit_days,
+           credit_limit_thb = EXCLUDED.credit_limit_thb,
+           status = EXCLUDED.status,
+           updated_at = NOW()`,
+        [
+          expCode, name,
+          String(it.tax_id || it.TAXID || '').trim() || null,
+          String(it.address || it.ADDR01 || '').trim() || null,
+          String(it.contact_name || it.CONTACT || '').trim() || null,
+          String(it.phone || it.TELNUM || '').trim() || null,
+          String(it.email || '').trim() || null,
+          String(it.sales_owner || it.SLMCOD || '').trim() || null,
+          creditDays === 0 ? 'CASH' : 'CREDIT',
+          creditDays,
+          Number(it.credit_limit_thb ?? it.CRLINE ?? 0),
+          String(it.billing_schedule || '').trim() || null,
+          String(it.payment_schedule || '').trim() || null,
+          String(it.status || 'ACTIVE').toUpperCase()
+        ]
+      );
+      upserted++;
+    }
+    res.json({ ok: true, upserted });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.use(phase2Router);
 app.use(phase3Router);
 app.use(gasAppsRouter);
