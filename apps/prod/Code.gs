@@ -703,6 +703,26 @@ function apiCall(action, payload, sessionToken) {
           return getResinMixingHub_();
         });
         break;
+      case 'getRegrindReceipts':
+        requirePermission_(user, 'RESIN_MIXING', 'VIEW');
+        data = getRegrindReceipts_(payload || {});
+        break;
+      case 'recordRegrindReceipt':
+        requirePermission_(user, 'RESIN_MIXING', 'CREATE');
+        data = recordRegrindReceipt_(user, payload || {}, requestId);
+        break;
+      case 'recordShiftScrapSummary':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PROD_MGR', 'PROD_SUP', 'PLANNER', 'OPERATOR']);
+        data = recordShiftScrapSummary_(user, payload || {}, requestId);
+        break;
+      case 'getJobPalletTags':
+        requirePermission_(user, 'PRODUCTION_JOB', 'VIEW');
+        data = getJobPalletTags_(payload || {});
+        break;
+      case 'issueJobPalletTags':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PLANNER', 'PROD_MGR', 'PROD_SUP', 'OPERATOR']);
+        data = issueJobPalletTags_(user, payload || {}, requestId);
+        break;
       case 'saveResinOpeningStock':
         requirePermission_(user, 'RESIN_MIXING', 'EDIT');
         data = saveResinOpeningStock_(user, payload || {});
@@ -7616,6 +7636,19 @@ function calcGradeFloorStock_(receipts, mixings, balanceRows) {
     if (key) grades[key].inKg += kg;
   });
 
+  // Include daily Regrind Receipts (เม็ดบดรายวัน หน่วย กก.) into REGRIND floor stock
+  try {
+    const regrindList = readSheetObjects_('RegrindReceipts');
+    const kRegIn = resolveGradeKey_('REGRIND', 'เม็ดบด', true);
+    if (kRegIn && Array.isArray(regrindList)) {
+      regrindList.forEach(rr => {
+        if (String(rr.Status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return;
+        const outKg = Number(rr.OutputRegrindKg || 0);
+        if (outKg > 0) grades[kRegIn].inKg += outKg;
+      });
+    }
+  } catch (eRegIn) {}
+
   (mixings || []).forEach(m => {
     let parsedComps = null;
     try {
@@ -12381,6 +12414,315 @@ function importExpressCustomers_(user, payload) {
     invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'IMPORT_EXPRESS', 'Customers', '1F3_CSV', '', 'นำเข้า/อัปเดตลูกค้า Express ' + parsed.length + ' ราย (อัปเดต ' + updatedCount + ', เพิ่มใหม่ ' + insertedCount + ', Inactive ' + inactiveCount + ')');
     return { totalParsed: parsed.length, updatedCount: updatedCount, insertedCount: insertedCount, inactiveCount: inactiveCount };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// [FIX #5: DAILY REGRIND RECEIPTS & SHIFT SCRAP MASS BALANCE]
+// ============================================================================
+function ensureRegrindReceiptsSchema_() {
+  const ss = getDb_();
+  let ws = ss.getSheetByName('RegrindReceipts');
+  if (!ws) {
+    ws = ss.insertSheet('RegrindReceipts');
+    ws.appendRow([
+      'RegrindReceiptID', 'ReceiptNo', 'ReceiptDate', 'ShiftCode',
+      'InputScrapKg', 'OutputRegrindKg', 'GrindingLossKg', 'GrindingLossPct',
+      'MaterialGrade', 'Note', 'RecordedBy', 'Status', 'CreatedAt'
+    ]);
+  }
+  return ws;
+}
+
+function getRegrindReceipts_(params) {
+  ensureRegrindReceiptsSchema_();
+  const list = readSheetObjects_('RegrindReceipts')
+    .filter(r => String(r.Status || 'ACTIVE').toUpperCase() !== 'CANCELLED')
+    .sort((a, b) => String(b.CreatedAt || b.ReceiptDate || '').localeCompare(String(a.CreatedAt || a.ReceiptDate || '')));
+  const limit = Math.min(200, Math.max(10, Number((params && params.limit) || 50)));
+  const totalInput = list.reduce((s, r) => s + Number(r.InputScrapKg || 0), 0);
+  const totalOutput = list.reduce((s, r) => s + Number(r.OutputRegrindKg || 0), 0);
+  const totalLoss = Math.max(0, totalInput - totalOutput);
+  return {
+    items: list.slice(0, limit),
+    summary: {
+      count: list.length,
+      totalInputKg: Number(totalInput.toFixed(2)),
+      totalOutputKg: Number(totalOutput.toFixed(2)),
+      totalLossKg: Number(totalLoss.toFixed(2)),
+      avgLossPct: totalInput > 0 ? Number(((totalLoss / totalInput) * 100).toFixed(2)) : 0
+    }
+  };
+}
+
+function recordRegrindReceipt_(user, payload, requestId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureRegrindReceiptsSchema_();
+    const outKg = Number(payload.outputRegrindKg || 0);
+    const inKg = Number(payload.inputScrapKg || 0) > 0 ? Number(payload.inputScrapKg) : outKg;
+    if (!Number.isFinite(outKg) || outKg <= 0) {
+      throwAppError_('INVALID_QTY', 'กรุณาระบุน้ำหนักเม็ดบดที่ได้จริง (กก.) มากกว่า 0');
+    }
+    const lossKg = Math.max(0, Number((inKg - outKg).toFixed(2)));
+    const lossPct = inKg > 0 ? Number(((lossKg / inKg) * 100).toFixed(2)) : 0;
+    const recId = generateUuid_('RGR');
+    const recNo = nextSequence_('RGR');
+    const now = nowIso_();
+    const row = {
+      RegrindReceiptID: recId,
+      ReceiptNo: recNo,
+      ReceiptDate: String(payload.receiptDate || todayStr_()).slice(0, 10),
+      ShiftCode: String(payload.shiftCode || 'SHIFT-A').trim(),
+      InputScrapKg: Number(inKg.toFixed(2)),
+      OutputRegrindKg: Number(outKg.toFixed(2)),
+      GrindingLossKg: lossKg,
+      GrindingLossPct: lossPct,
+      MaterialGrade: String(payload.materialGrade || 'เม็ดบดใส (LLDPE Regrind)').trim(),
+      Note: String(payload.note || '').trim(),
+      RecordedBy: user.FullName || user.Username,
+      Status: 'ACTIVE',
+      CreatedAt: now
+    };
+    appendRowObject_('RegrindReceipts', row);
+    invalidateSheetCache_('RegrindReceipts');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'RESIN_MIXING', 'RECORD_REGRIND_RECEIPT', 'RegrindReceipts', recId, '', 'รับเข้าเม็ดบด ' + recNo + ' (' + outKg.toFixed(2) + ' กก., สูญเสียบด ' + lossPct + '%)');
+    return { receipt: row, receiptNo: recNo };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function recordShiftScrapSummary_(user, payload, requestId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const scrapKg = Math.max(0, Number(payload.scrapKg || 0));
+    const offSpecRolls = Math.max(0, Math.round(Number(payload.offSpecRolls || 0)));
+    const offSpecKg = Math.max(0, Number(payload.offSpecKg || 0));
+    const totalWeightKg = Number((scrapKg + offSpecKg).toFixed(2));
+    if (totalWeightKg <= 0 && offSpecRolls <= 0) {
+      throwAppError_('INVALID_INPUT', 'กรุณาระบุน้ำหนักเศษ Scrap หรือจำนวน/น้ำหนักม้วนตกเกรดอย่างน้อย 1 รายการ');
+    }
+    const ss = getDb_();
+    let ws = ss.getSheetByName('QualityRecords');
+    if (!ws) {
+      ws = ss.insertSheet('QualityRecords');
+      ws.appendRow(['QualityID', 'RecordDate', 'ShiftCode', 'MachineCode', 'JobID', 'JobNo', 'LOTNo', 'RecordType', 'DefectCategory', 'RollsQty', 'WeightKg', 'ScrapKg', 'OffSpecKg', 'Disposition', 'Remark', 'RecordedBy', 'CreatedAt']);
+    }
+    const qId = generateUuid_('QSC');
+    const now = nowIso_();
+    const recDate = String(payload.recordDate || todayStr_()).slice(0, 10);
+    const shiftCode = String(payload.shiftCode || 'SHIFT-A').trim();
+    const machineCode = String(payload.machineCode || 'ALL').trim();
+    const jobNo = String(payload.jobNo || '').trim();
+    const disp = String(payload.disposition || 'REGRIND').trim();
+    const remark = String(payload.remark || '').trim() || ('สรุปยอดประจำกะ ' + shiftCode + ': เศษ Scrap ' + scrapKg.toFixed(2) + ' กก. / ม้วนตกเกรด ' + offSpecRolls + ' ม้วน (' + offSpecKg.toFixed(2) + ' กก.)');
+    appendRowObject_('QualityRecords', {
+      QualityID: qId,
+      RecordDate: recDate,
+      ShiftCode: shiftCode,
+      MachineCode: machineCode,
+      JobID: String(payload.jobId || '').trim(),
+      JobNo: jobNo,
+      LOTNo: '',
+      RecordType: 'SHIFT_SCRAP_SUMMARY',
+      DefectCategory: String(payload.defectCategory || 'สรุปเศษ/ตกเกรดประจำกะ').trim(),
+      RollsQty: offSpecRolls,
+      WeightKg: totalWeightKg,
+      ScrapKg: Number(scrapKg.toFixed(2)),
+      OffSpecKg: Number(offSpecKg.toFixed(2)),
+      Disposition: disp,
+      Remark: remark,
+      RecordedBy: user.FullName || user.Username,
+      CreatedAt: now
+    });
+    invalidateSheetCache_('QualityRecords');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'QUALITY', 'SHIFT_SCRAP_SUMMARY', 'QualityRecords', qId, '', remark);
+    return { qualityId: qId, totalWeightKg: totalWeightKg, scrapKg: scrapKg, offSpecRolls: offSpecRolls, offSpecKg: offSpecKg };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// [FIX #6: SEQUENTIAL PALLET TAGS ACROSS SHIFTS + ONE-CLICK IMS TRANSFER]
+// ============================================================================
+function ensurePalletTagsSchema_() {
+  const ss = getDb_();
+  let ws = ss.getSheetByName('PalletTags');
+  if (!ws) {
+    ws = ss.insertSheet('PalletTags');
+    ws.appendRow([
+      'PalletTagID', 'JobID', 'JOBNumber', 'SONumber', 'CustomerName', 'ItemCode', 'ItemName',
+      'PalletNo', 'PlannedTotalPallets', 'RollsQty', 'CartonsText', 'WeightKg',
+      'ShiftCode', 'SpecialNote', 'TransferID', 'TransferNo', 'Status', 'CreatedAt', 'CreatedBy'
+    ]);
+  }
+  return ws;
+}
+
+function getJobPalletTags_(params) {
+  ensurePalletTagsSchema_();
+  const jobId = String((params && params.jobId) || '').trim();
+  if (!jobId) throwAppError_('INVALID_INPUT', 'กรุณาระบุ JobID');
+  const tags = readSheetObjects_('PalletTags')
+    .filter(t => String(t.JobID || '').trim() === jobId && String(t.Status || 'PRINTED').toUpperCase() !== 'CANCELLED')
+    .sort((a, b) => Number(a.PalletNo || 0) - Number(b.PalletNo || 0));
+
+  const maxNo = tags.reduce((mx, t) => Math.max(mx, Number(t.PalletNo || 0)), 0);
+  const taggedRolls = tags.reduce((s, t) => s + Number(t.RollsQty || 0), 0);
+
+  // Compute ready-to-transfer FinishedLots for this Job
+  const lots = readSheetObjects_('FinishedLots', true);
+  const transfers = readSheetObjects_('Transfers', true);
+  const existingLines = readSheetObjects_('TransferLines', true);
+  const mirrors = readSheetObjects_('TransferReceiptsMirror', true);
+  const liveState = computeFinishedLotTransferState_(lots, transfers, existingLines, mirrors);
+  const readyLots = lots
+    .filter(l => String(l.JobID || '').trim() === jobId && isFinishedLotActiveStatus_(String(l.Status || '').trim().toUpperCase()))
+    .map(l => {
+      const avail = liveState.byLotId[String(l.FinishedLotID)] ? Number(liveState.byLotId[String(l.FinishedLotID)].availableQty || 0) : 0;
+      return { finishedLotId: l.FinishedLotID, lotNo: l.LOTNo, availableQty: avail, weightKg: Number(l.WeightKG || 0) };
+    })
+    .filter(x => x.availableQty > 0);
+  const readyRollsTotal = readyLots.reduce((s, x) => s + x.availableQty, 0);
+
+  return {
+    jobId: jobId,
+    tags: tags,
+    issuedCount: tags.length,
+    nextPalletNo: maxNo + 1,
+    taggedRolls: taggedRolls,
+    readyRollsTotal: readyRollsTotal,
+    readyLots: readyLots
+  };
+}
+
+function issueJobPalletTags_(user, payload, requestId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensurePalletTagsSchema_();
+    const jobId = String(payload.jobId || '').trim();
+    if (!jobId) throwAppError_('INVALID_INPUT', 'กรุณาระบุ JobID');
+    const jobs = readSheetObjects_('ProductionJobs');
+    const job = jobs.find(j => String(j.JobID || '').trim() === jobId);
+    if (!job) throwAppError_('NOT_FOUND', 'ไม่พบใบสั่งผลิต (JOB)');
+
+    const reqPallets = Array.isArray(payload.pallets) ? payload.pallets : [];
+    if (reqPallets.length === 0) throwAppError_('INVALID_INPUT', 'กรุณาระบุจำนวนพาเลทที่ต้องการออกอย่างน้อย 1 พาเลท');
+
+    const existing = readSheetObjects_('PalletTags')
+      .filter(t => String(t.JobID || '').trim() === jobId && String(t.Status || 'PRINTED').toUpperCase() !== 'CANCELLED');
+    const maxNo = existing.reduce((mx, t) => Math.max(mx, Number(t.PalletNo || 0)), 0);
+    const plannedTotal = Math.max(maxNo + reqPallets.length, Number(payload.plannedTotalPallets || 1));
+    const shiftCode = String(payload.shiftCode || job.ShiftCode || 'SHIFT-A').trim();
+    const specialNote = String(payload.specialNote || '').trim();
+    const sendToIms = Boolean(payload.sendToIms);
+
+    let transferId = '';
+    let transferNo = '';
+    let transferredRolls = 0;
+    let transferWarning = '';
+
+    // Optional One-Click Transfer to IMS using available FinishedLots for this Job
+    if (sendToIms) {
+      const wantRolls = reqPallets.reduce((s, p) => s + Math.max(0, Math.round(Number(p.rolls || 0))), 0);
+      const lots = readSheetObjects_('FinishedLots', true);
+      const transfers = readSheetObjects_('Transfers', true);
+      const existingLines = readSheetObjects_('TransferLines', true);
+      const mirrors = readSheetObjects_('TransferReceiptsMirror', true);
+      const liveState = computeFinishedLotTransferState_(lots, transfers, existingLines, mirrors);
+
+      const readyLots = lots
+        .filter(l => String(l.JobID || '').trim() === jobId && isFinishedLotActiveStatus_(String(l.Status || '').trim().toUpperCase()))
+        .map(l => ({
+          finishedLotId: String(l.FinishedLotID || ''),
+          lotNo: String(l.LOTNo || ''),
+          avail: liveState.byLotId[String(l.FinishedLotID)] ? Number(liveState.byLotId[String(l.FinishedLotID)].availableQty || 0) : 0,
+          createdAt: String(l.CreatedAt || '')
+        }))
+        .filter(x => x.avail > 0)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+      let rem = wantRolls;
+      const trfLines = [];
+      for (let i = 0; i < readyLots.length && rem > 0; i++) {
+        const take = Math.min(readyLots[i].avail, rem);
+        if (take > 0) {
+          trfLines.push({ finishedLotId: readyLots[i].finishedLotId, qty: take });
+          rem -= take;
+        }
+      }
+
+      if (trfLines.length > 0) {
+        const created = createTransfer_(user, { lines: trfLines }, requestId);
+        transferId = created.transferId;
+        transferNo = created.transferNo;
+        transferredRolls = wantRolls - rem;
+        try {
+          approveAndQueueTransfer_(user, { transferId: transferId }, requestId);
+        } catch (eAppr) {
+          transferWarning = 'สร้างใบส่งมอบ ' + transferNo + ' แล้ว แต่ส่งเข้าคิว IMS ไม่สมบูรณ์: ' + (eAppr && eAppr.message ? eAppr.message : String(eAppr));
+        }
+        if (rem > 0) {
+          transferWarning = 'ส่งเข้าคลัง IMS แล้ว ' + transferredRolls + ' ม้วนตามยอด FG LOT ที่บันทึกไว้ (ยังขาดอีก ' + rem + ' ม้วนที่ยังไม่บันทึกผลผลิตหน้า 4. กรอ/สลิต)';
+        }
+      } else {
+        transferWarning = 'พิมพ์ใบติดพาเลทแล้ว แต่ยังไม่ได้ส่งคิวเข้าคลัง IMS เนื่องจากยังไม่มี FG LOT ที่บันทึกผลผลิตพร้อมส่งของ JOB นี้';
+      }
+    }
+
+    const now = nowIso_();
+    const createdTags = [];
+    reqPallets.forEach((p, idx) => {
+      const no = maxNo + idx + 1;
+      const rec = {
+        PalletTagID: generateUuid_('PLT'),
+        JobID: jobId,
+        JOBNumber: String(job.JOBNumber || ''),
+        SONumber: String(job.SONumber || ''),
+        CustomerName: String(job.CustomerName || ''),
+        ItemCode: String(job.ItemCode || ''),
+        ItemName: String(job.ItemName || job.Specification || ''),
+        PalletNo: no,
+        PlannedTotalPallets: plannedTotal,
+        RollsQty: Math.max(1, Math.round(Number(p.rolls || 1))),
+        CartonsText: String(p.cartonText || ''),
+        WeightKg: Number(Number(p.weight || 0).toFixed(2)),
+        ShiftCode: shiftCode,
+        SpecialNote: specialNote,
+        TransferID: transferId,
+        TransferNo: transferNo,
+        Status: transferNo ? 'SENT_TO_IMS' : 'PRINTED',
+        CreatedAt: now,
+        CreatedBy: user.FullName || user.Username
+      };
+      appendRowObject_('PalletTags', rec);
+      createdTags.push(rec);
+    });
+
+    invalidateSheetCache_('PalletTags');
+    invalidateProdCacheVersion_();
+    writeAudit_(
+      user.Username, user.RoleCode, 'PRODUCTION_JOB', 'ISSUE_PALLET_TAGS', 'PalletTags', jobId, '',
+      'ออกใบติดพาเลท ' + job.JOBNumber + ' เลขที่ ' + createdTags.map(t => t.PalletNo + '/' + plannedTotal).join(', ') + (transferNo ? (' + ส่งคลัง IMS (' + transferNo + ')') : '')
+    );
+
+    return {
+      tags: createdTags,
+      plannedTotalPallets: plannedTotal,
+      transferId: transferId,
+      transferNo: transferNo,
+      transferredRolls: transferredRolls,
+      transferWarning: transferWarning
+    };
   } finally {
     lock.releaseLock();
   }

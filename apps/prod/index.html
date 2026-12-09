@@ -777,13 +777,67 @@ html, body { max-width: 100%; overflow-x: hidden; }
   #rwCameraContainer video { max-height: 38vh; }
 }
 .jsv-worker-chip {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 5px 11px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
-  border: 1.5px solid #CBD5E1; background: #FFFFFF; color: #334155;
-  cursor: pointer; transition: all 0.14s ease; user-select: none;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 4px 12px 4px 5px; border-radius: 999px; font-size: 0.82rem; font-weight: 700;
+  border: 1.5px solid #CBD5E1; background: #FFFFFF; color: #1E293B;
+  cursor: pointer; transition: all 0.16s ease; user-select: none;
+  box-shadow: 0 1px 2px rgba(15,23,42,0.05);
 }
-.jsv-worker-chip:hover { border-color: #2563EB; color: #1D4ED8; background: #EFF6FF; }
-.jsv-worker-chip.selected { border-color: #2563EB; background: #2563EB; color: #FFFFFF; box-shadow: 0 2px 6px rgba(37,99,235,0.28); }
+.jsv-worker-chip:hover { border-color: #3B82F6; color: #1D4ED8; background: #EFF6FF; transform: translateY(-1px); box-shadow: 0 3px 8px rgba(37,99,235,0.14); }
+.jsv-worker-chip.selected { border-color: #2563EB; background: linear-gradient(135deg,#2563EB,#4F46E5); color: #FFFFFF; box-shadow: 0 4px 12px rgba(37,99,235,0.34); }
+.jsv-worker-avatar {
+  position: relative; width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 5px rgba(15,23,42,0.18), inset 0 1px 1px rgba(255,255,255,0.45);
+}
+.jsv-worker-avatar svg { width: 17px; height: 17px; display: block; }
+.jsv-worker-avatar-chk {
+  position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 50%;
+  background: #10B981; color: #FFFFFF; border: 1.5px solid #FFFFFF;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 8px; line-height: 1;
+  box-shadow: 0 1px 3px rgba(16,185,129,0.55);
+}
+/* Vibrant bold headings upgrade (Fix #4) */
+.nav-group-label {
+  font-size: 0.76rem !important; font-weight: 800 !important; letter-spacing: 0.07em !important;
+  display: flex; align-items: center; gap: 6px; padding-top: 0.85rem !important;
+}
+.nav-group-label::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+.nav-group-label.grp-overview { color: #38BDF8 !important; }
+.nav-group-label.grp-sales { color: #34D399 !important; }
+.nav-group-label.grp-mes { color: #FBBF24 !important; }
+.nav-group-label.grp-wh { color: #E879F9 !important; }
+.nav-group-label.grp-sys { color: #FB923C !important; }
+html[data-jsv-theme="candy"] .nav-group-label.grp-overview { color: #0284C7 !important; }
+html[data-jsv-theme="candy"] .nav-group-label.grp-sales { color: #059669 !important; }
+html[data-jsv-theme="candy"] .nav-group-label.grp-mes { color: #D97706 !important; }
+html[data-jsv-theme="candy"] .nav-group-label.grp-wh { color: #A21CAF !important; }
+html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !important; }
+#viewTitle {
+  font-weight: 800 !important; font-size: 1.18rem !important; letter-spacing: -0.01em;
+  background: linear-gradient(90deg, #1D4ED8 0%, #4F46E5 55%, #7C3AED 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+.card-jsv > h5, .card-jsv > h6, .card-jsv > div > h5, .card-jsv > div > h6 {
+  font-weight: 800 !important; color: #1E3A8A; letter-spacing: -0.01em;
+  border-left: 4px solid #3B82F6; padding-left: 9px; line-height: 1.3;
+}
+.card-jsv h6.text-success, .card-jsv h6.text-success-emphasis { border-left-color: #10B981 !important; color: #047857 !important; }
+.card-jsv h6.text-info-emphasis { border-left-color: #06B6D4 !important; color: #0E7490 !important; }
+.card-jsv h6.text-warning, .card-jsv h6.text-warning-emphasis { border-left-color: #F59E0B !important; color: #B45309 !important; }
+.card-jsv h6.text-danger { border-left-color: #EF4444 !important; color: #B91C1C !important; }
+.view-section .form-label.fw-semibold, .view-section .form-label.fw-bold {
+  font-weight: 700 !important; color: #1E3A8A;
+}
+.view-section .form-label.text-success { color: #047857 !important; }
+.view-section .form-label.text-danger { color: #B91C1C !important; }
+.view-section .form-label.text-primary { color: #1D4ED8 !important; }
+.view-section table thead th {
+  font-weight: 700 !important; color: #1E3A8A;
+}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 </head>
@@ -884,10 +938,10 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <div class="app-shell d-none" id="appShell">
 <aside class="sidebar" id="sidebar" aria-label="เมนูหลักระบบผลิต">
 <nav class="nav flex-column nav-scroll" id="sideNav">
-<div class="nav-group-label">OVERVIEW &amp; APPROVAL</div>
+<div class="nav-group-label grp-overview">OVERVIEW &amp; APPROVAL</div>
 <a class="nav-link active" data-view="dashboard" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('dashboard')"><i class="bi bi-speedometer2"></i><span class="nav-label">แดชบอร์ด</span></a>
 <a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_SUP" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
-<div class="nav-group-label">SALES &amp; CRM</div>
+<div class="nav-group-label grp-sales">SALES &amp; CRM</div>
 <a class="nav-link" data-view="sales_dash" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_dash')"><i class="bi bi-graph-up-arrow"></i><span class="nav-label">แดชบอร์ดฝ่ายขาย</span></a>
 <a class="nav-link" data-view="price_list" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('price_list')"><i class="bi bi-tags-fill"></i><span class="nav-label">ราคาขายอัพเดท</span></a>
 <a class="nav-link" data-view="quotations" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('quotations')"><i class="bi bi-file-earmark-text-fill"></i><span class="nav-label">ใบเสนอราคา</span></a>
@@ -895,16 +949,16 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <a class="nav-link" data-view="sample" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES,PROD_SUP" onclick="switchView('sample')"><i class="bi bi-gift"></i><span class="nav-label">ขออนุมัติตัวอย่าง</span></a>
 <a class="nav-link" data-view="my_customers" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_customers')"><i class="bi bi-building-check"></i><span class="nav-label">ลูกค้าของฉัน</span></a>
 <a class="nav-link" data-view="my_items" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_items')"><i class="bi bi-box-seam"></i><span class="nav-label">ItemDetails ของฉัน</span></a>
-<div class="nav-group-label">PRODUCTION MES</div>
+<div class="nav-group-label grp-mes">PRODUCTION MES</div>
 <a class="nav-link" data-view="planning" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP" onclick="switchView('planning')"><i class="bi bi-calendar2-week"></i><span class="nav-label">1. วางแผน &amp; ใบสั่งผลิต (JOB)</span> <span id="sbBadge-planning" class="badge rounded-pill bg-info text-dark ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="daily_resin_req" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('daily_resin_req')"><i class="bi bi-send-plus"></i><span class="nav-label">2. แจ้งเบิก &amp; ผสมเม็ดพลาสติก</span> <span id="sbBadge-daily_resin_req" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="jumbo_daily" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('jumbo_daily')"><i class="bi bi-disc-fill"></i><span class="nav-label">3. จัมโบ้รายวัน &amp; สต็อกจัมโบ้</span></a>
 <a class="nav-link" data-view="rewind" data-group="Production MES" data-roles="ADMIN,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('rewind')"><i class="bi bi-arrow-repeat"></i><span class="nav-label">4. กรอ / สลิต &amp; LOT</span></a>
-<div class="nav-group-label">WAREHOUSE &amp; REPORTS</div>
+<div class="nav-group-label grp-wh">WAREHOUSE &amp; REPORTS</div>
 <a class="nav-link" data-view="transfer" data-group="Warehouse &amp; IMS" data-roles="ADMIN,PROD_MGR,PROD_SUP,PLANNER" onclick="switchView('transfer')"><i class="bi bi-truck"></i><span class="nav-label">ส่งมอบเข้าคลัง (IMS)</span> <span id="sbBadge-transfer" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
-<div class="nav-group-label">SYSTEM &amp; MASTER</div>
-<a class="nav-link" data-view="master" data-group="System" data-roles="ADMIN,EXECUTIVE,PLANNER" onclick="switchView('master')"><i class="bi bi-database"></i><span class="nav-label">ข้อมูลสินค้า (Master Data)</span></a>
+<div class="nav-group-label grp-sys">SYSTEM &amp; MASTER</div>
+<a class="nav-link" data-view="master" data-group="System" data-roles="ADMIN,EXECUTIVE" onclick="switchView('master')"><i class="bi bi-database"></i><span class="nav-label">ข้อมูลสินค้า (Master Data)</span></a>
 <a class="nav-link" data-view="users" data-group="System" data-roles="ADMIN" onclick="switchView('users')"><i class="bi bi-people-fill"></i><span class="nav-label">จัดการพนักงาน &amp; สิทธิ์</span></a>
 <a class="nav-link" data-view="reliability" data-group="System" data-roles="ADMIN" onclick="switchView('reliability')"><i class="bi bi-hdd-rack"></i><span class="nav-label">สำรองข้อมูล &amp; ระบบ</span></a>
 </nav>
@@ -1473,6 +1527,9 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <i class="bi bi-list-task"></i> 3. ตารางคิวผสมใช้เม็ดรายวัน <span id="rmQueueTodayBadge" class="badge bg-primary ms-1 d-none">0</span>
 </button>
 </div>
+<button type="button" class="btn btn-success btn-sm fw-bold shadow-sm px-3" onclick="openRegrindReceiptModal()">
+<i class="bi bi-recycle me-1"></i>รับเข้าเม็ดบดรายวัน (กก.)
+</button>
 </div>
 
 <!-- SUB-TAB 1: DAILY RESIN REQUISITIONS (DRR) -->
@@ -1998,9 +2055,12 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <div class="card-jsv p-0 mb-3 border-start border-4 border-primary overflow-hidden" id="rwFormCard">
 <div id="rwFormHeaderBar" class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-bottom" style="background:#EFF6FF;">
 <h6 class="fw-bold mb-0 text-primary" id="rwFormHeadingWrap"><i class="bi bi-clipboard2-check me-1"></i> <span id="rwFormHeading">บันทึกผลกรอ / สลิต &amp; ออก Finished LOT</span></h6>
+<div class="d-flex flex-wrap align-items-center gap-2">
+<button type="button" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onclick="openShiftScrapSummaryModal()"><i class="bi bi-clipboard-data me-1"></i>สรุป Scrap / ตกเกรดประจำกะ</button>
 <div class="btn-group btn-group-sm" role="group" aria-label="เลือกโหมดบันทึกผลผลิต">
 <button type="button" id="btnRwModeRewind" class="btn btn-primary fw-semibold" onclick="setRewindEntryMode('REWIND_SLIT')"><i class="bi bi-arrow-repeat me-1"></i>กรอ / สลิต (ใช้ Jumbo)</button>
 <button type="button" id="btnRwModeDirect" class="btn btn-outline-success fw-semibold" onclick="setRewindEntryMode('DIRECT_BLOW')"><i class="bi bi-lightning-charge-fill me-1"></i>เป่าจบหน้าเครื่อง (ไม่ใช้ Jumbo)</button>
+</div>
 </div>
 </div>
 <div class="p-3">
@@ -7230,6 +7290,29 @@ openManageProdEmployeesModal();
 } catch (err) { Swal.fire('ลบไม่สำเร็จ', (err && err.message) || String(err), 'error'); }
 }
 
+function buildWorkerAvatarHtml_(empName, idx, isSelected) {
+const palettes = [
+  ['#3B82F6', '#06B6D4'],
+  ['#10B981', '#059669'],
+  ['#8B5CF6', '#EC4899'],
+  ['#F97316', '#EF4444'],
+  ['#F59E0B', '#D97706'],
+  ['#0EA5E9', '#6366F1'],
+  ['#EC4899', '#F43F5E'],
+  ['#14B8A6', '#2563EB']
+];
+const nm = String(empName || '').trim();
+let h = Number(idx || 0);
+for (let i = 0; i < nm.length; i++) h = (h * 31 + nm.charCodeAt(i)) & 0x7fffffff;
+const pal = palettes[Math.abs(h) % palettes.length];
+const isFemale = /^(นาง|น\.ส\.|นางสาว|คุณหญิง|ms\.|mrs\.)/i.test(nm);
+const svg = isFemale
+  ? '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M7.5 10.5C7.5 7.4 9.4 5.2 12 5.2C14.6 5.2 16.5 7.4 16.5 10.5C16.5 11.7 16 12.8 15.5 13.4H8.5C8 12.8 7.5 11.7 7.5 10.5Z" fill="#FEF3C7"/><circle cx="12" cy="9.5" r="3.1" fill="#FFFFFF"/><path d="M6 19.2C6.3 15.9 8.8 14 12 14C15.2 14 17.7 15.9 18 19.2H6Z" fill="#FFFFFF" fill-opacity="0.95"/></svg>'
+  : '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="8.6" r="3.4" fill="#FFFFFF"/><path d="M5.6 19.4C6 15.8 8.6 13.6 12 13.6C15.4 13.6 18 15.8 18.4 19.4H5.6Z" fill="#FFFFFF" fill-opacity="0.96"/><path d="M9.6 14.1L12 16.3L14.4 14.1" stroke="#DBEAFE" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const chk = isSelected ? '<span class="jsv-worker-avatar-chk"><i class="bi bi-check-lg"></i></span>' : '';
+return `<span class="jsv-worker-avatar" style="background:linear-gradient(135deg,${pal[0]},${pal[1]});">${svg}${chk}</span>`;
+}
+
 function renderRewindWorkerChips_() {
 const host = document.getElementById('rwWorkersChips');
 const hiddenSel = document.getElementById('rwWorkers');
@@ -7241,11 +7324,11 @@ host.innerHTML = '<span class="small text-muted">ไม่พบรายชื�
 return;
 }
 const selSet = window._rwSelectedWorkers || new Set();
-host.innerHTML = emps.map(emp => {
+host.innerHTML = emps.map((emp, idx) => {
 const id = String(emp.EmployeeID || '');
 const active = selSet.has(id);
 return `<button type="button" class="jsv-worker-chip ${active ? 'selected' : ''}" onclick="toggleRewindWorkerChip_('${esc(id)}')">
-<i class="bi ${active ? 'bi-check-circle-fill' : 'bi-plus-circle'}"></i> ${esc(emp.EmployeeName)}
+${buildWorkerAvatarHtml_(emp.EmployeeName, idx, active)}<span>${esc(emp.EmployeeName)}</span>
 </button>`;
 }).join('');
 if (hiddenSel) {
@@ -7290,7 +7373,140 @@ if (window._rwPendingScanPayload && window._rwPendingScanPayload.progress && Str
 const afterRem = Math.max(0, Number(window._rwPendingScanPayload.progress.remainingRolls || 0) - good);
 parts.push(`คงเหลือเป้าหมาย JOB หลังบันทึก: <strong class="${afterRem === 0 ? 'text-success' : 'text-primary'}">${afterRem.toLocaleString('th-TH')} ม้วน</strong>`);
 }
-box.innerHTML = `<i class="bi bi-check2-square text-primary me-1"></i>${parts.join(' &nbsp;|&nbsp; ')}`;
+// Real-Time Mass Balance check against selected Jumbo remaining kg (Fix #5)
+let mbBadge = '';
+if (window._rwEntryMode !== 'DIRECT_BLOW') {
+const jSel = document.getElementById('rwJumbo');
+const opt = jSel ? Array.from(jSel.options).find(o => o.value === jSel.value) : null;
+const mRem = opt ? String(opt.text).match(/(\d+(?:\.\d+)?)\s*กก/) : null;
+const jRemKg = mRem ? Number(mRem[1]) : 0;
+if (jRemKg > 0 && totalKg > 0) {
+const usedTotal = totalKg + scrap;
+const remainAfter = Number((jRemKg - usedTotal).toFixed(2));
+const yieldPct = Math.min(100, (totalKg / Math.max(0.01, usedTotal)) * 100);
+mbBadge = ` &nbsp;|&nbsp; <span class="badge ${off === 0 && scrap === 0 && totalKg >= 20 ? 'bg-warning text-dark' : 'bg-success-subtle text-success'}">สมดุลมวลสาร: คงเหลือจัมโบ้ ≈ ${Math.max(0, remainAfter).toFixed(2)} กก. (Yield ${yieldPct.toFixed(1)}%)${off === 0 && scrap === 0 && totalKg >= 20 ? ' · ยังไม่ได้กรอก Scrap/ตกเกรด' : ''}</span>`;
+}
+}
+box.innerHTML = `<i class="bi bi-check2-square text-primary me-1"></i>${parts.join(' &nbsp;|&nbsp; ')}${mbBadge}`;
+}
+
+async function openRegrindReceiptModal() {
+try {
+const res = await callApi('getRegrindReceipts', { limit: 30 });
+const items = (res && res.items) || [];
+const sum = (res && res.summary) || { totalInputKg: 0, totalOutputKg: 0, totalLossKg: 0, avgLossPct: 0 };
+const rowsHtml = items.length
+  ? items.slice(0, 12).map(r => `<tr><td class="font-monospace">${esc(r.ReceiptDate || '')}</td><td>${esc(r.ShiftCode || '')}</td><td>${esc(r.MaterialGrade || '')}</td><td class="text-end">${Number(r.InputScrapKg || 0).toFixed(2)}</td><td class="text-end fw-bold text-success">${Number(r.OutputRegrindKg || 0).toFixed(2)}</td><td class="text-end text-danger">${Number(r.GrindingLossPct || 0).toFixed(1)}%</td><td>${esc(r.RecordedBy || '')}</td></tr>`).join('')
+  : '<tr><td colspan="7" class="text-center text-muted py-2">ยังไม่มีประวัติรับเข้าเม็ดบด</td></tr>';
+
+window._updateRgLossPreview_ = () => {
+const inp = Number((document.getElementById('rgInKg') || {}).value || 0);
+const out = Number((document.getElementById('rgOutKg') || {}).value || 0);
+const el = document.getElementById('rgLossPreview');
+if (!el) return;
+if (out <= 0) { el.innerHTML = 'กรอกน้ำหนักเม็ดบดที่ได้จริง (กก.) เพื่อเติมเข้าสต็อก REGRIND'; return; }
+const useIn = inp > 0 ? inp : out;
+const loss = Math.max(0, useIn - out);
+const pct = useIn > 0 ? ((loss / useIn) * 100) : 0;
+el.innerHTML = `เติมสต็อก <strong class="text-success">+${out.toFixed(2)} กก.</strong> เข้าถังเม็ดบด (REGRIND) &nbsp;|&nbsp; สูญเสียจากการบด: <strong class="${pct > 15 ? 'text-danger' : 'text-primary'}">${loss.toFixed(2)} กก. (${pct.toFixed(1)}%)</strong>`;
+};
+
+const r = await Swal.fire({
+title: '<i class="bi bi-recycle text-success me-1"></i> บันทึกรับเข้าเม็ดบดรายวัน (Regrind — กก.)',
+width: 760,
+html: `<div class="text-start small row g-2">
+<div class="col-12 p-2 rounded bg-success bg-opacity-10 border border-success-subtle d-flex flex-wrap justify-content-between gap-2">
+<span><strong class="text-success">ยอดสะสมเม็ดบดรับเข้า:</strong> ${Number(sum.totalOutputKg || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} กก.</span>
+<span><strong>เศษเข้าบดสะสม:</strong> ${Number(sum.totalInputKg || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} กก. (Loss เฉลี่ย ${Number(sum.avgLossPct || 0).toFixed(1)}%)</span>
+</div>
+<div class="col-6 col-md-3"><label class="form-label fw-bold mb-1">วันที่บดเสร็จ *</label><input type="date" id="rgDate" class="form-control form-control-sm" value="${todayStr()}"></div>
+<div class="col-6 col-md-3"><label class="form-label fw-bold mb-1">กะผลิต</label><select id="rgShift" class="form-select form-select-sm"><option value="SHIFT-A">กะเช้า (SHIFT-A)</option><option value="SHIFT-B">กะดึก (SHIFT-B)</option><option value="DAILY">สรุปรวมประจำวัน</option></select></div>
+<div class="col-6 col-md-3"><label class="form-label fw-bold mb-1">นน.เศษเข้าบด (กก.)</label><input type="number" step="0.01" min="0" id="rgInKg" class="form-control form-control-sm text-end" placeholder="เช่น 55.00" oninput="window._updateRgLossPreview_()"></div>
+<div class="col-6 col-md-3"><label class="form-label fw-bold text-success mb-1">นน.เม็ดบดที่ได้ (กก.) *</label><input type="number" step="0.01" min="0.01" id="rgOutKg" class="form-control form-control-sm text-end fw-bold border-success" placeholder="เช่น 50.00" oninput="window._updateRgLossPreview_()"></div>
+<div class="col-12 col-md-5"><label class="form-label fw-bold mb-1">ชนิด / เกรดเม็ดบด</label><select id="rgGrade" class="form-select form-select-sm"><option value="เม็ดบดใส (LLDPE Regrind)">เม็ดบดใส (LLDPE Regrind)</option><option value="เม็ดบดขุ่น / ผสมสี">เม็ดบดขุ่น / ผสมสี</option><option value="เม็ดบดม้วนตกเกรด">เม็ดบดม้วนตกเกรด</option></select></div>
+<div class="col-12 col-md-7"><label class="form-label fw-bold mb-1">หมายเหตุ (เช่น เครื่องบด / ล็อตเศษ)</label><input type="text" id="rgNote" class="form-control form-control-sm" placeholder="เช่น เศษขอบตัดสลิต + หัวท้ายม้วนจัมโบ้"></div>
+<div class="col-12"><div id="rgLossPreview" class="p-2 rounded bg-light border small text-muted">กรอกน้ำหนักเม็ดบดที่ได้จริง (กก.) เพื่อเติมเข้าสต็อก REGRIND</div></div>
+<div class="col-12 mt-2"><div class="fw-bold text-primary mb-1">ประวัติรับเข้าเม็ดบดล่าสุด</div>
+<div class="table-responsive" style="max-height:170px;overflow:auto;"><table class="table table-sm table-bordered mb-0" style="font-size:11.5px;"><thead class="table-light"><tr><th>วันที่</th><th>กะ</th><th>เกรด</th><th class="text-end">เข้าบด(กก.)</th><th class="text-end">ได้เม็ดบด(กก.)</th><th class="text-end">Loss%</th><th>ผู้บันทึก</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+</div></div>`,
+showCancelButton: true,
+confirmButtonText: 'บันทึกรับเข้าสต็อกเม็ดบด (กก.)',
+confirmButtonColor: '#059669',
+cancelButtonText: 'ปิด',
+preConfirm: () => {
+const outKg = Number((document.getElementById('rgOutKg') || {}).value || 0);
+if (outKg <= 0) { Swal.showValidationMessage('กรุณาระบุน้ำหนักเม็ดบดที่ได้จริง (กก.) มากกว่า 0'); return false; }
+return {
+receiptDate: (document.getElementById('rgDate') || {}).value || todayStr(),
+shiftCode: (document.getElementById('rgShift') || {}).value || 'SHIFT-A',
+inputScrapKg: Number((document.getElementById('rgInKg') || {}).value || 0),
+outputRegrindKg: outKg,
+materialGrade: (document.getElementById('rgGrade') || {}).value || 'เม็ดบดใส (LLDPE Regrind)',
+note: String((document.getElementById('rgNote') || {}).value || '').trim()
+};
+}
+});
+if (!r.isConfirmed || !r.value) return;
+await JSV_ASYNC_SAVE.run({
+key: 'recordRegrindReceipt',
+action: 'recordRegrindReceipt',
+payload: r.value,
+successTitle: 'บันทึกรับเข้าเม็ดบดเรียบร้อย',
+successText: (d) => `เลขที่ ${d.receiptNo || ''} — เติมเข้าสต็อก REGRIND +${Number(r.value.outputRegrindKg).toFixed(2)} กก. แล้ว`,
+refresh: () => { if (typeof loadResinMixingHub === 'function') loadResinMixingHub(true); }
+});
+} catch (err) {
+Swal.fire('ไม่สามารถเปิดหน้าต่างรับเข้าเม็ดบดได้', (err && err.message) || String(err), 'error');
+}
+}
+
+async function openShiftScrapSummaryModal() {
+const r = await Swal.fire({
+title: '<i class="bi bi-clipboard-data text-warning me-1"></i> สรุปยอด Scrap / ม้วนตกเกรดประจำกะ',
+width: 600,
+html: `<div class="text-start small row g-2">
+<div class="col-12 p-2 rounded bg-warning bg-opacity-10 border border-warning-subtle text-dark">ใช้สำหรับหัวหน้ากะชั่งรวมถุงเศษ (Scrap) และนับม้วนตกเกรดตอนจบกะ กรณีพนักงานหน้าเครื่องไม่ได้แยกชั่งทีละม้วน — ระบบจะส่งยอดเชื่อมเข้าสมดุลมวลสารและระบบต้นทุนอัตโนมัติ</div>
+<div class="col-6"><label class="form-label fw-bold mb-1">วันที่ผลิต *</label><input type="date" id="ssDate" class="form-control form-control-sm" value="${todayStr()}"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">กะผลิต *</label><select id="ssShift" class="form-select form-select-sm"><option value="SHIFT-A">กะเช้า (SHIFT-A)</option><option value="SHIFT-B">กะดึก (SHIFT-B)</option></select></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">เครื่องจักร / แผนก</label><input type="text" id="ssMachine" class="form-control form-control-sm" value="ALL" placeholder="เช่น SLIT-1, RW-1 หรือ ALL"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">อ้างอิงเลข JOB (ถ้ามี)</label><input type="text" id="ssJobNo" class="form-control form-control-sm" placeholder="เช่น JOB-202612-0001"></div>
+<div class="col-4"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap รวม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">ม้วนตกเกรด (ม้วน)</label><input type="number" min="0" id="ssOffRolls" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">นน.ม้วนตกเกรด (กก.)</label><input type="number" step="0.01" min="0" id="ssOffKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">การจัดการต่อ (Disposition)</label><select id="ssDisp" class="form-select form-select-sm"><option value="REGRIND">ส่งเข้าเครื่องบดเป็นเม็ดบด (Regrind)</option><option value="SELL_SCRAP">แยกขายเศษ Scrap</option><option value="DOWNGRADE_SALE">ขายม้วนตกเกรดราคาพิเศษ</option></select></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">หมายเหตุ</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น เศษขอบตัด + หัวท้ายจัมโบ้"></div>
+</div>`,
+showCancelButton: true,
+confirmButtonText: 'บันทึกยอด Scrap ประจำกะ',
+confirmButtonColor: '#D97706',
+cancelButtonText: 'ยกเลิก',
+preConfirm: () => {
+const scrapKg = Number((document.getElementById('ssScrapKg') || {}).value || 0);
+const offSpecRolls = Number((document.getElementById('ssOffRolls') || {}).value || 0);
+const offSpecKg = Number((document.getElementById('ssOffKg') || {}).value || 0);
+if (scrapKg <= 0 && offSpecRolls <= 0 && offSpecKg <= 0) {
+Swal.showValidationMessage('กรุณากรอกน้ำหนักเศษ Scrap หรือม้วนตกเกรดอย่างน้อย 1 ช่อง');
+return false;
+}
+return {
+recordDate: (document.getElementById('ssDate') || {}).value || todayStr(),
+shiftCode: (document.getElementById('ssShift') || {}).value || 'SHIFT-A',
+machineCode: String((document.getElementById('ssMachine') || {}).value || 'ALL').trim(),
+jobNo: String((document.getElementById('ssJobNo') || {}).value || '').trim(),
+scrapKg, offSpecRolls, offSpecKg,
+disposition: (document.getElementById('ssDisp') || {}).value || 'REGRIND',
+remark: String((document.getElementById('ssRemark') || {}).value || '').trim()
+};
+}
+});
+if (!r.isConfirmed || !r.value) return;
+await JSV_ASYNC_SAVE.run({
+key: 'recordShiftScrapSummary',
+action: 'recordShiftScrapSummary',
+payload: r.value,
+successTitle: 'บันทึกยอด Scrap / ตกเกรดประจำกะเรียบร้อย',
+successText: (d) => `รวมน้ำหนักของเสีย ${Number(d.totalWeightKg || 0).toFixed(2)} กก. เชื่อมเข้าสมดุลมวลสารและระบบต้นทุนแล้ว`
+});
 }
 
 window._rwExtraJumbos = [];
@@ -7375,6 +7591,23 @@ if (!rwJobVal) return Swal.fire('กรุณาเลือกใบสั่�
 if (!isDirect && !rwJumboVal) return Swal.fire('กรุณาเลือก Jumbo LOT', 'เลือก Jumbo LOT ที่ใช้กรอ หรือสลับเป็นโหมด “เป่าจบหน้าเครื่อง”', 'warning');
 if (!rwMachineVal) return Swal.fire('กรุณาเลือกเครื่องจักร', isDirect ? 'ระบุเครื่องเป่า (EXT) ที่ผลิตจริง' : 'ระบุเครื่องกรอ/สลิตที่ผลิตจริงเพื่ออัปเดตใบ JOB', 'warning');
 if (!rwShiftVal) return Swal.fire('กรุณาเลือกกะผลิต', 'ระบุกะที่ผลิตจริงเพื่ออัปเดตใบ JOB', 'warning');
+
+// Mass balance prompt if operator leaves both OffSpec & Scrap at 0 on a substantial batch (Fix #5)
+const rwGoodChk = Math.max(0, Number((document.getElementById('rwGoodRolls') || {}).value || 0));
+const rwOffChk = Math.max(0, Number((document.getElementById('rwOffRolls') || {}).value || 0));
+const rwScrapChk = Math.max(0, Number((document.getElementById('rwScrap') || {}).value || 0));
+const rwAvgChk = Math.max(0, Number((document.getElementById('rwAvgWt') || {}).value || 0));
+if (rwOffChk === 0 && rwScrapChk === 0 && (rwGoodChk * rwAvgChk >= 20 || rwGoodChk >= 12)) {
+const askMb = await Swal.fire({
+icon: 'warning',
+title: 'ยืนยันสมดุลมวลสาร (ยังไม่ได้กรอก Scrap / ม้วนตกเกรด)',
+html: '<div class="small text-start">รอบผลิตนี้ช่อง <strong>ม้วนตกเกรด = 0</strong> และ <strong>เศษ/Scrap = 0 กก.</strong><br>หากชั่งเศษรวมตอนจบกะ สามารถกดยืนยันเพื่อบันทึกม้วนดีไปก่อน แล้วให้หัวหน้ากะกด <strong>“สรุป Scrap / ตกเกรดประจำกะ”</strong> ภายหลังได้ครับ</div>',
+showCancelButton: true,
+confirmButtonText: 'ยืนยันบันทึก (ไม่มีเศษ / ชั่งรวมจบกะ)',
+cancelButtonText: 'กลับไปกรอก Scrap / ม้วนตกเกรด'
+});
+if (!askMb.isConfirmed) return;
+}
 
 const extraJumbos = (!isDirect && Array.isArray(window._rwExtraJumbos)) ? window._rwExtraJumbos.filter(x => x && String(x.jumboLot || '').trim()) : [];
 const jumboSplits = (!isDirect && extraJumbos.length > 0)
@@ -7797,13 +8030,43 @@ _PLT_LIST = [];
 }
 
 const modalEl = document.getElementById('modalLabelPrintStudio');
-if (modalEl && modalEl.parentNode !== document.body) document.body.appendChild(modalEl);
+if (modalEl) document.body.appendChild(modalEl);
 switchLabelStudioTab(defaultTab || 'BOX');
 if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
 } catch (err) {
 Swal.fire('โหลดข้อมูลพิมพ์ไม่สำเร็จ', (err && err.message) || String(err), 'error');
 }
 }
+// Global Bootstrap Nested Modal Stacking Manager (Fix #1: prevents Label Studio & nested modals from hiding behind detail popup)
+(function installNestedModalStacker_() {
+  if (window.__jsvNestedModalStackerReady) return;
+  window.__jsvNestedModalStackerReady = true;
+  document.addEventListener('show.bs.modal', function(ev) {
+    const el = ev.target;
+    if (!el || !el.classList || !el.classList.contains('modal')) return;
+    const openOthers = Array.from(document.querySelectorAll('.modal.show')).filter(m => m !== el);
+    if (openOthers.length > 0) {
+      const topZ = openOthers.reduce((mx, m) => Math.max(mx, Number(getComputedStyle(m).zIndex) || 1055), 1055);
+      const nextZ = topZ + 20;
+      el.style.zIndex = String(nextZ);
+      el.dataset.jsvStackedZ = String(nextZ);
+      setTimeout(function() {
+        const backs = document.querySelectorAll('.modal-backdrop');
+        if (backs.length > 0) backs[backs.length - 1].style.zIndex = String(nextZ - 5);
+      }, 0);
+    }
+  });
+  document.addEventListener('hidden.bs.modal', function(ev) {
+    const el = ev.target;
+    if (el && el.dataset && el.dataset.jsvStackedZ) {
+      el.style.zIndex = '';
+      delete el.dataset.jsvStackedZ;
+    }
+    if (document.querySelectorAll('.modal.show').length > 0) {
+      document.body.classList.add('modal-open');
+    }
+  });
+})();
 function switchLabelStudioTab(tab) {
 if (tab === 'PALLET' && _LBL_STUDIO_DATA && _LBL_STUDIO_DATA.job && _LBL_STUDIO_DATA.job.JobID) {
 const modalEl = document.getElementById('modalLabelPrintStudio');
@@ -8376,100 +8639,42 @@ return `แกน ${m[1]} นิ้ว` + (m[2] ? ` (${m[2]} ซม.)` : '');
 return effCode ? String(effCode) : '-';
 }
 
-async function openMultiPalletPrintModal(jobId) {
-const data = await callApi('getPrintableJob', { jobId });
-const j = data && data.job;
-if (!j) return Swal.fire('ไม่พบข้อมูลใบสั่งผลิต', '', 'warning');
-const tpl = getPrintTpl_('PALLET');
-const targetQty = Math.max(1, Number(j.TargetQuantity || 1));
-const rpc = Math.max(1, Number(j.RollsPerCarton || (j.TargetCartons > 0 ? Math.round(targetQty / j.TargetCartons) : 6) || 6));
-const wtPerRoll = Number(j.GrossWeightKg || 0) || (Number(j.NetFilmWeightKg || 0) + Number(j.CoreWeightKg || 0));
-const defaultPerPallet = targetQty <= 120 ? targetQty : (rpc * 20);
-const specialNoteInit = String(j.ProductionNote || j.ProductionRemark || '').trim();
-
-const calcPallets = (tot, per) => {
-const t = Math.max(1, Math.round(Number(tot || 1)));
-const p = Math.max(1, Math.round(Number(per || 1)));
-const cnt = Math.ceil(t / p);
-const list = [];
-let rem = t;
-for (let i = 1; i <= cnt; i++) {
-const qty = Math.min(p, rem);
-rem -= qty;
-const cr = formatCartonRemainderText_(qty, rpc);
-list.push({
-no: i, totalPallets: cnt, rolls: qty, fullCartons: cr.fullCartons, remRolls: cr.remRolls,
-cartonText: cr.text, weight: (qty * wtPerRoll).toFixed(2), isFull: qty === p
-});
-}
-return list;
-};
-
-window._updateMultiPalletPreviewText_ = () => {
-const tot = Number((document.getElementById('mpTotalRolls') || {}).value || targetQty);
-const per = Number((document.getElementById('mpPerPallet') || {}).value || defaultPerPallet);
-const list = calcPallets(tot, per);
-const el = document.getElementById('mpLiveSummary');
-if (!el) return;
-const fullCnt = list.filter(x => x.isFull).length;
-const partCnt = list.length - fullCnt;
-const lines = list.map(x => `<div class="d-flex justify-content-between py-1 border-bottom"><span><strong>พาเลท ${x.no}/${x.totalPallets}</strong> ${x.isFull ? '<span class="badge bg-success-subtle text-success">เต็มเลท</span>' : '<span class="badge bg-warning text-dark">พาเลทเศษ</span>'}${x.remRolls > 0 ? ` <span class="badge bg-danger-subtle text-danger">เศษ ${x.remRolls} ม้วน</span>` : ''}</span><span class="tabular-nums"><strong>${x.rolls} ม้วน</strong> (${esc(x.cartonText)}) · ${x.weight} กก.</span></div>`).join('');
-el.innerHTML = `<div class="fw-bold text-primary mb-1">ทั้งหมด ${list.length} ใบ (${fullCnt} เต็มพาเลท${partCnt ? ' + ' + partCnt + ' พาเลทเศษ' : ''})</div><div style="max-height:170px;overflow:auto;">${lines}</div>`;
-};
-
-const r = await Swal.fire({
-target: document.querySelector('.modal.show') || 'body',
-title: `พิมพ์ใบติดพาเลทหลายพาเลท (${esc(j.JOBNumber)})`,
-width: 620,
-html: `<div class="text-start small row g-2">
-<div class="col-12 p-2 rounded bg-light border"><strong>${esc(formatSkuItemUI(j.Barcode, j.ItemCode))}</strong> — ${esc(j.ItemName || j.Specification || '')} | ลูกค้า: <strong>${esc(j.CustomerName || '-')}</strong> | บรรจุ <strong>${rpc} ม้วน/ลัง</strong></div>
-<div class="col-6"><label class="form-label fw-semibold mb-1">จำนวนม้วนรวมที่จะพิมพ์ *</label><input type="number" id="mpTotalRolls" class="form-control form-control-sm fw-bold" min="1" value="${targetQty}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()" onkeyup="window._updateMultiPalletPreviewText_()"></div>
-<div class="col-6"><label class="form-label fw-semibold mb-1">จำนวนม้วนต่อ 1 พาเลทมาตรฐาน *</label><input type="number" id="mpPerPallet" class="form-control form-control-sm fw-bold" min="1" value="${defaultPerPallet}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()" onkeyup="window._updateMultiPalletPreviewText_()"></div>
-<div class="col-12"><label class="form-label fw-semibold mb-1">ข้อกำหนดพิเศษการผลิต (แสดงบนทุกใบพาเลท)</label><input type="text" id="mpSpecialNote" class="form-control form-control-sm" value="${esc(specialNoteInit)}" placeholder="เช่น พันฟิล์มกันฝุ่น 2 ชั้น / ติดสติกเกอร์ลูกค้าทุกกล่อง"></div>
-<div class="col-12"><div id="mpLiveSummary" class="p-2 rounded border bg-white small"></div></div>
-</div>`,
-didOpen: () => {
-const c = Swal.getContainer();
-if (c) c.style.zIndex = '2000';
-window._updateMultiPalletPreviewText_();
-const inp = document.getElementById('mpTotalRolls');
-if (inp) { inp.focus(); inp.select(); }
-},
-showCancelButton: true,
-confirmButtonText: '<i class="bi bi-printer-fill me-1"></i>พิมพ์ใบติดพาเลททั้งหมด',
-cancelButtonText: 'ยกเลิก',
-preConfirm: () => ({
-totalRolls: Number(document.getElementById('mpTotalRolls').value || targetQty),
-perPallet: Number(document.getElementById('mpPerPallet').value || defaultPerPallet),
-specialNote: document.getElementById('mpSpecialNote').value.trim()
-})
-});
-if (!r.isConfirmed || !r.value) return;
-
-const pallets = calcPallets(r.value.totalRolls, r.value.perPallet);
+function renderPalletTagsPrintWindow_(j, tpl, pallets, specialNote, transferNo, shiftCode) {
 const netPerRoll = Number(j.NetFilmWeightKg || 0);
 const grossPerRoll = Number(j.GrossWeightKg || 0) || (netPerRoll + Number(j.CoreWeightKg || 0));
 const displayUnitNet = netPerRoll > 0 ? netPerRoll : grossPerRoll;
 const paper = tpl.paperSize === 'A4' ? 'A4' : 'A5';
 const isA5 = paper === 'A5';
 const fs = Number(tpl.fontSizePx || (isA5 ? 12 : 13.5));
+const trfTag = String(transferNo || '').trim();
+const shTxt = String(shiftCode || j.ShiftCode || '').trim();
 const pagesHtml = pallets.map(p => {
-const qrHtml = tpl.showQr !== false ? buildQrSvgHtml_(`${j.JOBNumber}|PLT-${p.no}/${p.totalPallets}`, isA5 ? 3 : 4) : '';
-const netTotalWt = (p.rolls * displayUnitNet).toFixed(2);
-const remBadge = p.remRolls > 0 ? `<div style="padding:5px 10px;background:#FEF2F2;border:2px solid #DC2626;color:#991B1B;border-radius:6px;font-weight:800;font-size:${fs}px;text-align:center;">⚠ มีม้วนเศษ ${p.remRolls} ม้วน</div>` : '';
-const spNoteHtml = r.value.specialNote ? `<div style="padding:5px 10px;background:#FEF9C3;border:1.5px solid #D97706;color:#78350F;border-radius:6px;font-size:${fs - 0.5}px;"><strong>⚠ ข้อกำหนดพิเศษการผลิต:</strong> ${esc(r.value.specialNote)}</div>` : '';
+const pNo = Number(p.no || p.PalletNo || 1);
+const pTot = Number(p.totalPallets || p.PlannedTotalPallets || 1);
+const pRolls = Number(p.rolls || p.RollsQty || 0);
+const pCartonTxt = String(p.cartonText || p.CartonsText || '');
+const pRemRolls = Number(p.remRolls || 0);
+const pFull = p.isFull !== undefined ? Boolean(p.isFull) : true;
+const pTrf = String(p.transferNo || p.TransferNo || trfTag || '').trim();
+const qrPayload = pTrf ? `${j.JOBNumber}|PLT-${pNo}/${pTot}|${pTrf}` : `${j.JOBNumber}|PLT-${pNo}/${pTot}`;
+const qrHtml = tpl.showQr !== false ? buildQrSvgHtml_(qrPayload, isA5 ? 3 : 4) : '';
+const netTotalWt = (pRolls * displayUnitNet).toFixed(2);
+const remBadge = pRemRolls > 0 ? `<div style="padding:5px 10px;background:#FEF2F2;border:2px solid #DC2626;color:#991B1B;border-radius:6px;font-weight:800;font-size:${fs}px;text-align:center;">⚠ มีม้วนเศษ ${pRemRolls} ม้วน</div>` : '';
+const spNoteVal = String(p.specialNote || p.SpecialNote || specialNote || '').trim();
+const spNoteHtml = spNoteVal ? `<div style="padding:5px 10px;background:#FEF9C3;border:1.5px solid #D97706;color:#78350F;border-radius:6px;font-size:${fs - 0.5}px;"><strong>⚠ ข้อกำหนดพิเศษการผลิต:</strong> ${esc(spNoteVal)}</div>` : '';
 const footHtml = tpl.footerNote ? `<div style="font-size:10.5px;color:#475569;font-style:italic;margin-top:3px;">${esc(tpl.footerNote)}</div>` : '';
 return `<div class="plt-page">
-<div class="plt-sheet" style="border:2.5px solid ${p.isFull ? '#0f172a' : '#d97706'};border-radius:8px;padding:${isA5 ? '5.5mm' : '10mm'};background:#fff;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;${isA5 ? 'width:196mm;height:134mm;' : ''}">
+<div class="plt-sheet" style="border:2.5px solid ${pFull ? '#0f172a' : '#d97706'};border-radius:8px;padding:${isA5 ? '5.5mm' : '10mm'};background:#fff;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;${isA5 ? 'width:196mm;height:134mm;' : ''}">
 <div>
 <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:6px;margin-bottom:8px;">
 <div>
-<div style="font-size:10px;font-weight:700;color:#475569;white-space:nowrap;">บจก. เจเอสวี อินเตอร์โปรดักส์ · ${esc(tpl.headerTitle || 'ใบติดพาเลทสินค้า')} <span style="font-family:monospace;">(${esc(tpl.docCode || 'FM-PROD-PLT-01')})</span></div>
-<div style="font-size:${isA5 ? '26px' : '32px'};font-weight:900;color:${p.isFull ? '#1d4ed8' : '#b45309'};line-height:1.05;margin-top:2px;">PALLET ${p.no} / ${p.totalPallets}</div>
+<div style="font-size:10px;font-weight:700;color:#475569;white-space:nowrap;">บจก. เจเอสวี อินเตอร์โปรดักส์ · ${esc(tpl.headerTitle || 'ใบติดพาเลทสินค้า / ใบส่งมอบเข้าคลัง')} <span style="font-family:monospace;">(${esc(tpl.docCode || 'FM-PROD-PLT-01')})</span></div>
+<div style="font-size:${isA5 ? '26px' : '32px'};font-weight:900;color:${pFull ? '#1d4ed8' : '#b45309'};line-height:1.05;margin-top:2px;">PALLET ${pNo} / ${pTot}</div>
 </div>
 <div style="text-align:right;white-space:nowrap;">
-<div style="display:inline-block;padding:3px 10px;border-radius:5px;font-weight:800;font-size:12px;${p.isFull ? 'background:#DCFCE7;color:#166534;border:1.5px solid #22C55E;' : 'background:#FEF3C7;color:#92400E;border:1.5px solid #F59E0B;'}">${p.isFull ? '✓ เต็มพาเลท' : '⚠ พาเลทเศษ (ไม่เต็มเลท)'}</div>
+<div style="display:inline-block;padding:3px 10px;border-radius:5px;font-weight:800;font-size:12px;${pFull ? 'background:#DCFCE7;color:#166534;border:1.5px solid #22C55E;' : 'background:#FEF3C7;color:#92400E;border:1.5px solid #F59E0B;'}">${pFull ? '✓ เต็มพาเลท' : '⚠ พาเลทเศษ (ไม่เต็มเลท)'}</div>
 ${tpl.showJobSo !== false ? `<div style="font-family:monospace;font-weight:700;font-size:11.5px;margin-top:3px;">${esc(j.JOBNumber)} | ${esc(j.SONumber || '-')}</div>` : ''}
+${pTrf ? `<div style="font-family:monospace;font-weight:800;font-size:11.5px;color:#047857;background:#ECFDF5;border:1px solid #10B981;border-radius:4px;padding:1px 6px;display:inline-block;margin-top:2px;">ใบโอนเข้าคลัง: ${esc(pTrf)}</div>` : ''}
 </div>
 </div>
 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;">
@@ -8477,25 +8682,25 @@ ${tpl.showJobSo !== false ? `<div style="font-family:monospace;font-weight:700;f
 ${tpl.showCustomer !== false ? `<div style="background:#EFF6FF;border:1.5px solid #2563EB;border-radius:6px;padding:6px 10px;margin-bottom:6px;"><div style="font-size:10px;font-weight:700;color:#1E40AF;">ชื่อลูกค้า (CUSTOMER)</div><div style="font-size:${isA5 ? '18px' : '22px'};font-weight:900;color:#0F172A;line-height:1.15;">${esc(j.CustomerName || '-')}</div></div>` : ''}
 <div style="padding:2px 2px;">
 <div style="font-size:${isA5 ? '17px' : '20px'};font-weight:900;color:#1D4ED8;line-height:1.2;">${esc(formatSkuItemUI(j.Barcode, j.ItemCode))} — ${esc(j.ItemName || j.Specification || '-')}</div>
-<div style="font-size:11.5px;color:#334155;margin-top:3px;"><strong>วันที่ผลิต:</strong> ${esc(formatThaiDateBE_(todayStr()))} &nbsp;|&nbsp; <strong>กำหนดส่ง:</strong> <strong style="color:#B91C1C;">${esc(formatThaiDateBE_(j.DueDate))}</strong></div>
+<div style="font-size:11.5px;color:#334155;margin-top:3px;"><strong>วันที่ผลิต:</strong> ${esc(formatThaiDateBE_(todayStr()))}${shTxt ? (' &nbsp;|&nbsp; <strong>กะ:</strong> ' + esc(shTxt)) : ''} &nbsp;|&nbsp; <strong>กำหนดส่ง:</strong> <strong style="color:#B91C1C;">${esc(formatThaiDateBE_(j.DueDate))}</strong></div>
 </div>
 </div>
-${qrHtml ? `<div style="text-align:center;flex-shrink:0;">${qrHtml}<div style="font-family:monospace;font-size:10px;font-weight:700;margin-top:2px;">PLT-${String(p.no).padStart(2, '0')}/${String(p.totalPallets).padStart(2, '0')}</div></div>` : ''}
+${qrHtml ? `<div style="text-align:center;flex-shrink:0;">${qrHtml}<div style="font-family:monospace;font-size:10px;font-weight:700;margin-top:2px;">PLT-${String(pNo).padStart(2, '0')}/${String(pTot).padStart(2, '0')}</div></div>` : ''}
 </div>
 ${tpl.showRollBreakdown !== false ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;background:#F8FAFC;border:1.5px solid #64748B;border-radius:6px;padding:8px 6px;margin-bottom:8px;">
 <div><div style="font-size:10px;color:#475569;font-weight:700;">นน.สุทธิ / ม้วน</div><div style="font-size:${isA5 ? '18px' : '21px'};font-weight:900;color:#0F172A;">${displayUnitNet.toFixed(3)} กก.</div></div>
-<div><div style="font-size:10px;color:#475569;font-weight:700;">จำนวนบนพาเลท</div><div style="font-size:${isA5 ? '18px' : '21px'};font-weight:900;color:#0F172A;">${p.rolls} ม้วน</div></div>
-<div><div style="font-size:10px;color:#475569;font-weight:700;">จำนวนลัง / เศษ</div><div style="font-size:${isA5 ? '16px' : '19px'};font-weight:900;color:${p.remRolls > 0 ? '#B91C1C' : '#1D4ED8'};">${esc(p.cartonText)}</div></div>
+<div><div style="font-size:10px;color:#475569;font-weight:700;">จำนวนบนพาเลท</div><div style="font-size:${isA5 ? '18px' : '21px'};font-weight:900;color:#0F172A;">${pRolls} ม้วน</div></div>
+<div><div style="font-size:10px;color:#475569;font-weight:700;">จำนวนลัง / เศษ</div><div style="font-size:${isA5 ? '16px' : '19px'};font-weight:900;color:${pRemRolls > 0 ? '#B91C1C' : '#1D4ED8'};">${esc(pCartonTxt)}</div></div>
 <div><div style="font-size:10px;color:#475569;font-weight:700;">นน.สุทธิรวม</div><div style="font-size:${isA5 ? '18px' : '21px'};font-weight:900;color:#15803D;">${netTotalWt} กก.</div></div>
 </div>` : ''}
-<div style="display:grid;grid-template-columns:${(r.value.specialNote && p.remRolls > 0) ? '7fr 5fr' : '1fr'};gap:8px;">
+<div style="display:grid;grid-template-columns:${(spNoteVal && pRemRolls > 0) ? '7fr 5fr' : '1fr'};gap:8px;">
 ${spNoteHtml}${remBadge}
 </div>
 ${footHtml}
 </div>
 ${tpl.showSignatures !== false ? `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;text-align:center;font-size:11px;">
-<div style="border:1px solid #94A3B8;border-radius:4px;padding:6px 8px;"><strong>QC ตรวจสอบ:</strong> ______________________ &nbsp; วันที่ ____/____/____</div>
-<div style="border:1px solid #94A3B8;border-radius:4px;padding:6px 8px;"><strong>คลัง WH-03 รับ:</strong> ____________________ &nbsp; วันที่ ____/____/____</div>
+<div style="border:1px solid #94A3B8;border-radius:4px;padding:6px 8px;"><strong>ผู้ส่งมอบ (ฝ่ายผลิต / QC):</strong> __________________ &nbsp; วันที่ ___/___/___</div>
+<div style="border:1px solid #94A3B8;border-radius:4px;padding:6px 8px;"><strong>ผู้ตรวจรับ (คลัง WH-03):</strong> __________________ &nbsp; วันที่ ___/___/___</div>
 </div>` : ''}
 </div></div>`;
 }).join('');
@@ -8509,6 +8714,171 @@ body { font-family: 'Sarabun', sans-serif; color: #0f172a; margin: 0; font-size:
 </style></head><body>${pagesHtml}</body></html>`;
 const w = window.open('', '_blank', 'width=960,height=700');
 if (w) { w.document.open(); w.document.write(printHtml); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 250); }
+}
+
+async function openMultiPalletPrintModal(jobId) {
+const [data, tagState] = await Promise.all([
+  callApi('getPrintableJob', { jobId }),
+  callApi('getJobPalletTags', { jobId }).catch(() => ({ tags: [], issuedCount: 0, nextPalletNo: 1, taggedRolls: 0, readyRollsTotal: 0 }))
+]);
+const j = data && data.job;
+if (!j) return Swal.fire('ไม่พบข้อมูลใบสั่งผลิต', '', 'warning');
+const tpl = getPrintTpl_('PALLET');
+const targetQty = Math.max(1, Number(j.TargetQuantity || 1));
+const rpc = Math.max(1, Number(j.RollsPerCarton || (j.TargetCartons > 0 ? Math.round(targetQty / j.TargetCartons) : 6) || 6));
+const wtPerRoll = Number(j.GrossWeightKg || 0) || (Number(j.NetFilmWeightKg || 0) + Number(j.CoreWeightKg || 0));
+const defaultPerPallet = targetQty <= 120 ? targetQty : (rpc * 20);
+const specialNoteInit = String(j.ProductionNote || j.ProductionRemark || '').trim();
+
+const existingTags = (tagState && Array.isArray(tagState.tags)) ? tagState.tags : [];
+const issuedCount = Number((tagState && tagState.issuedCount) || existingTags.length || 0);
+const nextPalletNo = Math.max(1, Number((tagState && tagState.nextPalletNo) || (issuedCount + 1)));
+const taggedRolls = Number((tagState && tagState.taggedRolls) || 0);
+const readyRollsTotal = Number((tagState && tagState.readyRollsTotal) || 0);
+const remainJobRolls = Math.max(0, targetQty - taggedRolls);
+const initRoundRolls = remainJobRolls > 0 ? Math.min(defaultPerPallet, remainJobRolls) : defaultPerPallet;
+
+const calcSequentialPallets = (roundRolls, perPallet) => {
+const t = Math.max(1, Math.round(Number(roundRolls || 1)));
+const p = Math.max(1, Math.round(Number(perPallet || 1)));
+const roundCnt = Math.ceil(t / p);
+const plannedTotalFromJob = Math.ceil(targetQty / p);
+const totalPlanned = Math.max(plannedTotalFromJob, nextPalletNo + roundCnt - 1);
+const list = [];
+let rem = t;
+for (let i = 0; i < roundCnt; i++) {
+const qty = Math.min(p, rem);
+rem -= qty;
+const cr = formatCartonRemainderText_(qty, rpc);
+list.push({
+no: nextPalletNo + i, totalPallets: totalPlanned, rolls: qty, fullCartons: cr.fullCartons, remRolls: cr.remRolls,
+cartonText: cr.text, weight: (qty * wtPerRoll).toFixed(2), isFull: qty === p
+});
+}
+return { list, totalPlanned };
+};
+
+window._mpQuickSetPallets_ = (nPallets) => {
+const per = Math.max(1, Number((document.getElementById('mpPerPallet') || {}).value || defaultPerPallet));
+const inp = document.getElementById('mpTotalRolls');
+if (!inp) return;
+if (nPallets === 'ALL_REM') {
+inp.value = Math.max(1, remainJobRolls > 0 ? remainJobRolls : targetQty);
+} else {
+const want = Number(nPallets) * per;
+inp.value = remainJobRolls > 0 ? Math.min(want, remainJobRolls) : want;
+}
+window._updateMultiPalletPreviewText_();
+};
+
+window._mpReprintExistingTag_ = (tagId) => {
+const found = existingTags.find(x => String(x.PalletTagID) === String(tagId));
+if (!found) return;
+const cr = formatCartonRemainderText_(Number(found.RollsQty || 0), rpc);
+renderPalletTagsPrintWindow_(j, tpl, [{
+no: Number(found.PalletNo || 1),
+totalPallets: Number(found.PlannedTotalPallets || 1),
+rolls: Number(found.RollsQty || 0),
+remRolls: cr.remRolls,
+cartonText: found.CartonsText || cr.text,
+isFull: true,
+transferNo: found.TransferNo || '',
+specialNote: found.SpecialNote || ''
+}], found.SpecialNote || '', found.TransferNo || '', found.ShiftCode || '');
+};
+
+window._updateMultiPalletPreviewText_ = () => {
+const tot = Number((document.getElementById('mpTotalRolls') || {}).value || initRoundRolls);
+const per = Number((document.getElementById('mpPerPallet') || {}).value || defaultPerPallet);
+const { list, totalPlanned } = calcSequentialPallets(tot, per);
+const el = document.getElementById('mpLiveSummary');
+if (!el) return;
+const fullCnt = list.filter(x => x.isFull).length;
+const partCnt = list.length - fullCnt;
+const lines = list.map(x => `<div class="d-flex justify-content-between py-1 border-bottom"><span><strong class="text-primary">PALLET ${x.no}/${x.totalPallets}</strong> ${x.isFull ? '<span class="badge bg-success-subtle text-success">เต็มเลท</span>' : '<span class="badge bg-warning text-dark">พาเลทเศษ</span>'}${x.remRolls > 0 ? ` <span class="badge bg-danger-subtle text-danger">เศษ ${x.remRolls} ม้วน</span>` : ''}</span><span class="tabular-nums"><strong>${x.rolls} ม้วน</strong> (${esc(x.cartonText)}) · ${x.weight} กก.</span></div>`).join('');
+const afterRemain = Math.max(0, totalPlanned - (nextPalletNo + list.length - 1));
+el.innerHTML = `<div class="fw-bold text-primary mb-1">รอบนี้ออก ${list.length} ใบ (รันเลข #${nextPalletNo}–#${nextPalletNo + list.length - 1} จากทั้งหมด ${totalPlanned} พาเลท · ${fullCnt} เต็มเลท${partCnt ? ' + ' + partCnt + ' พาเลทเศษ' : ''}${afterRemain > 0 ? ' · ค้างอีก ' + afterRemain + ' เลท' : ' · ครบเป้า JOB'})</div><div style="max-height:145px;overflow:auto;">${lines}</div>`;
+};
+
+const historyHtml = existingTags.length > 0
+  ? `<div class="col-12 mt-1"><div class="fw-bold text-secondary mb-1" style="font-size:11.5px;"><i class="bi bi-clock-history me-1"></i>ประวัติใบติดพาเลทที่ออกไปแล้ว (${existingTags.length} พาเลท · รวม ${taggedRolls.toLocaleString('th-TH')} ม้วน — กดพิมพ์ซ้ำไม่รันเลขใหม่)</div><div class="border rounded bg-light p-1" style="max-height:110px;overflow:auto;">${existingTags.map(t => `<div class="d-flex justify-content-between align-items-center py-1 px-2 border-bottom bg-white rounded mb-1" style="font-size:11.5px;"><span><strong>PALLET ${t.PalletNo}/${t.PlannedTotalPallets}</strong> · ${Number(t.RollsQty || 0)} ม้วน · ${esc(t.ShiftCode || '')} ${t.TransferNo ? `<span class="badge bg-success-subtle text-success font-monospace">${esc(t.TransferNo)}</span>` : '<span class="badge bg-secondary-subtle text-secondary">พิมพ์อย่างเดียว</span>'}</span><button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11px;" onclick="window._mpReprintExistingTag_('${esc(t.PalletTagID)}')"><i class="bi bi-printer me-1"></i>พิมพ์ซ้ำ</button></div>`).join('')}</div></div>`
+  : '';
+
+const r = await Swal.fire({
+target: document.querySelector('.modal.show') || 'body',
+title: `ออกใบติดพาเลท & ส่งมอบคลัง (${esc(j.JOBNumber)})`,
+width: 680,
+html: `<div class="text-start small row g-2">
+<div class="col-12 p-2 rounded bg-light border"><strong>${esc(formatSkuItemUI(j.Barcode, j.ItemCode))}</strong> — ${esc(j.ItemName || j.Specification || '')} | ลูกค้า: <strong>${esc(j.CustomerName || '-')}</strong> | เป้า JOB <strong>${targetQty.toLocaleString('th-TH')} ม้วน</strong> (${rpc} ม้วน/ลัง)</div>
+<div class="col-12 p-2 rounded ${readyRollsTotal > 0 ? 'bg-success bg-opacity-10 border border-success-subtle' : 'bg-warning bg-opacity-10 border border-warning-subtle'} d-flex flex-wrap justify-content-between align-items-center gap-1" style="font-size:12px;">
+<span><strong>สถานะพาเลท:</strong> ออกแล้ว <strong>${issuedCount}</strong> เลท (${taggedRolls.toLocaleString('th-TH')} ม้วน) · ค้าง <strong>${remainJobRolls.toLocaleString('th-TH')}</strong> ม้วน · รอบนี้เริ่ม <strong>PALLET #${nextPalletNo}</strong></span>
+<span class="badge ${readyRollsTotal > 0 ? 'bg-success' : 'bg-warning text-dark'}">FG LOT พร้อมส่งคลัง IMS: ${readyRollsTotal.toLocaleString('th-TH')} ม้วน</span>
+</div>
+<div class="col-5"><label class="form-label fw-bold mb-1">จำนวนม้วนที่จะออกรอบนี้ *</label><input type="number" id="mpTotalRolls" class="form-control form-control-sm fw-bold" min="1" value="${initRoundRolls}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
+<div class="col-4"><label class="form-label fw-bold mb-1">ม้วนต่อ 1 พาเลทมาตรฐาน *</label><input type="number" id="mpPerPallet" class="form-control form-control-sm fw-bold" min="1" value="${defaultPerPallet}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
+<div class="col-3"><label class="form-label fw-bold mb-1">กะผลิต</label><select id="mpShift" class="form-select form-select-sm"><option value="SHIFT-A">กะเช้า</option><option value="SHIFT-B">กะดึก</option></select></div>
+<div class="col-12 d-flex flex-wrap align-items-center gap-1">
+<span class="text-muted" style="font-size:11.5px;">เลือกด่วนรอบนี้:</span>
+<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(1)">1 พาเลท</button>
+<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(2)">2 พาเลท</button>
+<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(3)">3 พาเลท</button>
+<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_('ALL_REM')">ทั้งหมดที่ค้าง (${remainJobRolls > 0 ? remainJobRolls : targetQty} ม้วน)</button>
+</div>
+<div class="col-12"><label class="form-label fw-bold mb-1">ข้อกำหนดพิเศษการผลิต (แสดงบนทุกใบพาเลท)</label><input type="text" id="mpSpecialNote" class="form-control form-control-sm" value="${esc(specialNoteInit)}" placeholder="เช่น พันฟิล์มกันฝุ่น 2 ชั้น / ติดสติกเกอร์ลูกค้าทุกกล่อง"></div>
+<div class="col-12"><div id="mpLiveSummary" class="p-2 rounded border bg-white small"></div></div>
+${historyHtml}
+</div>`,
+didOpen: () => {
+const c = Swal.getContainer();
+if (c) c.style.zIndex = '2050';
+window._updateMultiPalletPreviewText_();
+},
+showDenyButton: true,
+showCancelButton: true,
+confirmButtonText: '<i class="bi bi-truck me-1"></i>พิมพ์พาเลท + ส่งมอบเข้าคลัง IMS',
+confirmButtonColor: '#059669',
+denyButtonText: '<i class="bi bi-printer-fill me-1"></i>พิมพ์ใบติดพาเลทอย่างเดียว',
+denyButtonColor: '#2563EB',
+cancelButtonText: 'ปิด',
+preConfirm: () => ({
+sendToIms: true,
+totalRolls: Number(document.getElementById('mpTotalRolls').value || initRoundRolls),
+perPallet: Number(document.getElementById('mpPerPallet').value || defaultPerPallet),
+shiftCode: (document.getElementById('mpShift') || {}).value || 'SHIFT-A',
+specialNote: document.getElementById('mpSpecialNote').value.trim()
+}),
+preDeny: () => ({
+sendToIms: false,
+totalRolls: Number(document.getElementById('mpTotalRolls').value || initRoundRolls),
+perPallet: Number(document.getElementById('mpPerPallet').value || defaultPerPallet),
+shiftCode: (document.getElementById('mpShift') || {}).value || 'SHIFT-A',
+specialNote: document.getElementById('mpSpecialNote').value.trim()
+})
+});
+if ((!r.isConfirmed && !r.isDenied) || !r.value) return;
+
+const val = r.value;
+const { list: pallets, totalPlanned } = calcSequentialPallets(val.totalRolls, val.perPallet);
+try {
+const issued = await callApi('issueJobPalletTags', {
+jobId: jobId,
+plannedTotalPallets: totalPlanned,
+shiftCode: val.shiftCode,
+specialNote: val.specialNote,
+sendToIms: val.sendToIms,
+pallets: pallets
+});
+const trfNo = (issued && issued.transferNo) || '';
+renderPalletTagsPrintWindow_(j, tpl, pallets, val.specialNote, trfNo, val.shiftCode);
+if (issued && issued.transferWarning) {
+Swal.fire({ icon: 'warning', title: 'ออกใบติดพาเลทเรียบร้อยแล้ว', text: issued.transferWarning });
+} else if (val.sendToIms && trfNo) {
+Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `ออกพาเลทและส่งเข้าคลัง IMS (${trfNo}) เรียบร้อย`, showConfirmButton: false, timer: 4500 });
+if (typeof refreshProdSidebarBadges === 'function') refreshProdSidebarBadges();
+}
+} catch (err) {
+Swal.fire('ไม่สามารถบันทึก/ออกใบติดพาเลทได้', (err && err.message) || String(err), 'error');
+}
 }
 
 async function printJobDoc(jobId, mode) {
