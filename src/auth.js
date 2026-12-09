@@ -49,6 +49,11 @@ const ROLE_DEFINITIONS = {
     label: 'เจ้าหน้าที่คลังสินค้า (WMS)',
     modules: ['dashboard', 'wms']
   },
+  PURCHASING: {
+    code: 'PURCHASING',
+    label: 'ฝ่ายจัดซื้อ (Purchasing)',
+    modules: ['dashboard', 'wms']
+  },
   ACCOUNTING: {
     code: 'ACCOUNTING',
     label: 'บัญชี / ต้นทุน (Costing & AR/AP)',

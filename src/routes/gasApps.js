@@ -345,6 +345,7 @@ async function mintImsSsoSession(unifiedUser) {
     ADMIN: 'Admin',
     EXECUTIVE: 'Manager',
     WAREHOUSE: 'Warehouse',
+    PURCHASING: 'Purchasing',
     SALES_MGR: 'Manager',
     PROD_MGR: 'Manager',
     PLANNER: 'Manager',
@@ -363,13 +364,14 @@ async function mintImsSsoSession(unifiedUser) {
     const idxName = hdr.indexOf('Name');
     const idxRole = hdr.indexOf('Role');
     const target = String(unifiedUser.username || '').trim().toLowerCase();
+    const expectedRole = roleMap[String(unifiedUser.role_code || '').toUpperCase()];
     for (let i = 1; i < vals.length; i++) {
       const row = vals[i];
       if (String(row[idxEmp] || '').trim().toLowerCase() === target) {
         imsUser = {
           EmpId: String(row[idxEmp] || unifiedUser.username).toUpperCase(),
           Name: String(row[idxName] || unifiedUser.full_name || unifiedUser.username),
-          Role: String(row[idxRole] || 'Warehouse'),
+          Role: expectedRole || String(row[idxRole] || 'Warehouse'),
           Status: 'Active',
           MustChangePassword: 'No'
         };
@@ -655,12 +657,12 @@ async function syncUnifiedUserToAllApps(u) {
     const nowIso = new Date().toISOString();
 
     const imsRoleMap = {
-      ADMIN: 'Admin', EXECUTIVE: 'Manager', WAREHOUSE: 'Warehouse',
+      ADMIN: 'Admin', EXECUTIVE: 'Manager', WAREHOUSE: 'Warehouse', PURCHASING: 'Purchasing',
       SALES_MGR: 'Manager', PROD_MGR: 'Manager', PLANNER: 'Manager',
       ACCOUNTING: 'Manager', SALES: 'Viewer', PROD_SUP: 'Warehouse', OPERATOR: 'Viewer'
     };
     const costRoleMap = {
-      ADMIN: 'Admin', EXECUTIVE: 'Admin', ACCOUNTING: 'Costing',
+      ADMIN: 'Admin', EXECUTIVE: 'Admin', ACCOUNTING: 'Costing', PURCHASING: 'Costing',
       PROD_MGR: 'Production', PROD_SUP: 'Production', PLANNER: 'Production'
     };
 
