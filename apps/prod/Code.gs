@@ -267,6 +267,18 @@ function apiCall(action, payload, sessionToken) {
           return getMyCustomers_(user, payload || {});
         });
         break;
+      case 'getCustomer360Tab':
+        requirePermission_(user, 'SALES_ORDER', 'VIEW');
+        data = getCustomer360Tab_(user, payload || {});
+        break;
+      case 'addCustomerNote':
+        requirePermission_(user, 'SALES_ORDER', 'CREATE');
+        data = addCustomerNote_(user, payload || {});
+        break;
+      case 'deleteCustomerNote':
+        requirePermission_(user, 'SALES_ORDER', 'EDIT');
+        data = deleteCustomerNote_(user, payload || {});
+        break;
       case 'auditUnmatchedSalesOwners':
         requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
         data = auditUnmatchedSalesOwners_(user);
@@ -2113,49 +2125,35 @@ function getMyCustomers_(user, params) {
 
   let list = readCachedMasterSheet_('Customers', 180).filter(c => c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
   if (scope === 'MINE') {
-    const assignMap = {};
-    readCachedMasterSheet_('CustomerAssignments', 180).forEach(a => {
-      if (a.IsActive !== false && a.CustomerID && (
-        matchesSalesOwner_(a.SalesUsername, user) ||
-        matchesSalesOwner_(a.SalesCode, user) ||
-        matchesSalesOwner_(a.SalesOwner, user) ||
-        matchesSalesOwner_(a.SalesName, user)
-      )) {
-        assignMap[String(a.CustomerID)] = true;
-      }
-    });
-    const itemCustIds = {};
-    readCachedMasterSheet_('ItemDetails', 180).forEach(i => {
-      if (i.IsActive !== false && matchesSalesOwner_(i.SourceSalesOwner, user) && i.CustomerID) {
-        itemCustIds[String(i.CustomerID)] = true;
-      }
-    });
-    list = list.filter(c => {
-      const cid = String(c.CustomerID || '');
-      return assignMap[cid] === true ||
-        itemCustIds[cid] === true ||
-        matchesSalesOwner_(c.AssignedSalesUsername, user) ||
-        matchesSalesOwner_(c.SalesCode, user) ||
-        matchesSalesOwner_(c.SalesOwner, user) ||
-        matchesSalesOwner_(c.SourceSalesOwner, user) ||
-        matchesSalesOwner_(c.CreatedBy, user);
-    });
+    const accessibleIds = getAccessibleCustomerIdSet_(user);
+    list = list.filter(c => accessibleIds[String(c.CustomerID || '')] === true);
   }
+  const creditCtx = buildCustomerCreditContext_();
+  list = list.map(c => {
+    const clean = Object.assign({}, c);
+    delete clean._rowIndex;
+    return enrichCustomerWithCredit_(clean, creditCtx);
+  });
   if (q) {
     list = list.filter(c =>
       String(c.CustomerName || '').toLowerCase().includes(q) ||
       String(c.CustomerCode || '').toLowerCase().includes(q) ||
+      String(c.ExpressCode || '').toLowerCase().includes(q) ||
       String(c.ContactPerson || c.ContactName || '').toLowerCase().includes(q) ||
       String(c.Phone || '').toLowerCase().includes(q)
     );
   }
+  const creditFilter = String(params.creditFilter || '').trim().toUpperCase();
+  if (creditFilter === 'WARN_OR_OVER') {
+    list = list.filter(c => c.CreditStatus === 'ORANGE' || c.CreditStatus === 'RED');
+  } else if (creditFilter === 'RED') {
+    list = list.filter(c => c.CreditStatus === 'RED');
+  } else if (creditFilter === 'CASH') {
+    list = list.filter(c => c.CreditMode === 'CASH');
+  }
   list.sort((a, b) => String(a.CustomerName || '').localeCompare(String(b.CustomerName || '')));
   const start = (page - 1) * pageSize;
-  const items = list.slice(start, start + pageSize).map(c => {
-    const clean = Object.assign({}, c);
-    delete clean._rowIndex;
-    return clean;
-  });
+  const items = list.slice(start, start + pageSize);
   const result = {
     items: items,
     total: list.length,
@@ -2475,26 +2473,44 @@ function updateSalesCustomer_(user, payload) {
       const allowed = getMyCustomers_(user, { pageSize: 1000, scope: 'MINE' }).items.map(c => String(c.CustomerID));
       if (!allowed.includes(custId)) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์แก้ไขลูกค้าของพนักงานขายท่านอื่น');
     }
-    const rawUpdCode = String(payload.customerCode || cust.CustomerCode || '').trim();
+    const rawUpdCode = String(payload.customerCode !== undefined ? payload.customerCode : (cust.CustomerCode || '')).trim();
     const normUpdCode = /^\d{1,4}$/.test(rawUpdCode) ? rawUpdCode.padStart(4, '0') : rawUpdCode;
-    const updExpressCode = /^\d{3,6}$/.test(normUpdCode) ? normUpdCode : String(payload.expressCode || cust.ExpressCode || '').trim();
+    const updExpressCode = /^\d{3,6}$/.test(normUpdCode) ? normUpdCode : String(payload.expressCode !== undefined ? payload.expressCode : (cust.ExpressCode || '')).trim();
+    const shipAddr = payload.shippingAddress !== undefined ? String(payload.shippingAddress || '').trim() : (payload.address !== undefined ? String(payload.address || '').trim() : String(cust.ShippingAddress || cust.Address || '').trim());
+    const billAddr = payload.billingAddress !== undefined ? String(payload.billingAddress || '').trim() : (payload.address !== undefined ? String(payload.address || '').trim() : String(cust.BillingAddress || cust.Address || '').trim());
     const upd = {
       CustomerCode: normUpdCode,
       ExpressCode: updExpressCode,
       CustomerName: custName,
-      ContactPerson: String(payload.contactName || '').trim(),
-      ContactName: String(payload.contactName || '').trim(),
-      Phone: String(payload.phone || '').trim(),
-      BillingAddress: String(payload.address || '').trim(),
-      Address: String(payload.address || '').trim(),
-      TaxID: String(payload.taxId || '').trim(),
+      ContactPerson: payload.contactName !== undefined ? String(payload.contactName || '').trim() : String(cust.ContactPerson || cust.ContactName || '').trim(),
+      ContactName: payload.contactName !== undefined ? String(payload.contactName || '').trim() : String(cust.ContactName || cust.ContactPerson || '').trim(),
+      Phone: payload.phone !== undefined ? String(payload.phone || '').trim() : String(cust.Phone || '').trim(),
+      Email: payload.email !== undefined ? String(payload.email || '').trim() : String(cust.Email || '').trim(),
+      BillingAddress: billAddr,
+      ShippingAddress: shipAddr,
+      Address: shipAddr || billAddr,
+      TaxID: payload.taxId !== undefined ? String(payload.taxId || '').trim() : String(cust.TaxID || '').trim(),
       UpdatedAt: nowIso_(),
       UpdatedBy: user.Username
     };
+    if (payload.creditTermDays !== undefined && payload.creditTermDays !== '') {
+      upd.CreditTermDays = Math.max(0, Math.round(Number(payload.creditTermDays || 0)));
+    }
+    if (payload.creditLimit !== undefined && payload.creditLimit !== '') {
+      upd.CreditLimit = Math.max(0, Number(payload.creditLimit || 0));
+    }
+    if (payload.paymentCondition !== undefined) {
+      upd.PaymentCondition = String(payload.paymentCondition || '').trim();
+    }
+    if (payload.billingNote !== undefined) {
+      upd.BillingNote = String(payload.billingNote || '').trim();
+    }
+    ensureSheetColumns_('Customers', ['ExpressCode', 'Email', 'BillingAddress', 'ShippingAddress', 'CreditTermDays', 'CreditLimit', 'PaymentCondition', 'BillingNote']);
     updateRowObjectByKey_('Customers', 'CustomerID', custId, upd);
     try { CacheService.getScriptCache().remove('MASTER_Customers'); } catch (e) {}
+    invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'UPDATE_CUSTOMER', 'Customers', custId, '', 'แก้ไขข้อมูลลูกค้า ' + custName);
-    return { customer: Object.assign({}, cust, upd) };
+    return { customer: enrichCustomerWithCredit_(Object.assign({}, cust, upd), buildCustomerCreditContext_()) };
   } finally {
     lock.releaseLock();
   }
@@ -2517,6 +2533,7 @@ function deleteSalesCustomer_(user, payload) {
     }
     updateRowObjectByKey_('Customers', 'CustomerID', custId, { IsActive: false, Status: 'INACTIVE', UpdatedAt: nowIso_(), UpdatedBy: user.Username });
     try { CacheService.getScriptCache().remove('MASTER_Customers'); } catch (e) {}
+    invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'DELETE_CUSTOMER', 'Customers', custId, '', 'ลบ (ปิดใช้งาน) ลูกค้า ' + cust.CustomerName);
     return { deleted: true, customerId: custId, customerName: cust.CustomerName };
   } finally {
@@ -12866,6 +12883,537 @@ function issueJobPalletTags_(user, payload, requestId) {
       transferredRolls: transferredRolls,
       transferWarning: transferWarning
     };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// =========================================================================
+// CUSTOMER 360° MODULE (Credit Meter + 6 Lazy Tabs + Express AR Hook + Notes)
+// =========================================================================
+
+function getAccessibleCustomerIdSet_(user) {
+  const custs = readCachedMasterSheet_('Customers', 180).filter(c => c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+  const assignMap = {};
+  readCachedMasterSheet_('CustomerAssignments', 180).forEach(a => {
+    if (a.IsActive !== false && a.CustomerID && (
+      matchesSalesOwner_(a.SalesUsername, user) ||
+      matchesSalesOwner_(a.SalesCode, user) ||
+      matchesSalesOwner_(a.SalesOwner, user) ||
+      matchesSalesOwner_(a.SalesName, user)
+    )) {
+      assignMap[String(a.CustomerID)] = true;
+    }
+  });
+  const itemCustIds = {};
+  readCachedMasterSheet_('ItemDetails', 180).forEach(i => {
+    if (i.IsActive !== false && matchesSalesOwner_(i.SourceSalesOwner, user) && i.CustomerID) {
+      itemCustIds[String(i.CustomerID)] = true;
+    }
+  });
+  const out = {};
+  custs.forEach(c => {
+    const cid = String(c.CustomerID || '');
+    if (!cid) return;
+    if (assignMap[cid] === true ||
+      itemCustIds[cid] === true ||
+      matchesSalesOwner_(c.AssignedSalesUsername, user) ||
+      matchesSalesOwner_(c.SalesCode, user) ||
+      matchesSalesOwner_(c.SalesOwner, user) ||
+      matchesSalesOwner_(c.SourceSalesOwner, user) ||
+      matchesSalesOwner_(c.CreatedBy, user)) {
+      out[cid] = true;
+    }
+  });
+  return out;
+}
+
+function assertCustomerAccess_(user, custId) {
+  const id = String(custId || '').trim();
+  if (!id) throwAppError_('INVALID_INPUT', 'กรุณาระบุรหัสอ้างอิงลูกค้า (CustomerID)');
+  const cust = readCachedMasterSheet_('Customers', 180).find(c => String(c.CustomerID) === id && c.IsActive !== false && String(c.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE');
+  if (!cust) throwAppError_('NOT_FOUND', 'ไม่พบข้อมูลลูกค้า');
+  const role = String((user && user.RoleCode) || '').toUpperCase();
+  if (role === 'SALES') {
+    const allowed = getAccessibleCustomerIdSet_(user);
+    if (!allowed[id]) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ดูข้อมูลลูกค้าของพนักงานขายท่านอื่น');
+  }
+  return cust;
+}
+
+function isOpenCreditSalesOrder_(so) {
+  const appr = String(so.ApprovalStatus || '').toUpperCase();
+  const prod = String(so.ProductionStatus || '').toUpperCase();
+  const delv = String(so.DeliveryStatus || '').toUpperCase();
+  if (appr === 'REJECTED' || appr === 'CANCELLED') return false;
+  if (prod === 'CANCELLED') return false;
+  if (delv === 'DELIVERED' || delv === 'COMPLETED' || delv === 'BILLED') return false;
+  return true;
+}
+
+function buildCustomerARMap_() {
+  const map = {};
+  let hasSheet = false;
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss || !ss.getSheetByName('ExpressARInvoices')) return { hasSheet: false, byCustId: map, byExpressCode: {} };
+    hasSheet = true;
+    const rows = readSheetObjects_('ExpressARInvoices');
+    const byExpressCode = {};
+    const todayMs = Date.now();
+    rows.forEach(inv => {
+      const bal = Number(inv.BalanceAmount !== undefined ? inv.BalanceAmount : (Number(inv.TotalAmount || 0) - Number(inv.PaidAmount || 0)));
+      if (bal <= 0 || String(inv.Status || '').toUpperCase() === 'PAID' || String(inv.Status || '').toUpperCase() === 'VOID') return;
+      const dueStr = String(inv.DueDate || '').trim();
+      const dueMs = dueStr ? Date.parse(dueStr) : NaN;
+      const daysOver = (!isNaN(dueMs)) ? Math.floor((todayMs - dueMs) / 86400000) : 0;
+      const item = {
+        InvoiceNo: String(inv.InvoiceNo || inv.DOCNUM || ''),
+        InvoiceDate: String(inv.InvoiceDate || inv.DOCDAT || ''),
+        DueDate: dueStr,
+        TotalAmount: Number(inv.TotalAmount || 0),
+        PaidAmount: Number(inv.PaidAmount || 0),
+        BalanceAmount: Number(bal.toFixed(2)),
+        DaysOverdue: Math.max(0, daysOver),
+        ReferenceSO: String(inv.ReferenceSO || inv.SONumber || '')
+      };
+      const addBucket = function(bucket) {
+        bucket.outstanding = Number((bucket.outstanding + item.BalanceAmount).toFixed(2));
+        if (daysOver <= 0) bucket.notDue = Number((bucket.notDue + item.BalanceAmount).toFixed(2));
+        else if (daysOver <= 30) {
+          bucket.overdue1_30 = Number((bucket.overdue1_30 + item.BalanceAmount).toFixed(2));
+          bucket.overdue = Number((bucket.overdue + item.BalanceAmount).toFixed(2));
+        } else {
+          bucket.overdue31Plus = Number((bucket.overdue31Plus + item.BalanceAmount).toFixed(2));
+          bucket.overdue = Number((bucket.overdue + item.BalanceAmount).toFixed(2));
+        }
+        bucket.invoices.push(item);
+      };
+      const cid = String(inv.CustomerID || '').trim();
+      const exp = String(inv.ExpressCode || inv.CUSCOD || '').trim();
+      if (cid) {
+        if (!map[cid]) map[cid] = { outstanding: 0, overdue: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
+        addBucket(map[cid]);
+      }
+      if (exp) {
+        if (!byExpressCode[exp]) byExpressCode[exp] = { outstanding: 0, overdue: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
+        addBucket(byExpressCode[exp]);
+      }
+    });
+    return { hasSheet: hasSheet, byCustId: map, byExpressCode: byExpressCode };
+  } catch (e) {
+    return { hasSheet: false, byCustId: {}, byExpressCode: {} };
+  }
+}
+
+function buildCustomerCreditContext_() {
+  const orders = readSheetObjects_('SalesOrders');
+  const openByCust = {};
+  const totalCountByCust = {};
+  const lastDateByCust = {};
+  const openOrdersByCust = {};
+  orders.forEach(so => {
+    const cid = String(so.CustomerID || '').trim();
+    if (!cid) return;
+    totalCountByCust[cid] = (totalCountByCust[cid] || 0) + 1;
+    const d = String(so.SODate || so.CreatedAt || '').slice(0, 10);
+    if (d && (!lastDateByCust[cid] || d > lastDateByCust[cid])) lastDateByCust[cid] = d;
+    if (isOpenCreditSalesOrder_(so)) {
+      const amt = Number(so.TotalAmount || 0);
+      openByCust[cid] = Number(((openByCust[cid] || 0) + amt).toFixed(2));
+      if (!openOrdersByCust[cid]) openOrdersByCust[cid] = [];
+      openOrdersByCust[cid].push({
+        SOID: so.SOID,
+        SONumber: so.SONumber,
+        SODate: d,
+        DeliveryDate: so.DeliveryDate || '',
+        TotalAmount: Number(amt.toFixed(2)),
+        ApprovalStatus: so.ApprovalStatus || '',
+        ProductionStatus: so.ProductionStatus || '',
+        DeliveryStatus: so.DeliveryStatus || ''
+      });
+    }
+  });
+  const arMap = buildCustomerARMap_();
+  return {
+    openByCust: openByCust,
+    totalCountByCust: totalCountByCust,
+    lastDateByCust: lastDateByCust,
+    openOrdersByCust: openOrdersByCust,
+    arMap: arMap
+  };
+}
+
+function computeCustomerCreditProfile_(cust, creditCtx) {
+  const cid = String(cust.CustomerID || '').trim();
+  const expCode = String(cust.ExpressCode || cust.CustomerCode || '').trim();
+  const openOrders = (creditCtx && creditCtx.openOrdersByCust && creditCtx.openOrdersByCust[cid]) || [];
+  const openSOAmount = Number(((creditCtx && creditCtx.openByCust && creditCtx.openByCust[cid]) || 0).toFixed(2));
+  const arFromMap = (creditCtx && creditCtx.arMap && (creditCtx.arMap.byCustId[cid] || (expCode && creditCtx.arMap.byExpressCode[expCode]))) || null;
+  const arOutstanding = Number((arFromMap ? arFromMap.outstanding : Number(cust.AROutstanding || 0)).toFixed(2));
+  const overdueAmount = Number((arFromMap ? arFromMap.overdue : Number(cust.OverdueAmount || 0)).toFixed(2));
+  const notDueAmount = Number((arFromMap ? arFromMap.notDue : Math.max(0, arOutstanding - overdueAmount)).toFixed(2));
+  const overdue1_30 = Number((arFromMap ? arFromMap.overdue1_30 : overdueAmount).toFixed(2));
+  const overdue31Plus = Number((arFromMap ? arFromMap.overdue31Plus : 0).toFixed(2));
+  const creditLimit = Math.max(0, Number(cust.CreditLimit || 0));
+  const totalExposure = Number((arOutstanding + openSOAmount).toFixed(2));
+  const isCashCust = creditLimit <= 0 && (
+    String(cust.CustomerType || '').toUpperCase() === 'CASH' ||
+    Number(cust.CreditTermDays || 0) === 0 ||
+    String(cust.PaymentCondition || '').indexOf('เงินสด') >= 0
+  );
+
+  let creditMode = 'CREDIT';
+  let creditPct = 0;
+  let creditRemaining = 0;
+  let creditStatus = 'GREEN';
+
+  if (creditLimit <= 0) {
+    creditMode = isCashCust ? 'CASH' : 'NO_LIMIT';
+    creditPct = 0;
+    creditRemaining = 0;
+    creditStatus = overdueAmount > 0 ? 'RED' : (isCashCust ? 'CASH' : 'NO_LIMIT');
+  } else {
+    creditPct = Number(((totalExposure / creditLimit) * 100).toFixed(1));
+    creditRemaining = Number((creditLimit - totalExposure).toFixed(2));
+    if (overdueAmount > 0 || creditPct > 95) creditStatus = 'RED';
+    else if (creditPct > 70) creditStatus = 'ORANGE';
+    else creditStatus = 'GREEN';
+  }
+
+  return {
+    CreditLimit: creditLimit,
+    CreditTermDays: Math.max(0, Number(cust.CreditTermDays || 0)),
+    OpenSOAmount: openSOAmount,
+    OpenSOCount: openOrders.length,
+    TotalSOCount: (creditCtx && creditCtx.totalCountByCust && creditCtx.totalCountByCust[cid]) || 0,
+    LastOrderDate: (creditCtx && creditCtx.lastDateByCust && creditCtx.lastDateByCust[cid]) || '',
+    AROutstanding: arOutstanding,
+    OverdueAmount: overdueAmount,
+    NotDueAmount: notDueAmount,
+    Overdue1_30Amount: overdue1_30,
+    Overdue31PlusAmount: overdue31Plus,
+    CreditUsedAmount: totalExposure,
+    CreditRemaining: creditRemaining,
+    CreditPct: creditPct,
+    CreditStatus: creditStatus,
+    CreditMode: creditMode,
+    ARSourcedFromExpress: !!(arFromMap || (creditCtx && creditCtx.arMap && creditCtx.arMap.hasSheet)),
+    _arInvoices: arFromMap ? arFromMap.invoices : [],
+    _openOrders: openOrders
+  };
+}
+
+function enrichCustomerWithCredit_(cust, creditCtx) {
+  const profile = computeCustomerCreditProfile_(cust, creditCtx);
+  const out = Object.assign({}, cust);
+  Object.keys(profile).forEach(k => {
+    if (k.charAt(0) !== '_') out[k] = profile[k];
+  });
+  return out;
+}
+
+function ensureCustomerNotesSheet_() {
+  const cols = ['NoteID', 'CustomerID', 'NoteType', 'Title', 'NoteText', 'CreatedBy', 'CreatedByName', 'CreatedAt', 'IsActive'];
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) return;
+  let ws = ss.getSheetByName('CustomerNotes');
+  if (!ws) {
+    ws = ss.insertSheet('CustomerNotes');
+    ws.getRange(1, 1, 1, cols.length).setValues([cols]);
+    ws.setFrozenRows(1);
+  } else {
+    ensureSheetColumns_('CustomerNotes', cols);
+  }
+}
+
+function getCustomer360Tab_(user, params) {
+  params = params || {};
+  const custId = String(params.customerId || '').trim();
+  const rawCust = assertCustomerAccess_(user, custId);
+  const tab = String(params.tab || 'INFO').toUpperCase();
+  const includeHeader = params.includeHeader !== false;
+
+  let creditCtx = null;
+  let creditProfile = null;
+  let headerObj = null;
+  if (includeHeader || tab === 'INFO' || tab === 'AR') {
+    creditCtx = buildCustomerCreditContext_();
+    creditProfile = computeCustomerCreditProfile_(rawCust, creditCtx);
+    const cleanHeader = Object.assign({}, rawCust);
+    delete cleanHeader._rowIndex;
+    Object.keys(creditProfile).forEach(k => {
+      if (k.charAt(0) !== '_') cleanHeader[k] = creditProfile[k];
+    });
+    headerObj = cleanHeader;
+  }
+
+  let data = {};
+  if (tab === 'INFO') {
+    data = { profile: headerObj };
+  } else if (tab === 'PRODUCTION') {
+    const specs = readCachedMasterSheet_('ItemDetails', 180)
+      .filter(i => i.IsActive !== false && String(i.CustomerID || '') === custId)
+      .sort((a, b) => String(a.ItemCode || '').localeCompare(String(b.ItemCode || '')))
+      .map(i => ({
+        ItemID: i.ItemID,
+        ItemCode: i.ItemCode,
+        ItemName: i.ItemName,
+        ProductType: i.ProductType || '',
+        Specification: i.Specification || '',
+        WidthMm: i.WidthMm || '',
+        Micron: i.Micron || '',
+        LengthM: i.LengthM || '',
+        NetFilmWeightKg: Number(i.NetFilmWeightKg || 0),
+        CoreCode: i.CoreCode || '',
+        BoxCode: i.BoxCode || '',
+        RollsPerCarton: Number(i.RollsPerCarton || 0),
+        PricePerKg: Number(i.PricePerKg || 0),
+        Barcode: i.Barcode || '',
+        ProductionNote: i.ProductionNote || ''
+      }));
+
+    const allJobs = readSheetObjects_('ProductionJobs')
+      .filter(j => (String(j.CustomerID || '') === custId || (!j.CustomerID && String(j.CustomerName || '') === String(rawCust.CustomerName || ''))) && String(j.JobStatus || '').toUpperCase() !== 'CANCELLED')
+      .sort((a, b) => {
+        const aClosed = String(a.JobStatus || '').toUpperCase() === 'CLOSED' ? 1 : 0;
+        const bClosed = String(b.JobStatus || '').toUpperCase() === 'CLOSED' ? 1 : 0;
+        if (aClosed !== bClosed) return aClosed - bClosed;
+        return String(b.CreatedAt || '').localeCompare(String(a.CreatedAt || ''));
+      })
+      .slice(0, 60)
+      .map(j => ({
+        JobID: j.JobID,
+        JOBNumber: j.JOBNumber,
+        SONumber: j.SONumber || '',
+        ItemCode: j.ItemCode || '',
+        ItemName: j.ItemName || j.Specification || '',
+        TargetQuantity: Number(j.TargetQuantity || 0),
+        ActualProducedRolls: Number(j.ActualProducedRolls || 0),
+        TargetWeightKg: Number(j.TargetWeightKg || 0),
+        PlannedMachineCode: j.ActualMachineCode || j.PlannedMachineCode || '',
+        PlannedShiftCode: j.ActualShiftCode || j.PlannedShiftCode || '',
+        DueDate: j.DueDate || '',
+        JobStatus: j.JobStatus || 'Planned',
+        CreatedAt: j.CreatedAt || ''
+      }));
+    data = { specs: specs, jobs: allJobs };
+  } else if (tab === 'ORDERS') {
+    const page = Math.max(1, Number(params.page || 1));
+    const pageSize = Math.max(1, Math.min(50, Number(params.pageSize || 15)));
+    const dateFrom = String(params.dateFrom || '').trim();
+    const dateTo = String(params.dateTo || '').trim();
+    let orders = readSheetObjects_('SalesOrders')
+      .filter(o => String(o.CustomerID || '') === custId);
+    if (dateFrom) orders = orders.filter(o => String(o.SODate || o.CreatedAt || '').slice(0, 10) >= dateFrom);
+    if (dateTo) orders = orders.filter(o => String(o.SODate || o.CreatedAt || '').slice(0, 10) <= dateTo);
+    orders.sort((a, b) => String(b.SODate || b.CreatedAt || '').localeCompare(String(a.SODate || a.CreatedAt || '')));
+
+    const totalAmountSum = orders
+      .filter(o => String(o.ApprovalStatus || '').toUpperCase() !== 'REJECTED' && String(o.ProductionStatus || '').toUpperCase() !== 'CANCELLED')
+      .reduce((s, o) => s + Number(o.TotalAmount || 0), 0);
+    const totalOrders = orders.length;
+    const start = (page - 1) * pageSize;
+    const sliced = orders.slice(start, start + pageSize);
+    const slicedIds = {};
+    sliced.forEach(o => { slicedIds[String(o.SOID)] = true; });
+    const linesBySo = {};
+    readSheetObjects_('SalesOrderItems').forEach(l => {
+      const sid = String(l.SOID || '');
+      if (!slicedIds[sid]) return;
+      if (!linesBySo[sid]) linesBySo[sid] = [];
+      linesBySo[sid].push({
+        SOItemID: l.SOItemID,
+        LineNo: l.LineNo,
+        ItemID: l.ItemID || '',
+        ItemCode: l.ItemCode || '',
+        ItemName: l.ItemName || l.Specification || '',
+        Quantity: Number(l.Quantity || 0),
+        PackagingUnit: l.PackagingUnit || 'ม้วน',
+        UnitPrice: Number(l.UnitPrice || 0),
+        TotalAmount: Number(l.TotalAmount || 0)
+      });
+    });
+    const orderRows = sliced.map(o => ({
+      SOID: o.SOID,
+      SONumber: o.SONumber,
+      SODate: String(o.SODate || o.CreatedAt || '').slice(0, 10),
+      DeliveryDate: o.DeliveryDate || '',
+      CustomerPO: o.CustomerPO || '',
+      PaymentTerm: o.PaymentTerm || 'CREDIT',
+      TotalQuantity: Number(o.TotalQuantity || 0),
+      TotalCartonQuantity: Number(o.TotalCartonQuantity || 0),
+      TotalAmount: Number(o.TotalAmount || 0),
+      ApprovalStatus: o.ApprovalStatus || '',
+      ProductionStatus: o.ProductionStatus || '',
+      DeliveryStatus: o.DeliveryStatus || '',
+      lines: (linesBySo[String(o.SOID)] || []).sort((a, b) => Number(a.LineNo || 0) - Number(b.LineNo || 0))
+    }));
+    data = {
+      orders: orderRows,
+      total: totalOrders,
+      page: page,
+      pageSize: pageSize,
+      summary: {
+        totalOrders: totalOrders,
+        totalAmount: Number(totalAmountSum.toFixed(2))
+      }
+    };
+  } else if (tab === 'AR') {
+    data = {
+      arSourcedFromExpress: creditProfile.ARSourcedFromExpress,
+      hasInvoicesSheet: !!(creditCtx && creditCtx.arMap && creditCtx.arMap.hasSheet),
+      summary: {
+        totalAR: creditProfile.AROutstanding,
+        notDue: creditProfile.NotDueAmount,
+        overdue1_30: creditProfile.Overdue1_30Amount,
+        overdue31Plus: creditProfile.Overdue31PlusAmount,
+        overdueTotal: creditProfile.OverdueAmount,
+        openSOAmount: creditProfile.OpenSOAmount,
+        totalExposure: creditProfile.CreditUsedAmount,
+        creditLimit: creditProfile.CreditLimit,
+        creditRemaining: creditProfile.CreditRemaining,
+        creditPct: creditProfile.CreditPct,
+        creditStatus: creditProfile.CreditStatus,
+        creditMode: creditProfile.CreditMode
+      },
+      invoices: creditProfile._arInvoices || [],
+      openOrders: creditProfile._openOrders || []
+    };
+  } else if (tab === 'DOCUMENTS') {
+    const page = Math.max(1, Number(params.page || 1));
+    const pageSize = Math.max(1, Math.min(50, Number(params.pageSize || 15)));
+    const docTypeFilter = String(params.docType || 'ALL').toUpperCase();
+    const docs = [];
+
+    if (docTypeFilter === 'ALL' || docTypeFilter === 'QT') {
+      ensureQuotationSheets_();
+      readSheetObjects_('Quotations').forEach(q => {
+        if (String(q.CustomerID || '') !== custId) return;
+        if (String(q.Status || 'ACTIVE').toUpperCase() === 'DELETED') return;
+        docs.push({
+          docType: 'QT',
+          docId: q.QuoteID,
+          docNumber: q.QuoteNumber || q.QuoteID,
+          docDate: String(q.QuoteDate || q.CreatedAt || '').slice(0, 10),
+          title: 'ใบเสนอราคา (FM-MK-01)' + (q.CurrentRevNo && Number(q.CurrentRevNo) > 1 ? (' Rev.' + q.CurrentRevNo) : ''),
+          status: resolveQuotationWorkflowStage_(q),
+          amount: Number(q.TotalAmount || 0),
+          refNumber: q.ConvertedSONumber || '',
+          createdAt: String(q.CreatedAt || '')
+        });
+      });
+    }
+    if (docTypeFilter === 'ALL' || docTypeFilter === 'SO') {
+      readSheetObjects_('SalesOrders').forEach(o => {
+        if (String(o.CustomerID || '') !== custId) return;
+        docs.push({
+          docType: 'SO',
+          docId: o.SOID,
+          docNumber: o.SONumber,
+          docDate: String(o.SODate || o.CreatedAt || '').slice(0, 10),
+          title: 'ใบสั่งขาย' + (o.CustomerPO ? (' · PO: ' + o.CustomerPO) : ''),
+          status: o.ApprovalStatus === 'REJECTED' ? 'REJECTED' : (o.ProductionStatus || o.ApprovalStatus || ''),
+          amount: Number(o.TotalAmount || 0),
+          refNumber: o.SourceQuoteNumber || '',
+          createdAt: String(o.CreatedAt || '')
+        });
+      });
+    }
+    if (docTypeFilter === 'ALL' || docTypeFilter === 'JOB') {
+      readSheetObjects_('ProductionJobs').forEach(j => {
+        const matchCust = String(j.CustomerID || '') === custId || (!j.CustomerID && String(j.CustomerName || '') === String(rawCust.CustomerName || ''));
+        if (!matchCust) return;
+        docs.push({
+          docType: 'JOB',
+          docId: j.JobID,
+          docNumber: j.JOBNumber,
+          docDate: String(j.JobDate || j.CreatedAt || '').slice(0, 10),
+          title: String(j.ItemCode || '') + (j.Specification || j.ItemName ? (' · ' + (j.Specification || j.ItemName)) : ''),
+          status: j.JobStatus || 'Planned',
+          amount: null,
+          refNumber: j.SONumber || '',
+          createdAt: String(j.CreatedAt || '')
+        });
+      });
+    }
+    docs.sort((a, b) => String(b.createdAt || b.docDate || '').localeCompare(String(a.createdAt || a.docDate || '')));
+    const start = (page - 1) * pageSize;
+    data = {
+      documents: docs.slice(start, start + pageSize),
+      total: docs.length,
+      page: page,
+      pageSize: pageSize
+    };
+  } else if (tab === 'NOTES') {
+    ensureCustomerNotesSheet_();
+    const notes = readSheetObjects_('CustomerNotes')
+      .filter(n => String(n.CustomerID || '') === custId && n.IsActive !== false && String(n.IsActive || '').toLowerCase() !== 'false')
+      .sort((a, b) => String(b.CreatedAt || '').localeCompare(String(a.CreatedAt || '')))
+      .slice(0, 100)
+      .map(n => {
+        const clean = Object.assign({}, n);
+        delete clean._rowIndex;
+        return clean;
+      });
+    data = { notes: notes };
+  } else {
+    throwAppError_('INVALID_INPUT', 'ไม่รู้จักแท็บข้อมูลลูกค้า: ' + tab);
+  }
+
+  return Object.assign({ tab: tab, customerId: custId, header: headerObj }, data);
+}
+
+function addCustomerNote_(user, payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const custId = String(payload.customerId || '').trim();
+    const noteText = String(payload.noteText || '').trim();
+    if (!custId || !noteText) throwAppError_('INVALID_INPUT', 'กรุณาระบุข้อความโน้ต / บันทึกกิจกรรม');
+    const cust = assertCustomerAccess_(user, custId);
+    ensureCustomerNotesSheet_();
+    const allowedTypes = ['CALL', 'CLAIM', 'DELIVERY', 'GENERAL'];
+    const rawType = String(payload.noteType || 'GENERAL').toUpperCase();
+    const noteType = allowedTypes.indexOf(rawType) >= 0 ? rawType : 'GENERAL';
+    const rec = {
+      NoteID: generateUuid_('CNT'),
+      CustomerID: custId,
+      NoteType: noteType,
+      Title: String(payload.title || '').trim(),
+      NoteText: noteText,
+      CreatedBy: user.Username,
+      CreatedByName: user.FullName || user.Username,
+      CreatedAt: nowIso_(),
+      IsActive: true
+    };
+    appendRowObject_('CustomerNotes', rec);
+    writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'ADD_CUSTOMER_NOTE', 'CustomerNotes', custId, '', 'เพิ่มโน้ตลูกค้า ' + cust.CustomerName + ' (' + noteType + ')');
+    return { note: rec };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteCustomerNote_(user, payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const noteId = String(payload.noteId || '').trim();
+    if (!noteId) throwAppError_('INVALID_INPUT', 'กรุณาระบุโน้ตที่ต้องการลบ');
+    ensureCustomerNotesSheet_();
+    const rows = readSheetObjects_('CustomerNotes', true);
+    const note = rows.find(n => String(n.NoteID) === noteId && n.IsActive !== false);
+    if (!note) throwAppError_('NOT_FOUND', 'ไม่พบโน้ตที่ระบุ');
+    assertCustomerAccess_(user, note.CustomerID);
+    const role = String((user && user.RoleCode) || '').toUpperCase();
+    const isMgrOrAdmin = ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].indexOf(role) >= 0;
+    if (!isMgrOrAdmin && String(note.CreatedBy || '').toLowerCase() !== String(user.Username || '').toLowerCase()) {
+      throwAppError_('FORBIDDEN', 'สามารถลบได้เฉพาะโน้ตที่ตนเองบันทึกไว้');
+    }
+    updateRowObjectByKey_('CustomerNotes', 'NoteID', noteId, { IsActive: false });
+    writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'DELETE_CUSTOMER_NOTE', 'CustomerNotes', String(note.CustomerID || ''), '', 'ลบโน้ตลูกค้า ' + noteId);
+    return { deleted: true, noteId: noteId };
   } finally {
     lock.releaseLock();
   }

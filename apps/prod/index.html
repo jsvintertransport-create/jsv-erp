@@ -1218,18 +1218,29 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <div class="card-jsv p-3">
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <div>
-<h6 class="fw-bold mb-0"><i class="bi bi-building-check text-primary me-2"></i>ลูกค้าของฉัน (ตามเขตขายปัจจุบัน)</h6>
+<h6 class="fw-bold mb-0"><i class="bi bi-building-check text-primary me-2"></i>ลูกค้าของฉัน 360° (ตามเขตขายปัจจุบัน)</h6>
+<div class="small text-muted">คลิกชื่อลูกค้าหรือปุ่ม <strong>360°</strong> เพื่อดูประวัติสั่งซื้อ สเปกผลิต เครดิต และบันทึกโน้ต</div>
 </div>
 <div class="d-flex flex-wrap gap-2">
 <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="openAddSalesCustomerModal(true)"><i class="bi bi-plus-circle me-1"></i>เพิ่มลูกค้าใหม่</button>
 <button type="button" class="btn btn-sm btn-outline-success fw-semibold" data-roles="ADMIN,EXECUTIVE,SALES_MGR" onclick="openImportExpressCustomersModal()"><i class="bi bi-file-earmark-excel me-1"></i>นำเข้าลูกค้า Express (Excel / CSV)</button>
-<input type="text" id="myCustSearch" class="form-control form-control-sm" style="width:240px;" placeholder="ค้นหาชื่อลูกค้า / รหัส / ผู้ติดต่อ..." oninput="debouncedLoadMyCustomers()">
+<input type="text" id="myCustSearch" class="form-control form-control-sm" style="width:240px;" placeholder="ค้นหาชื่อลูกค้า / รหัส / Express..." oninput="debouncedLoadMyCustomers()">
 <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnAuditUnmatchedOwners" onclick="showUnmatchedSalesOwners()"><i class="bi bi-exclamation-triangle me-1"></i>ตรวจชื่อผู้ดูแลไม่ตรงบัญชี</button>
 </div>
 </div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 p-2 rounded-3 bg-light border">
+<div class="d-flex flex-wrap gap-1" id="myCustCreditChips">
+<button type="button" class="btn btn-sm btn-primary fw-semibold py-1 px-2" data-cf="ALL" onclick="setMyCustCreditFilter('ALL')">ทั้งหมด <span class="badge bg-white text-primary ms-1" id="mcCountAll">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-success fw-semibold py-1 px-2" data-cf="GREEN" onclick="setMyCustCreditFilter('GREEN')">ปกติ (0–70%) <span class="badge bg-success ms-1" id="mcCountGreen">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold py-1 px-2" data-cf="ORANGE" onclick="setMyCustCreditFilter('ORANGE')">ใกล้เต็ม (71–95%) <span class="badge bg-warning text-dark ms-1" id="mcCountOrange">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-danger fw-semibold py-1 px-2" data-cf="RED" onclick="setMyCustCreditFilter('RED')">เสี่ยงสูง (>95%/เกินกำหนด) <span class="badge bg-danger ms-1" id="mcCountRed">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-secondary fw-semibold py-1 px-2" data-cf="CASH" onclick="setMyCustCreditFilter('CASH')">เงินสด/ยังไม่ตั้งวงเงิน <span class="badge bg-secondary ms-1" id="mcCountCash">0</span></button>
+</div>
+<button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="loadMyCustomers(1, true)"><i class="bi bi-arrow-clockwise me-1"></i>อัปเดตวงเงิน</button>
+</div>
 <div class="table-responsive">
 <table class="table table-hover table-sm align-middle small">
-<thead class="table-light"><tr><th>รหัสลูกค้า</th><th>ชื่อลูกค้า</th><th>ผู้ติดต่อ / โทร</th><th>ผู้ดูแล / เขตขาย</th><th class="text-end">จัดการ</th></tr></thead>
+<thead class="table-light"><tr><th>รหัสลูกค้า</th><th>ชื่อลูกค้า (คลิกดู 360°)</th><th style="min-width:210px;">วงเงิน &amp; ภาระผูกพัน</th><th>ผู้ติดต่อ / โทร</th><th>ผู้ดูแล / เขตขาย</th><th class="text-end">จัดการ</th></tr></thead>
 <tbody id="myCustBody"></tbody>
 </table>
 </div>
@@ -2619,6 +2630,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">วันที่สั่งซื้อ</label><input type="date" id="soDate" class="form-control form-control-sm" required></div>
 <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1">กำหนดส่งมอบ</label><input type="date" id="soDeliveryDate" class="form-control form-control-sm"></div>
 </div>
+<div id="soCustomerCreditAlert" class="d-none mt-2"></div>
 </div>
 <div class="bg-white rounded-3 border border-primary border-opacity-25 p-3 mb-2 shadow-sm">
 <div class="small fw-bold text-primary mb-2"><i class="bi bi-box-seam me-1"></i>2. เพิ่มรายการสินค้า</div>
@@ -2766,6 +2778,70 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <button type="button" id="btnSaveSalesSig" class="btn btn-success btn-sm fw-bold px-4" onclick="saveSalesSigSettingsUI()"><i class="bi bi-save me-1"></i> บันทึกการตั้งค่า</button>
 </div>
 </div>
+</div>
+</div>
+</div>
+<!-- MODAL: CUSTOMER 360° PROFILE (STICKY HEADER + 6 LAZY TABS) -->
+<div class="modal fade jsv-modal-25d" id="modalCustomer360" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-lg-down">
+<div class="modal-content border-0 shadow-lg overflow-hidden">
+<div class="modal-header text-white border-0 py-2 px-3 px-md-4" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 60%,#0284c7 100%);">
+<div class="d-flex align-items-center gap-2">
+<span class="rounded-circle bg-white bg-opacity-25 d-inline-flex align-items-center justify-content-center" style="width:36px;height:36px;"><i class="bi bi-building-check fs-5"></i></span>
+<div>
+<h5 class="modal-title fw-bold mb-0 fs-6" id="c360Title">Customer 360°</h5>
+<div class="small text-white-50" id="c360Subtitle">-</div>
+</div>
+</div>
+<div class="d-flex align-items-center gap-2 ms-auto">
+<button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ เปิด SO</button>
+<button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
+</div>
+</div>
+<!-- STICKY SUMMARY HEADER + 6 TAB NAV (Fixed above scrollable modal-body) -->
+<div class="bg-white border-bottom shadow-sm" style="flex-shrink:0;z-index:15;">
+<div class="px-3 px-md-4 py-2 bg-light border-bottom" id="c360StickySummary">
+<div class="row g-2 align-items-center">
+<div class="col-12 col-lg-5">
+<div class="d-flex flex-wrap align-items-center gap-2 small">
+<span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace" id="c360HdrCode">-</span>
+<span class="badge bg-secondary-subtle text-dark border font-monospace d-none" id="c360HdrExpress">-</span>
+<span class="text-dark fw-semibold" id="c360HdrContact">-</span>
+<span class="text-muted" id="c360HdrPhone"></span>
+</div>
+<div class="small text-muted mt-1 text-truncate" id="c360HdrOwner">-</div>
+</div>
+<div class="col-12 col-lg-7">
+<div class="row g-2 align-items-center">
+<div class="col-4 col-md-3">
+<div class="small text-muted" style="font-size:11px;">วงเงินอนุมัติ</div>
+<div class="fw-bold text-dark small tabular-nums" id="c360HdrLimit">-</div>
+</div>
+<div class="col-4 col-md-3">
+<div class="small text-muted" style="font-size:11px;">ภาระ (AR + SO ค้าง)</div>
+<div class="fw-bold text-primary small tabular-nums" id="c360HdrUsed">-</div>
+</div>
+<div class="col-4 col-md-3">
+<div class="small text-muted" style="font-size:11px;">วงเงินคงเหลือจริง</div>
+<div class="fw-bold small tabular-nums" id="c360HdrRemaining">-</div>
+</div>
+<div class="col-12 col-md-3">
+<div id="c360HdrCreditBarWrap"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<ul class="nav nav-tabs px-3 px-md-4 pt-2 border-bottom-0 flex-nowrap overflow-auto" id="c360TabNav" style="gap:4px;">
+<li class="nav-item"><button type="button" class="nav-link active fw-semibold small text-nowrap py-2" data-c360tab="INFO" onclick="switchCustomer360Tab('INFO')"><i class="bi bi-person-vcard me-1 text-primary"></i>1. ข้อมูลลูกค้า</button></li>
+<li class="nav-item"><button type="button" class="nav-link fw-semibold small text-nowrap py-2" data-c360tab="PRODUCTION" onclick="switchCustomer360Tab('PRODUCTION')"><i class="bi bi-gear-wide-connected me-1 text-indigo"></i>2. การผลิต &amp; สเปก</button></li>
+<li class="nav-item"><button type="button" class="nav-link fw-semibold small text-nowrap py-2" data-c360tab="ORDERS" onclick="switchCustomer360Tab('ORDERS')"><i class="bi bi-bag-check me-1 text-success"></i>3. ประวัติสั่งซื้อ</button></li>
+<li class="nav-item"><button type="button" class="nav-link fw-semibold small text-nowrap py-2" data-c360tab="AR" onclick="switchCustomer360Tab('AR')"><i class="bi bi-cash-coin me-1 text-danger"></i>4. ยอดค้างชำระ (AR)</button></li>
+<li class="nav-item"><button type="button" class="nav-link fw-semibold small text-nowrap py-2" data-c360tab="DOCUMENTS" onclick="switchCustomer360Tab('DOCUMENTS')"><i class="bi bi-file-earmark-pdf me-1 text-warning"></i>5. เอกสาร</button></li>
+<li class="nav-item"><button type="button" class="nav-link fw-semibold small text-nowrap py-2" data-c360tab="NOTES" onclick="switchCustomer360Tab('NOTES')"><i class="bi bi-journal-text me-1 text-info"></i>6. โน้ต / กิจกรรม</button></li>
+</ul>
+</div>
+<div class="modal-body p-3 p-md-4 bg-light bg-opacity-50" id="c360TabBody" style="min-height:420px;"></div>
 </div>
 </div>
 </div>
@@ -4602,6 +4678,22 @@ const cid = document.getElementById('soCustomer').value;
 const sel = document.getElementById('soItemSelect');
 const incEl = document.getElementById('soIncludeUnassigned');
 const includeUnassigned = !!(incEl && incEl.checked);
+const credAlert = document.getElementById('soCustomerCreditAlert');
+if (credAlert) {
+const custObj = (_MY_CUST_ALL || []).find(c => String(c.CustomerID) === String(cid)) || (MASTER_CUSTOMERS || []).find(c => String(c.CustomerID) === String(cid));
+if (cid && custObj && (custObj.CreditStatus === 'RED' || custObj.CreditStatus === 'ORANGE')) {
+const isRed = custObj.CreditStatus === 'RED';
+const cls = isRed ? 'alert-danger' : 'alert-warning';
+const msg = isRed
+? `แจ้งเตือนความเสี่ยงวงเงินสูง: ใช้วงเงินแล้ว ${Number(custObj.CreditPct || 0).toFixed(1)}% (ภาระ ฿${Number(custObj.CreditUsedAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / วงเงิน ฿${Number(custObj.CreditLimit || 0).toLocaleString('th-TH')})` + (Number(custObj.OverdueAmount || 0) > 0 ? ` — มียอดเกินกำหนด ฿${Number(custObj.OverdueAmount || 0).toLocaleString('th-TH')}` : '')
+: `วงเงินใกล้เต็ม (${Number(custObj.CreditPct || 0).toFixed(1)}%): คงเหลือใช้ได้ ฿${Number(custObj.CreditRemaining || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} — กรุณาตรวจสอบยอดโอนก่อนยืนยัน SO`;
+credAlert.className = `alert ${cls} py-1 px-2 small mb-0 mt-2 d-flex align-items-center justify-content-between gap-2`;
+credAlert.innerHTML = `<span><i class="bi bi-exclamation-triangle-fill me-1"></i>${esc(msg)}</span><button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 text-nowrap" onclick="openCustomer360Modal('${esc(cid)}','AR')">เช็กยอด 360°</button>`;
+} else {
+credAlert.className = 'd-none mt-2';
+credAlert.innerHTML = '';
+}
+}
 if (!cid) { sel.innerHTML = '<option value="">-- เลือกลูกค้าก่อน --</option>'; SO_ITEMS_CACHE = []; evaluateSoPricePolicy(); return; }
 const res = await callApi('getItemDetails', { customerId: cid, includeUnassigned: includeUnassigned, pageSize: 100 });
 SO_ITEMS_CACHE = res.items || [];
@@ -5274,15 +5366,105 @@ loadSalesOrders(1);
 let _MY_CUST_REQ_SEQ = 0;
 let _MY_CUST_ALL = null;
 let _MY_CUST_SCOPE_LOADED = null;
+let _MY_CUST_CREDIT_FILTER = 'ALL';
+let _CUST360_CACHE = {};
+let _CUST360_ACTIVE_ID = '';
+let _CUST360_ACTIVE_TAB = 'INFO';
+let _CUST360_ORDERS_STATE = { page: 1, dateFrom: '', dateTo: '' };
+let _CUST360_DOCS_STATE = { page: 1, docType: 'ALL' };
+let _CUST360_REQ_SEQ = 0;
+
+function formatThb(v, digits) {
+const d = digits === undefined ? 2 : digits;
+return '฿' + Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+function buildCreditProgressHtml(c, compact) {
+const mode = String(c.CreditMode || (Number(c.CreditLimit || 0) > 0 ? 'CREDIT' : 'NO_LIMIT')).toUpperCase();
+const overdue = Number(c.OverdueAmount || 0);
+const openSo = Number(c.OpenSOAmount || 0);
+const ar = Number(c.AROutstanding || 0);
+const limit = Number(c.CreditLimit || 0);
+const used = Number(c.CreditUsedAmount != null ? c.CreditUsedAmount : (ar + openSo));
+const pct = Number(c.CreditPct || 0);
+const st = String(c.CreditStatus || 'GREEN').toUpperCase();
+
+if (limit <= 0 || mode === 'CASH' || mode === 'NO_LIMIT') {
+const isCash = mode === 'CASH';
+const badgeCls = overdue > 0
+? 'bg-danger-subtle text-danger border-danger-subtle'
+: (isCash ? 'bg-secondary-subtle text-dark border' : 'bg-light text-muted border');
+const label = isCash ? '💵 เงินสด (0 วัน)' : 'ยังไม่กำหนดวงเงิน';
+return `<div>
+<span class="badge ${badgeCls} border fw-semibold">${label}</span>
+${openSo > 0 || overdue > 0 ? `<div class="text-muted mt-1" style="font-size:11px;">${openSo > 0 ? 'SO ค้าง: <strong class="text-primary">' + formatThb(openSo, 0) + '</strong>' : ''}${overdue > 0 ? ' <span class="text-danger fw-bold">เกินกำหนด ' + formatThb(overdue, 0) + '</span>' : ''}</div>` : ''}
+</div>`;
+}
+
+let barBg = '#16a34a';
+let txtCls = 'text-success';
+let badgeTxt = 'ปกติ';
+if (st === 'RED') { barBg = '#dc2626'; txtCls = 'text-danger'; badgeTxt = overdue > 0 ? 'เกินกำหนดชำระ' : 'เกินวงเงิน'; }
+else if (st === 'ORANGE') { barBg = '#ea580c'; txtCls = 'text-warning-emphasis'; badgeTxt = 'ใกล้เต็มวงเงิน'; }
+
+const fillW = Math.min(100, Math.max(pct > 0 ? 4 : 0, pct));
+return `<div>
+<div class="d-flex justify-content-between align-items-center mb-1" style="font-size:11px;">
+<span class="fw-bold ${txtCls} tabular-nums">${pct.toFixed(1)}% · ${badgeTxt}</span>
+<span class="text-muted tabular-nums">${formatThb(used, 0)} / ${formatThb(limit, 0)}</span>
+</div>
+<div class="progress bg-secondary-subtle" style="height:${compact ? '7px' : '9px'};border-radius:999px;overflow:hidden;">
+<div class="progress-bar" role="progressbar" style="width:${fillW}%;background:${barBg};transition:width .35s ease;"></div>
+</div>
+${!compact ? `<div class="d-flex justify-content-between text-muted mt-1" style="font-size:10.5px;"><span>AR: ${formatThb(ar, 0)} | SO ค้าง: ${formatThb(openSo, 0)}</span>${overdue > 0 ? `<span class="text-danger fw-bold">เกินกำหนด ${formatThb(overdue, 0)}</span>` : `<span>เหลือ ${formatThb(c.CreditRemaining || 0, 0)}</span>`}</div>` : ''}
+</div>`;
+}
+
+function setMyCustCreditFilter(f) {
+_MY_CUST_CREDIT_FILTER = f || 'ALL';
+document.querySelectorAll('#myCustCreditChips button[data-cf]').forEach(btn => {
+const cf = btn.getAttribute('data-cf');
+const active = cf === _MY_CUST_CREDIT_FILTER;
+btn.classList.toggle('active', active);
+});
+renderMyCustomersLocal(1);
+}
+
+function updateMyCustSummaryChips(all) {
+const counts = { ALL: all.length, GREEN: 0, ORANGE: 0, RED: 0, CASH: 0 };
+all.forEach(c => {
+const st = String(c.CreditStatus || '').toUpperCase();
+if (st === 'RED') counts.RED++;
+else if (st === 'ORANGE') counts.ORANGE++;
+else if (st === 'CASH' || st === 'NO_LIMIT' || Number(c.CreditLimit || 0) <= 0) counts.CASH++;
+else counts.GREEN++;
+});
+const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+setT('mcCountAll', counts.ALL);
+setT('mcCountGreen', counts.GREEN);
+setT('mcCountOrange', counts.ORANGE);
+setT('mcCountRed', counts.RED);
+setT('mcCountCash', counts.CASH);
+}
+
 function renderMyCustomersLocal(page) {
 const q = String((document.getElementById('myCustSearch') || {}).value || '').trim().toLowerCase();
 const all = _MY_CUST_ALL || [];
-const filtered = q ? all.filter(c =>
+updateMyCustSummaryChips(all);
+let filtered = q ? all.filter(c =>
 String(c.CustomerName || '').toLowerCase().includes(q) ||
 String(c.CustomerCode || '').toLowerCase().includes(q) ||
+String(c.ExpressCode || '').toLowerCase().includes(q) ||
 String(c.ContactPerson || c.ContactName || '').toLowerCase().includes(q) ||
 String(c.Phone || '').toLowerCase().includes(q)
-) : all;
+) : all.slice();
+if (_MY_CUST_CREDIT_FILTER && _MY_CUST_CREDIT_FILTER !== 'ALL') {
+filtered = filtered.filter(c => {
+const st = String(c.CreditStatus || '').toUpperCase();
+if (_MY_CUST_CREDIT_FILTER === 'CASH') return st === 'CASH' || st === 'NO_LIMIT' || Number(c.CreditLimit || 0) <= 0;
+return st === _MY_CUST_CREDIT_FILTER;
+});
+}
 const pageSize = 25;
 const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
 const p = Math.min(totalPages, Math.max(1, Number(page || 1)));
@@ -5293,18 +5475,26 @@ const auditBtn = document.getElementById('btnAuditUnmatchedOwners');
 if (auditBtn) auditBtn.classList.toggle('d-none', !['ADMIN', 'EXECUTIVE', 'SALES_MGR'].includes(String((CURRENT_USER && CURRENT_USER.RoleCode) || '').toUpperCase()));
 const tbody = document.getElementById('myCustBody');
 if (tbody) {
-const emptyMsg = q ? 'ไม่พบลูกค้าที่ตรงกับคำค้นหา' : 'ไม่พบลูกค้าในเขตขาย';
-tbody.innerHTML = slice.map(c => `<tr>
-<td class="font-monospace fw-bold">${esc(c.CustomerCode || '-')}</td>
-<td class="fw-semibold">${esc(c.CustomerName)}</td>
+const emptyMsg = q || _MY_CUST_CREDIT_FILTER !== 'ALL' ? 'ไม่พบลูกค้าที่ตรงกับตัวกรอง' : 'ไม่พบลูกค้าในเขตขาย';
+tbody.innerHTML = slice.map(c => `<tr class="clickable-row" onclick="if(!event.target.closest('button,a'))openCustomer360Modal('${esc(c.CustomerID)}','INFO')">
+<td>
+<div class="font-monospace fw-bold">${esc(c.CustomerCode || '-')}</div>
+${c.ExpressCode && c.ExpressCode !== c.CustomerCode ? `<span class="badge bg-light text-muted border font-monospace" style="font-size:10px;">EXP:${esc(c.ExpressCode)}</span>` : ''}
+</td>
+<td>
+<a href="#" class="fw-semibold text-primary text-decoration-none" onclick="event.preventDefault();openCustomer360Modal('${esc(c.CustomerID)}','INFO')">${esc(c.CustomerName)}</a>
+<div class="text-muted" style="font-size:11px;">${c.TotalSOCount ? `สั่งซื้อแล้ว ${c.TotalSOCount} SO` : 'ยังไม่มีประวัติ SO'}${c.LastOrderDate ? ` · ล่าสุด ${esc(fmtDateTH(c.LastOrderDate))}` : ''}</div>
+</td>
+<td>${buildCreditProgressHtml(c, false)}</td>
 <td>${esc(c.ContactPerson || c.ContactName || '-')} <span class="text-muted">${esc(c.Phone || '')}</span></td>
 <td>${esc(c.AssignedSalesUsername || '-')} ${c.SalesCode ? `<span class="badge bg-light text-dark border">${esc(c.SalesCode)}</span>` : ''}</td>
 <td class="text-end text-nowrap">
-<button type="button" class="btn btn-sm btn-primary py-0 px-2 me-1" onclick="startSOForCustomer('${esc(c.CustomerID)}')"><i class="bi bi-cart-plus me-1"></i>สร้างใบขาย (SO)</button>
-<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 me-1" onclick="openEditSalesCustomerModal('${esc(c.CustomerID)}')"><i class="bi bi-pencil-square"></i> แก้ไข</button>
-<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')"><i class="bi bi-trash"></i> ลบ</button>
+<button type="button" class="btn btn-sm btn-outline-info fw-semibold py-0 px-2 me-1" onclick="openCustomer360Modal('${esc(c.CustomerID)}','INFO')" title="เปิดโปรไฟล์ Customer 360°"><i class="bi bi-person-badge me-1"></i>360°</button>
+<button type="button" class="btn btn-sm btn-primary py-0 px-2 me-1" onclick="startSOForCustomer('${esc(c.CustomerID)}')"><i class="bi bi-cart-plus me-1"></i>+ SO</button>
+<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 me-1" onclick="openEditSalesCustomerModal('${esc(c.CustomerID)}')"><i class="bi bi-pencil-square"></i></button>
+<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')"><i class="bi bi-trash"></i></button>
 </td>
-</tr>`).join('') || `<tr><td colspan="5" class="text-center text-muted py-4"><i class="bi bi-inbox fs-5 d-block mb-1 opacity-50"></i>${emptyMsg}</td></tr>`;
+</tr>`).join('') || `<tr><td colspan="6" class="text-center text-muted py-4"><i class="bi bi-inbox fs-5 d-block mb-1 opacity-50"></i>${emptyMsg}</td></tr>`;
 }
 renderPagination('myCustPagination', { total: filtered.length, page: p, pageSize: pageSize }, (pg) => renderMyCustomersLocal(pg));
 }
@@ -5315,7 +5505,7 @@ return;
 }
 const seq = ++_MY_CUST_REQ_SEQ;
 const myEpoch = SESSION_EPOCH;
-renderSkeletonRows('myCustBody', 5);
+renderSkeletonRows('myCustBody', 6);
 const pgEl = document.getElementById('myCustPagination');
 if (pgEl) pgEl.innerHTML = '';
 try {
@@ -5330,7 +5520,7 @@ if (seq !== _MY_CUST_REQ_SEQ || myEpoch !== SESSION_EPOCH) return;
 clearViewLoaded_('my_customers');
 const tbody = document.getElementById('myCustBody');
 if (tbody) {
-tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4"><div class="text-danger fw-semibold mb-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>โหลดข้อมูลลูกค้าไม่สำเร็จ: ${esc((err && err.message) || 'เกิดข้อผิดพลาดในการเชื่อมต่อ')}</div><button type="button" class="btn btn-sm btn-outline-danger" onclick="loadMyCustomers(${Math.max(1, Number(page || 1))}, true)"><i class="bi bi-arrow-clockwise me-1"></i>ลองใหม่</button></td></tr>`;
+tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4"><div class="text-danger fw-semibold mb-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>โหลดข้อมูลลูกค้าไม่สำเร็จ: ${esc((err && err.message) || 'เกิดข้อผิดพลาดในการเชื่อมต่อ')}</div><button type="button" class="btn btn-sm btn-outline-danger" onclick="loadMyCustomers(${Math.max(1, Number(page || 1))}, true)"><i class="bi bi-arrow-clockwise me-1"></i>ลองใหม่</button></td></tr>`;
 }
 if (pgEl) pgEl.innerHTML = '';
 }
@@ -5357,6 +5547,561 @@ syncSoCustomerComboDisplay();
 sel.dispatchEvent(new Event('change'));
 }
 openFormModal('modalCreateSO');
+}
+
+// =========================================================================
+// CUSTOMER 360° CONTROLLER (Sticky Header + 6 Lazy Tabs + Client Cache)
+// =========================================================================
+function renderCustomer360StickyHeader_(h) {
+if (!h) return;
+const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+setT('c360Title', h.CustomerName || 'Customer 360°');
+setT('c360Subtitle', (h.PaymentCondition || (Number(h.CreditTermDays || 0) > 0 ? ('เครดิต ' + h.CreditTermDays + ' วัน') : 'เงินสด / รอกำหนดเงื่อนไข')) + (h.TaxID ? (' · Tax ID: ' + h.TaxID) : ''));
+setT('c360HdrCode', h.CustomerCode || h.CustomerID || '-');
+const expEl = document.getElementById('c360HdrExpress');
+if (expEl) {
+const expVal = String(h.ExpressCode || '').trim();
+expEl.classList.toggle('d-none', !expVal);
+expEl.textContent = expVal ? ('Express: ' + expVal) : '';
+}
+setT('c360HdrContact', h.ContactPerson || h.ContactName || 'ยังไม่ระบุผู้ติดต่อ');
+setT('c360HdrPhone', h.Phone ? (' · ' + h.Phone) : '');
+setT('c360HdrOwner', 'ผู้ดูแล: ' + (h.SalesOwnerName || h.AssignedSalesUsername || '-') + (h.SalesCode ? (' (' + h.SalesCode + ')') : ''));
+
+const limit = Number(h.CreditLimit || 0);
+const used = Number(h.CreditUsedAmount != null ? h.CreditUsedAmount : (Number(h.AROutstanding || 0) + Number(h.OpenSOAmount || 0)));
+const rem = Number(h.CreditRemaining || 0);
+setT('c360HdrLimit', limit > 0 ? formatThb(limit, 0) : (h.CreditMode === 'CASH' ? 'เงินสด' : 'ไม่จำกัด/ยังไม่ตั้ง'));
+setT('c360HdrUsed', formatThb(used, 2));
+const remEl = document.getElementById('c360HdrRemaining');
+if (remEl) {
+if (limit > 0) {
+remEl.textContent = formatThb(rem, 2);
+remEl.className = 'fw-bold small tabular-nums ' + (rem < 0 ? 'text-danger' : (h.CreditStatus === 'ORANGE' ? 'text-warning-emphasis' : 'text-success'));
+} else {
+remEl.textContent = '-';
+remEl.className = 'fw-bold small tabular-nums text-muted';
+}
+}
+const barWrap = document.getElementById('c360HdrCreditBarWrap');
+if (barWrap) barWrap.innerHTML = buildCreditProgressHtml(h, true);
+}
+
+async function openCustomer360Modal(customerId, initialTab) {
+const cid = String(customerId || '').trim();
+if (!cid) return;
+_CUST360_ACTIVE_ID = cid;
+_CUST360_ACTIVE_TAB = String(initialTab || 'INFO').toUpperCase();
+_CUST360_ORDERS_STATE = { page: 1, dateFrom: '', dateTo: '' };
+_CUST360_DOCS_STATE = { page: 1, docType: 'ALL' };
+
+const localCust = (_MY_CUST_ALL || []).find(c => String(c.CustomerID) === cid) || (window._MY_CUST_CACHE || []).find(c => String(c.CustomerID) === cid);
+if (!_CUST360_CACHE[cid]) _CUST360_CACHE[cid] = { header: localCust || null, tabs: {} };
+if (_CUST360_CACHE[cid].header) renderCustomer360StickyHeader_(_CUST360_CACHE[cid].header);
+
+openFormModal('modalCustomer360');
+await switchCustomer360Tab(_CUST360_ACTIVE_TAB, false);
+}
+
+function c360QuickCreateSO() {
+const cid = _CUST360_ACTIVE_ID;
+if (!cid) return;
+hideFormModal('modalCustomer360');
+startSOForCustomer(cid);
+}
+
+async function switchCustomer360Tab(tabName, forceRefresh) {
+const tab = String(tabName || 'INFO').toUpperCase();
+_CUST360_ACTIVE_TAB = tab;
+const cid = _CUST360_ACTIVE_ID;
+if (!cid) return;
+
+document.querySelectorAll('#c360TabNav button[data-c360tab]').forEach(b => {
+b.classList.toggle('active', b.getAttribute('data-c360tab') === tab);
+});
+
+let cacheKey = tab;
+const extraParams = {};
+if (tab === 'ORDERS') {
+cacheKey = `ORDERS|${_CUST360_ORDERS_STATE.page}|${_CUST360_ORDERS_STATE.dateFrom}|${_CUST360_ORDERS_STATE.dateTo}`;
+Object.assign(extraParams, { page: _CUST360_ORDERS_STATE.page, pageSize: 15, dateFrom: _CUST360_ORDERS_STATE.dateFrom, dateTo: _CUST360_ORDERS_STATE.dateTo });
+} else if (tab === 'DOCUMENTS') {
+cacheKey = `DOCUMENTS|${_CUST360_DOCS_STATE.page}|${_CUST360_DOCS_STATE.docType}`;
+Object.assign(extraParams, { page: _CUST360_DOCS_STATE.page, pageSize: 15, docType: _CUST360_DOCS_STATE.docType });
+}
+
+const bucket = _CUST360_CACHE[cid] || (_CUST360_CACHE[cid] = { header: null, tabs: {} });
+if (!forceRefresh && bucket.tabs[cacheKey]) {
+renderCustomer360TabContent_(tab, bucket.tabs[cacheKey], bucket.header);
+return;
+}
+
+const bodyEl = document.getElementById('c360TabBody');
+if (bodyEl) {
+bodyEl.innerHTML = '<div class="text-center py-5 text-muted"><div class="spinner-border text-primary mb-2" role="status"></div><div class="small fw-semibold">กำลังโหลดข้อมูลแท็บ ' + esc(tab) + '...</div></div>';
+}
+
+const seq = ++_CUST360_REQ_SEQ;
+try {
+const includeHeader = !bucket.header || tab === 'INFO' || tab === 'AR' || !!forceRefresh;
+const res = await callApi('getCustomer360Tab', Object.assign({ customerId: cid, tab: tab, includeHeader: includeHeader }, extraParams));
+if (seq !== _CUST360_REQ_SEQ || cid !== _CUST360_ACTIVE_ID) return;
+if (res.header) {
+bucket.header = res.header;
+renderCustomer360StickyHeader_(res.header);
+}
+bucket.tabs[cacheKey] = res;
+if (_CUST360_ACTIVE_TAB === tab) {
+renderCustomer360TabContent_(tab, res, bucket.header);
+}
+} catch (err) {
+if (seq !== _CUST360_REQ_SEQ) return;
+if (bodyEl) {
+bodyEl.innerHTML = `<div class="alert alert-danger d-flex justify-content-between align-items-center"><span><i class="bi bi-exclamation-triangle-fill me-2"></i>โหลดข้อมูลไม่สำเร็จ: ${esc((err && err.message) || 'เกิดข้อผิดพลาด')}</span><button type="button" class="btn btn-sm btn-outline-danger" onclick="switchCustomer360Tab('${esc(tab)}', true)">ลองใหม่</button></div>`;
+}
+}
+}
+
+function renderCustomer360TabContent_(tab, data, header) {
+const bodyEl = document.getElementById('c360TabBody');
+if (!bodyEl) return;
+const c = (data && data.profile) || header || {};
+
+if (tab === 'INFO') {
+bodyEl.innerHTML = `<form id="c360InfoForm" onsubmit="saveCustomer360Info(event)" class="bg-white rounded-3 border p-3 p-md-4 shadow-sm">
+<div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+<div>
+<h6 class="fw-bold mb-0 text-primary"><i class="bi bi-person-vcard me-2"></i>ข้อมูลพื้นฐาน &amp; เงื่อนไขเครดิต</h6>
+<div class="small text-muted">แก้ไขและบันทึกที่อยู่ออกบิล/จัดส่ง เลขภาษี วงเงิน และเครดิตเทอมได้ทันที</div>
+</div>
+<button type="button" class="btn btn-sm btn-outline-secondary" onclick="switchCustomer360Tab('INFO', true)"><i class="bi bi-arrow-clockwise"></i></button>
+</div>
+<div class="row g-3 small">
+<div class="col-md-3"><label class="form-label fw-semibold mb-1">รหัสลูกค้า</label><input id="c360InpCode" class="form-control form-control-sm font-monospace" value="${esc(c.CustomerCode || '')}"></div>
+<div class="col-md-3"><label class="form-label fw-semibold mb-1">รหัส Express (ARMAS)</label><input id="c360InpExpress" class="form-control form-control-sm font-monospace" value="${esc(c.ExpressCode || '')}" placeholder="เช่น 0001"></div>
+<div class="col-md-6"><label class="form-label fw-semibold mb-1">ชื่อบริษัท / ลูกค้า *</label><input id="c360InpName" class="form-control form-control-sm fw-semibold" value="${esc(c.CustomerName || '')}" required></div>
+<div class="col-md-4"><label class="form-label fw-semibold mb-1">เลขประจำตัวผู้เสียภาษี (Tax ID)</label><input id="c360InpTax" class="form-control form-control-sm font-monospace" value="${esc(c.TaxID || '')}"></div>
+<div class="col-md-4"><label class="form-label fw-semibold mb-1">ผู้ติดต่อหลัก</label><input id="c360InpContact" class="form-control form-control-sm" value="${esc(c.ContactPerson || c.ContactName || '')}"></div>
+<div class="col-md-4"><label class="form-label fw-semibold mb-1">เบอร์โทร</label><input id="c360InpPhone" class="form-control form-control-sm" value="${esc(c.Phone || '')}"></div>
+<div class="col-md-4"><label class="form-label fw-semibold mb-1">อีเมลติดต่อ / ส่งเอกสาร</label><input id="c360InpEmail" type="email" class="form-control form-control-sm" value="${esc(c.Email || '')}" placeholder="name@company.com"></div>
+<div class="col-md-3"><label class="form-label fw-semibold mb-1">วงเงินเครดิตอนุมัติ (บาท)</label><input id="c360InpLimit" type="number" step="0.01" min="0" class="form-control form-control-sm text-end fw-bold" value="${Number(c.CreditLimit || 0)}"></div>
+<div class="col-md-2"><label class="form-label fw-semibold mb-1">เครดิตเทอม (วัน)</label><input id="c360InpTermDays" type="number" min="0" step="1" class="form-control form-control-sm text-end" value="${Number(c.CreditTermDays || 0)}"></div>
+<div class="col-md-3"><label class="form-label fw-semibold mb-1">เงื่อนไขชำระเงิน</label><input id="c360InpPayCond" class="form-control form-control-sm" value="${esc(c.PaymentCondition || '')}" placeholder="เช่น เครดิต 30 วัน / เงินสด"></div>
+<div class="col-md-6"><label class="form-label fw-semibold mb-1">ที่อยู่ออกบิล (Billing Address)</label>${'<'}textarea id="c360InpBillAddr" class="form-control form-control-sm" rows="2">${esc(c.BillingAddress || c.Address || '')}${'<'}/textarea></div>
+<div class="col-md-6"><label class="form-label fw-semibold mb-1">ที่อยู่จัดส่ง (Shipping Address)</label>${'<'}textarea id="c360InpShipAddr" class="form-control form-control-sm" rows="2">${esc(c.ShippingAddress || c.Address || '')}${'<'}/textarea></div>
+<div class="col-12"><label class="form-label fw-semibold mb-1">หมายเหตุการวางบิล / เงื่อนไขส่งของ</label><input id="c360InpBillNote" class="form-control form-control-sm" value="${esc(c.BillingNote || '')}" placeholder="เช่น วางบิลทุกวันที่ 25 / รับเช็คทุกวันศุกร์"></div>
+</div>
+<div class="d-flex justify-content-end gap-2 mt-3 pt-3 border-top">
+<button type="submit" id="btnC360SaveInfo" class="btn btn-primary btn-sm fw-bold px-4"><i class="bi bi-check2-circle me-1"></i>บันทึกข้อมูลลูกค้า</button>
+</div>
+</form>`;
+return;
+}
+
+if (tab === 'PRODUCTION') {
+const specs = (data && data.specs) || [];
+const jobs = (data && data.jobs) || [];
+const specRows = specs.map(s => `<tr>
+<td class="font-monospace fw-bold text-primary">${esc(s.ItemCode)}</td>
+<td><div class="fw-semibold">${esc(s.ItemName || s.Specification)}</div>${s.ProductionNote ? `<div class="small text-warning-emphasis"><i class="bi bi-sticky me-1"></i>${esc(s.ProductionNote)}</div>` : ''}</td>
+<td class="text-nowrap">${esc(s.ProductType || '-')}</td>
+<td class="text-end tabular-nums">${Number(s.NetFilmWeightKg || 0).toFixed(3)} กก.</td>
+<td>${esc(s.CoreCode || '-')} / ${esc(s.BoxCode || 'ไม่ใช้กล่อง')}</td>
+<td class="text-end tabular-nums fw-semibold text-success">${Number(s.PricePerKg || 0) > 0 ? formatThb(s.PricePerKg, 2) + '/กก.' : '-'}</td>
+<td class="font-monospace small">${esc(s.Barcode || '-')}</td>
+</tr>`).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">ยังไม่มีสเปกสินค้าผูกกับลูกค้านี้</td></tr>';
+
+const jobRows = jobs.map(j => {
+const target = Math.max(1, Number(j.TargetQuantity || 0));
+const prod = Number(j.ActualProducedRolls || 0);
+const pct = Math.min(100, Math.round((prod / target) * 100));
+const st = String(j.JobStatus || 'Planned');
+const stCls = st.toUpperCase() === 'CLOSED' ? 'bg-success' : (st.toUpperCase().indexOf('PROGRESS') >= 0 ? 'bg-primary' : 'bg-warning text-dark');
+return `<tr>
+<td class="font-monospace fw-bold">${esc(j.JOBNumber)}<div class="small text-muted">${esc(j.SONumber || '')}</div></td>
+<td><span class="fw-semibold">${esc(j.ItemCode)}</span> · ${esc(j.ItemName)}</td>
+<td>${esc(j.PlannedMachineCode || '-')} ${j.PlannedShiftCode ? `<span class="badge bg-light text-dark border">${esc(j.PlannedShiftCode)}</span>` : ''}</td>
+<td style="min-width:150px;">
+<div class="d-flex justify-content-between small"><span>${prod.toLocaleString()}/${target.toLocaleString()} ม้วน</span><span class="fw-bold">${pct}%</span></div>
+<div class="progress" style="height:6px;"><div class="progress-bar bg-success" style="width:${pct}%"></div></div>
+</td>
+<td class="text-nowrap">${esc(fmtDateTH(j.DueDate || ''))}</td>
+<td><span class="badge ${stCls}">${esc(st)}</span></td>
+<td class="text-end"><button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" onclick="printJobDoc('${esc(j.JobID)}')"><i class="bi bi-printer me-1"></i>JOB</button></td>
+</tr>`;
+}).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">ยังไม่มีใบสั่งผลิต (JOB) ของลูกค้านี้</td></tr>';
+
+bodyEl.innerHTML = `<div class="d-flex flex-column gap-3">
+<div class="bg-white rounded-3 border p-3 shadow-sm">
+<div class="d-flex justify-content-between align-items-center mb-2">
+<h6 class="fw-bold mb-0 text-primary"><i class="bi bi-layers me-2"></i>สเปกสินค้ามาตรฐานของลูกค้า (${specs.length} รายการ)</h6>
+<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="switchCustomer360Tab('PRODUCTION', true)"><i class="bi bi-arrow-clockwise"></i></button>
+</div>
+<div class="table-responsive" style="max-height:260px;">
+<table class="table table-sm table-hover align-middle small mb-0">
+<thead class="table-light sticky-top"><tr><th>รหัส</th><th>สเปก / หมายเหตุผลิต</th><th>ประเภท</th><th class="text-end">นน.ฟิล์ม</th><th>แกน / กล่อง</th><th class="text-end">ราคา/กก.</th><th>Express SKU</th></tr></thead>
+<tbody>${specRows}</tbody>
+</table>
+</div>
+</div>
+<div class="bg-white rounded-3 border p-3 shadow-sm">
+<h6 class="fw-bold mb-2 text-dark"><i class="bi bi-cpu me-2 text-info"></i>งานที่กำลังผลิต &amp; ประวัติ JOB ล่าสุด (${jobs.length} ใบ)</h6>
+<div class="table-responsive" style="max-height:280px;">
+<table class="table table-sm table-hover align-middle small mb-0">
+<thead class="table-light sticky-top"><tr><th>เลข JOB / SO</th><th>สินค้า</th><th>เครื่อง / กะ</th><th>ความคืบหน้า</th><th>กำหนดส่ง</th><th>สถานะ</th><th class="text-end">พิมพ์</th></tr></thead>
+<tbody>${jobRows}</tbody>
+</table>
+</div>
+</div>
+</div>`;
+return;
+}
+
+if (tab === 'ORDERS') {
+const orders = (data && data.orders) || [];
+const sum = (data && data.summary) || { totalOrders: 0, totalAmount: 0 };
+window._C360_LAST_ORDERS = orders;
+const rows = orders.map(o => {
+const lineSummary = (o.lines || []).slice(0, 2).map(l => `${esc(l.ItemCode)} (${l.Quantity} ${esc(l.PackagingUnit)})`).join(', ') + ((o.lines || []).length > 2 ? ` +${o.lines.length - 2} รายการ` : '');
+const apprCls = o.ApprovalStatus === 'APPROVED' ? 'bg-success' : (o.ApprovalStatus === 'REJECTED' ? 'bg-danger' : 'bg-warning text-dark');
+return `<tr>
+<td class="font-monospace fw-bold text-primary">${esc(o.SONumber)}<div class="small text-muted">${esc(fmtDateTH(o.SODate))}</div></td>
+<td>${esc(o.CustomerPO || '-')}</td>
+<td class="small">${lineSummary || '-'}</td>
+<td class="text-end tabular-nums fw-semibold">${Number(o.TotalQuantity || 0).toLocaleString()}</td>
+<td class="text-end tabular-nums fw-bold text-primary">${formatThb(o.TotalAmount || 0, 2)}</td>
+<td><span class="badge ${apprCls}">${esc(o.ApprovalStatus || '-')}</span> <span class="badge bg-secondary">${esc(o.ProductionStatus || '-')}</span></td>
+<td class="text-end text-nowrap">
+<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 me-1" onclick="viewCustomer360SO('${esc(o.SOID)}')">ดู</button>
+<button type="button" class="btn btn-sm btn-success fw-semibold py-0 px-2" onclick="reorderCustomer360SO('${esc(o.SOID)}')"><i class="bi bi-arrow-repeat me-1"></i>สั่งซื้อซ้ำ</button>
+</td>
+</tr>`;
+}).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">ไม่พบประวัติคำสั่งซื้อในช่วงเวลาที่เลือก</td></tr>';
+
+bodyEl.innerHTML = `<div class="bg-white rounded-3 border p-3 shadow-sm">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div class="d-flex flex-wrap align-items-center gap-2 small">
+<span class="badge bg-primary-subtle text-primary border px-2 py-1">พบ ${Number(sum.totalOrders || 0)} ใบสั่งขาย</span>
+<span class="badge bg-success-subtle text-success border px-2 py-1">ยอดสั่งซื้อรวม ${formatThb(sum.totalAmount || 0, 2)}</span>
+</div>
+<div class="d-flex flex-wrap align-items-center gap-2 small">
+<input type="date" id="c360OrdFrom" class="form-control form-control-sm" style="width:140px;" value="${esc(_CUST360_ORDERS_STATE.dateFrom || '')}">
+<span>–</span>
+<input type="date" id="c360OrdTo" class="form-control form-control-sm" style="width:140px;" value="${esc(_CUST360_ORDERS_STATE.dateTo || '')}">
+<button type="button" class="btn btn-sm btn-primary py-1 px-2" onclick="applyCustomer360OrdersFilter()">กรอง</button>
+<button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" onclick="resetCustomer360OrdersFilter()">ล้าง</button>
+</div>
+</div>
+<div class="table-responsive">
+<table class="table table-sm table-hover align-middle small mb-2">
+<thead class="table-light"><tr><th>เลข SO / วันที่</th><th>PO ลูกค้า</th><th>รายการสินค้า</th><th class="text-end">จำนวน</th><th class="text-end">ยอดรวม</th><th>สถานะ</th><th class="text-end">จัดการ</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>
+</div>
+<div id="c360OrdersPagination" class="d-flex justify-content-end"></div>
+</div>`;
+renderPagination('c360OrdersPagination', { total: Number(data.total || 0), page: Number(data.page || 1), pageSize: Number(data.pageSize || 15) }, (pg) => {
+_CUST360_ORDERS_STATE.page = pg;
+switchCustomer360Tab('ORDERS', false);
+});
+return;
+}
+
+if (tab === 'AR') {
+const s = (data && data.summary) || {};
+const invs = (data && data.invoices) || [];
+const openOrders = (data && data.openOrders) || [];
+const syncBanner = data && data.arSourcedFromExpress
+? `<div class="alert alert-success py-2 small mb-3"><i class="bi bi-check-circle-fill me-2"></i>เชื่อมต่อข้อมูลบิลค้างชำระจาก <strong>Express (ARTRN/ARMAS)</strong> เรียบร้อยแล้ว</div>`
+: `<div class="alert alert-info py-2 small mb-3"><i class="bi bi-clock-history me-2"></i><strong>รอซิงก์บิล INV จาก Express:</strong> ขณะนี้แสดงเฉพาะ <strong>ยอด SO ค้างผลิต / รอส่งในระบบ (MES)</strong> ที่นำไปคำนวณหลอดเครดิต เมื่อเปิดใช้ Express Sync ยอดลูกหนี้ค้างชำระจะเติมเข้าตารางนี้อัตโนมัติ</div>`;
+
+const invRows = invs.map(i => `<tr>
+<td class="font-monospace fw-bold">${esc(i.InvoiceNo || '-')}</td>
+<td>${esc(fmtDateTH(i.InvoiceDate || ''))}</td>
+<td>${esc(fmtDateTH(i.DueDate || ''))}</td>
+<td class="text-end tabular-nums">${formatThb(i.TotalAmount || 0, 2)}</td>
+<td class="text-end tabular-nums fw-bold text-danger">${formatThb(i.BalanceAmount || 0, 2)}</td>
+<td>${Number(i.DaysOverdue || 0) > 0 ? `<span class="badge bg-danger">เกิน ${i.DaysOverdue} วัน</span>` : '<span class="badge bg-success">ยังไม่ครบกำหนด</span>'}</td>
+</tr>`).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">ไม่มีบิลค้างชำระจาก Express</td></tr>';
+
+const openSoRows = openOrders.map(o => `<tr>
+<td class="font-monospace fw-bold text-primary">${esc(o.SONumber)}</td>
+<td>${esc(fmtDateTH(o.SODate))}</td>
+<td>${esc(fmtDateTH(o.DeliveryDate))}</td>
+<td><span class="badge bg-secondary">${esc(o.ProductionStatus || o.ApprovalStatus || '-')}</span></td>
+<td class="text-end tabular-nums fw-bold">${formatThb(o.TotalAmount || 0, 2)}</td>
+</tr>`).join('') || '<tr><td colspan="5" class="text-center text-muted py-3">ไม่มี SO ค้างผลิต/รอวางบิล</td></tr>';
+
+bodyEl.innerHTML = `${syncBanner}
+<div class="row g-2 mb-3">
+<div class="col-6 col-md-3"><div class="bg-white rounded-3 border p-3 h-100"><div class="small text-muted">ยังไม่ครบกำหนด (AR)</div><div class="fs-5 fw-bold text-success tabular-nums">${formatThb(s.notDue || 0, 2)}</div></div></div>
+<div class="col-6 col-md-3"><div class="bg-white rounded-3 border p-3 h-100"><div class="small text-muted">เกินกำหนด 1–30 วัน</div><div class="fs-5 fw-bold text-warning-emphasis tabular-nums">${formatThb(s.overdue1_30 || 0, 2)}</div></div></div>
+<div class="col-6 col-md-3"><div class="bg-white rounded-3 border p-3 h-100"><div class="small text-muted">เกินกำหนด 31+ วัน</div><div class="fs-5 fw-bold text-danger tabular-nums">${formatThb(s.overdue31Plus || 0, 2)}</div></div></div>
+<div class="col-6 col-md-3"><div class="bg-white rounded-3 border border-primary border-opacity-25 p-3 h-100"><div class="small text-primary fw-semibold">SO ค้างผลิต / รอส่ง</div><div class="fs-5 fw-bold text-primary tabular-nums">${formatThb(s.openSOAmount || 0, 2)}</div></div></div>
+</div>
+<div class="row g-3">
+<div class="col-12 col-lg-6">
+<div class="bg-white rounded-3 border p-3 shadow-sm h-100">
+<h6 class="fw-bold mb-2 small text-danger"><i class="bi bi-receipt-cutoff me-1"></i>รายละเอียดบิลค้างชำระ (Express AR)</h6>
+<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลขบิล</th><th>วันที่บิล</th><th>ครบกำหนด</th><th class="text-end">ยอดบิล</th><th class="text-end">คงค้าง</th><th>อายุหนี้</th></tr></thead><tbody>${invRows}</tbody></table></div>
+</div>
+</div>
+<div class="col-12 col-lg-6">
+<div class="bg-white rounded-3 border p-3 shadow-sm h-100">
+<h6 class="fw-bold mb-2 small text-primary"><i class="bi bi-hourglass-split me-1"></i>รายการ SO ที่นับรวมในภาระวงเงิน (${openOrders.length} ใบ)</h6>
+<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลข SO</th><th>วันที่สั่ง</th><th>กำหนดส่ง</th><th>สถานะ</th><th class="text-end">ยอดเงิน</th></tr></thead><tbody>${openSoRows}</tbody></table></div>
+</div>
+</div>
+</div>`;
+return;
+}
+
+if (tab === 'DOCUMENTS') {
+const docs = (data && data.documents) || [];
+const chips = [
+{ k: 'ALL', label: 'ทั้งหมด' },
+{ k: 'QT', label: 'ใบเสนอราคา (QT)' },
+{ k: 'SO', label: 'ใบสั่งขาย (SO)' },
+{ k: 'JOB', label: 'ใบสั่งผลิต (JOB)' }
+].map(x => `<button type="button" class="btn btn-sm ${_CUST360_DOCS_STATE.docType === x.k ? 'btn-primary' : 'btn-outline-secondary'} py-1 px-2" onclick="setCustomer360DocFilter('${x.k}')">${x.label}</button>`).join('');
+
+const rows = docs.map(d => {
+const typeBadge = d.docType === 'QT' ? 'bg-info text-dark' : (d.docType === 'SO' ? 'bg-primary' : 'bg-dark');
+let actionBtn = '';
+if (d.docType === 'QT') actionBtn = `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="printQuotationFM_MK_01('${esc(d.docId)}')"><i class="bi bi-file-earmark-pdf me-1"></i>พิมพ์ FM-MK-01</button>`;
+else if (d.docType === 'JOB') actionBtn = `<button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" onclick="printJobDoc('${esc(d.docId)}')"><i class="bi bi-printer me-1"></i>พิมพ์ JOB</button>`;
+else actionBtn = `<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="openCustomer360SODocument('${esc(d.docId)}')"><i class="bi bi-eye me-1"></i>ดูใบ SO</button>`;
+return `<tr>
+<td><span class="badge ${typeBadge}">${esc(d.docType)}</span></td>
+<td class="font-monospace fw-bold">${esc(d.docNumber)}</td>
+<td>${esc(fmtDateTH(d.docDate))}</td>
+<td>${esc(d.title)}${d.refNumber ? ` <span class="text-muted small">(อ้างอิง ${esc(d.refNumber)})</span>` : ''}</td>
+<td class="text-end tabular-nums">${d.amount != null ? formatThb(d.amount, 2) : '-'}</td>
+<td><span class="badge bg-light text-dark border">${esc(d.status || '-')}</span></td>
+<td class="text-end">${actionBtn}</td>
+</tr>`;
+}).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">ยังไม่มีเอกสารของลูกค้านี้</td></tr>';
+
+bodyEl.innerHTML = `<div class="bg-white rounded-3 border p-3 shadow-sm">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div class="d-flex flex-wrap gap-1">${chips}</div>
+<button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" onclick="switchCustomer360Tab('DOCUMENTS', true)"><i class="bi bi-arrow-clockwise"></i></button>
+</div>
+<div class="table-responsive">
+<table class="table table-sm table-hover align-middle small mb-2">
+<thead class="table-light"><tr><th>ประเภท</th><th>เลขที่เอกสาร</th><th>วันที่</th><th>รายละเอียด</th><th class="text-end">มูลค่า</th><th>สถานะ</th><th class="text-end">เปิดเอกสาร</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>
+</div>
+<div id="c360DocsPagination" class="d-flex justify-content-end"></div>
+</div>`;
+renderPagination('c360DocsPagination', { total: Number(data.total || 0), page: Number(data.page || 1), pageSize: Number(data.pageSize || 15) }, (pg) => {
+_CUST360_DOCS_STATE.page = pg;
+switchCustomer360Tab('DOCUMENTS', false);
+});
+return;
+}
+
+if (tab === 'NOTES') {
+const notes = (data && data.notes) || [];
+const typeMeta = {
+CALL: { label: 'โทรคุย / ติดตาม', cls: 'bg-primary-subtle text-primary border-primary-subtle', icon: 'bi-telephone-fill' },
+CLAIM: { label: 'เคลม / คุณภาพ', cls: 'bg-danger-subtle text-danger border-danger-subtle', icon: 'bi-exclamation-octagon-fill' },
+DELIVERY: { label: 'เงื่อนไขจัดส่ง', cls: 'bg-warning-subtle text-warning-emphasis border-warning-subtle', icon: 'bi-truck' },
+GENERAL: { label: 'โน้ตทั่วไป', cls: 'bg-secondary-subtle text-dark border', icon: 'bi-journal-text' }
+};
+const noteCards = notes.map(n => {
+const m = typeMeta[String(n.NoteType || 'GENERAL').toUpperCase()] || typeMeta.GENERAL;
+return `<div class="bg-white rounded-3 border p-3 shadow-sm">
+<div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+<div class="d-flex flex-wrap align-items-center gap-2">
+<span class="badge ${m.cls} border"><i class="bi ${m.icon} me-1"></i>${m.label}</span>
+${n.Title ? `<strong class="text-dark small">${esc(n.Title)}</strong>` : ''}
+</div>
+<div class="d-flex align-items-center gap-2 small text-muted">
+<span>${esc(n.CreatedByName || n.CreatedBy || '-')} · ${esc(fmtDateTimeTH ? fmtDateTimeTH(n.CreatedAt) : String(n.CreatedAt || '').slice(0, 16).replace('T', ' '))}</span>
+<button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="deleteCustomer360Note('${esc(n.NoteID)}')" title="ลบโน้ต"><i class="bi bi-trash"></i></button>
+</div>
+</div>
+<div class="small text-dark" style="white-space:pre-line;">${esc(n.NoteText || '')}</div>
+</div>`;
+}).join('') || '<div class="bg-white rounded-3 border p-4 text-center text-muted small">ยังไม่มีโน้ตหรือประวัติการคุยกับลูกค้านี้</div>';
+
+bodyEl.innerHTML = `<div class="row g-3">
+<div class="col-12 col-lg-5">
+<form onsubmit="submitCustomer360Note(event)" class="bg-white rounded-3 border p-3 shadow-sm">
+<h6 class="fw-bold mb-2 text-primary small"><i class="bi bi-plus-circle me-1"></i>บันทึกโน้ต / กิจกรรมลูกค้า</h6>
+<div class="mb-2">
+<label class="form-label small fw-semibold mb-1">หมวดหมู่</label>
+<select id="c360NoteType" class="form-select form-select-sm">
+<option value="CALL">📞 โทรคุย / ติดตามออเดอร์</option>
+<option value="DELIVERY">🚚 เงื่อนไขเวลาส่งของ / วางบิล</option>
+<option value="CLAIM">⚠️ ประวัติเคลม / ปัญหาคุณภาพ</option>
+<option value="GENERAL">📝 โน้ตทั่วไป</option>
+</select>
+</div>
+<div class="mb-2">
+<label class="form-label small fw-semibold mb-1">หัวข้อสั้นๆ (ถ้ามี)</label>
+<input id="c360NoteTitle" class="form-control form-control-sm" placeholder="เช่น ลูกค้ารับของเฉพาะวันอังคาร/พฤหัส">
+</div>
+<div class="mb-3">
+<label class="form-label small fw-semibold mb-1">รายละเอียด *</label>
+${'<'}textarea id="c360NoteText" class="form-control form-control-sm" rows="4" placeholder="พิมพ์รายละเอียดการคุย เงื่อนไขพิเศษ หรือข้อมูลส่งต่อให้ทีม..." required>${'<'}/textarea>
+</div>
+<button type="submit" id="btnC360AddNote" class="btn btn-primary btn-sm w-100 fw-bold"><i class="bi bi-send-fill me-1"></i>บันทึกโน้ต</button>
+</form>
+</div>
+<div class="col-12 col-lg-7">
+<div class="d-flex flex-column gap-2">${noteCards}</div>
+</div>
+</div>`;
+}
+}
+
+async function saveCustomer360Info(e) {
+e.preventDefault();
+const cid = _CUST360_ACTIVE_ID;
+if (!cid) return;
+const custName = String((document.getElementById('c360InpName') || {}).value || '').trim();
+if (!custName) return Swal.fire('ข้อมูลไม่ครบ', 'กรุณาระบุชื่อบริษัท / ลูกค้า', 'warning');
+const payload = {
+customerId: cid,
+customerCode: (document.getElementById('c360InpCode') || {}).value.trim(),
+expressCode: (document.getElementById('c360InpExpress') || {}).value.trim(),
+customerName: custName,
+taxId: (document.getElementById('c360InpTax') || {}).value.trim(),
+contactName: (document.getElementById('c360InpContact') || {}).value.trim(),
+phone: (document.getElementById('c360InpPhone') || {}).value.trim(),
+email: (document.getElementById('c360InpEmail') || {}).value.trim(),
+creditLimit: (document.getElementById('c360InpLimit') || {}).value,
+creditTermDays: (document.getElementById('c360InpTermDays') || {}).value,
+paymentCondition: (document.getElementById('c360InpPayCond') || {}).value.trim(),
+billingAddress: (document.getElementById('c360InpBillAddr') || {}).value.trim(),
+shippingAddress: (document.getElementById('c360InpShipAddr') || {}).value.trim(),
+billingNote: (document.getElementById('c360InpBillNote') || {}).value.trim()
+};
+await JSV_ASYNC_SAVE.run({
+key: 'c360Update:' + cid,
+action: 'updateSalesCustomer',
+btnId: 'btnC360SaveInfo',
+payload: payload,
+successTitle: 'บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว',
+refresh: async () => {
+delete _CUST360_CACHE[cid];
+MASTER_CUSTOMERS = [];
+_MY_CUST_ALL = null;
+await Promise.all([loadMyCustomers(1, true), switchCustomer360Tab('INFO', true)]);
+}
+});
+}
+
+function applyCustomer360OrdersFilter() {
+_CUST360_ORDERS_STATE.dateFrom = (document.getElementById('c360OrdFrom') || {}).value || '';
+_CUST360_ORDERS_STATE.dateTo = (document.getElementById('c360OrdTo') || {}).value || '';
+_CUST360_ORDERS_STATE.page = 1;
+switchCustomer360Tab('ORDERS', true);
+}
+
+function resetCustomer360OrdersFilter() {
+_CUST360_ORDERS_STATE = { page: 1, dateFrom: '', dateTo: '' };
+switchCustomer360Tab('ORDERS', true);
+}
+
+function setCustomer360DocFilter(docType) {
+_CUST360_DOCS_STATE = { page: 1, docType: docType || 'ALL' };
+switchCustomer360Tab('DOCUMENTS', false);
+}
+
+function viewCustomer360SO(soId) {
+const o = (window._C360_LAST_ORDERS || []).find(x => String(x.SOID) === String(soId));
+if (!o) return;
+const linesHtml = (o.lines || []).map(l => `<tr><td class="font-monospace">${esc(l.ItemCode)}</td><td>${esc(l.ItemName)}</td><td class="text-end">${Number(l.Quantity || 0).toLocaleString()} ${esc(l.PackagingUnit || '')}</td><td class="text-end">${formatThb(l.UnitPrice || 0, 2)}</td><td class="text-end fw-semibold">${formatThb(l.TotalAmount || 0, 2)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-muted py-2">ไม่มีรายการสินค้า</td></tr>';
+openDetailDrawer(o.SONumber, _CUST360_CACHE[_CUST360_ACTIVE_ID] && _CUST360_CACHE[_CUST360_ACTIVE_ID].header ? _CUST360_CACHE[_CUST360_ACTIVE_ID].header.CustomerName : '', `<div class="mb-2 d-flex gap-2">${statusBadgeHtml(o.ApprovalStatus)} ${statusBadgeHtml(o.ProductionStatus)}</div><div class="small mb-3"><strong>PO:</strong> ${esc(o.CustomerPO || '-')} | <strong>วันที่:</strong> ${esc(fmtDateTH(o.SODate))} | <strong>กำหนดส่ง:</strong> ${esc(fmtDateTH(o.DeliveryDate))}<br><strong>ยอดรวม:</strong> <strong class="text-primary">${formatThb(o.TotalAmount || 0, 2)}</strong></div><table class="table table-sm table-bordered small"><thead><tr><th>รหัส</th><th>สินค้า</th><th class="text-end">จำนวน</th><th class="text-end">ราคา/หน่วย</th><th class="text-end">รวม</th></tr></thead><tbody>${linesHtml}</tbody></table><div class="text-end mt-2"><button type="button" class="btn btn-sm btn-success fw-bold" onclick="reorderCustomer360SO('${esc(o.SOID)}')"><i class="bi bi-arrow-repeat me-1"></i>สั่งซื้อซ้ำ (Reorder)</button></div>`);
+}
+
+async function openCustomer360SODocument(soId) {
+const cid = _CUST360_ACTIVE_ID;
+if (!cid) return;
+if (window._C360_LAST_ORDERS && window._C360_LAST_ORDERS.some(x => String(x.SOID) === String(soId))) {
+viewCustomer360SO(soId);
+return;
+}
+const res = await callApi('getCustomer360Tab', { customerId: cid, tab: 'ORDERS', page: 1, pageSize: 50, includeHeader: false });
+window._C360_LAST_ORDERS = res.orders || [];
+viewCustomer360SO(soId);
+}
+
+async function reorderCustomer360SO(soId) {
+const o = (window._C360_LAST_ORDERS || []).find(x => String(x.SOID) === String(soId));
+const cid = _CUST360_ACTIVE_ID;
+if (!o || !cid) return;
+hideFormModal('modalCustomer360');
+switchView('sales');
+await loadCustomersSelect();
+const sel = document.getElementById('soCustomer');
+if (sel) {
+sel.value = cid;
+syncSoCustomerComboDisplay();
+await onSoCustomerChange();
+}
+const payEl = document.getElementById('soPaymentTerm');
+if (payEl && o.PaymentTerm) payEl.value = String(o.PaymentTerm).toUpperCase() === 'CASH' ? 'CASH' : 'CREDIT';
+SO_CART = (o.lines || []).map(l => {
+const matchedItem = (SO_ITEMS_CACHE || []).find(x => (l.ItemID && String(x.ItemID) === String(l.ItemID)) || (l.ItemCode && String(x.ItemCode) === String(l.ItemCode)));
+return {
+itemId: matchedItem ? matchedItem.ItemID : (l.ItemID || ''),
+itemCode: l.ItemCode,
+itemName: l.ItemName,
+quantity: Number(l.Quantity || 1),
+unit: l.PackagingUnit || 'ม้วน',
+unitPrice: Number(l.UnitPrice || 0)
+};
+}).filter(x => x.itemId && x.quantity > 0);
+renderSoCart();
+evaluateSoPricePolicy();
+openFormModal('modalCreateSO');
+Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `ดึงรายการจาก ${o.SONumber} เข้าใบสั่งขายแล้ว (${SO_CART.length} รายการ)`, showConfirmButton: false, timer: 2800 });
+}
+
+async function submitCustomer360Note(e) {
+e.preventDefault();
+const cid = _CUST360_ACTIVE_ID;
+if (!cid) return;
+const noteText = String((document.getElementById('c360NoteText') || {}).value || '').trim();
+if (!noteText) return;
+await JSV_ASYNC_SAVE.run({
+key: 'addCustNote:' + cid,
+action: 'addCustomerNote',
+btnId: 'btnC360AddNote',
+payload: {
+customerId: cid,
+noteType: (document.getElementById('c360NoteType') || {}).value || 'GENERAL',
+title: (document.getElementById('c360NoteTitle') || {}).value.trim(),
+noteText: noteText
+},
+successTitle: 'บันทึกโน้ตเรียบร้อยแล้ว',
+refresh: async () => {
+if (_CUST360_CACHE[cid]) delete _CUST360_CACHE[cid].tabs['NOTES'];
+await switchCustomer360Tab('NOTES', true);
+}
+});
+}
+
+async function deleteCustomer360Note(noteId) {
+const cid = _CUST360_ACTIVE_ID;
+if (!cid || !noteId) return;
+const ask = await Swal.fire({ icon: 'warning', title: 'ลบโน้ตนี้?', showCancelButton: true, confirmButtonColor: '#dc2626', confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' });
+if (!ask.isConfirmed) return;
+await JSV_ASYNC_SAVE.run({
+key: 'delCustNote:' + noteId,
+action: 'deleteCustomerNote',
+payload: { noteId: noteId },
+successTitle: 'ลบโน้ตเรียบร้อยแล้ว',
+refresh: async () => {
+if (_CUST360_CACHE[cid]) delete _CUST360_CACHE[cid].tabs['NOTES'];
+await switchCustomer360Tab('NOTES', true);
+}
+});
 }
 let _MY_ITEM_REQ_SEQ = 0;
 let _MY_ITEMS_ALL = null;
