@@ -3,7 +3,8 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const express = require('express');
-const { requireAuth, requireModule, canAccessApp } = require('../auth');
+const { requireAuth, requireModule, canAccessApp, hashPassword, ROLE_DEFINITIONS } = require('../auth');
+const { query } = require('../db');
 const { ensureGasTables, GasAppEngine } = require('../gas/runtime');
 
 const router = express.Router();
@@ -125,6 +126,9 @@ function buildAppInjectStyle(appCode) {
   .sidebar .nav-scroll {
     overflow-y: auto !important;
     overflow-x: hidden !important;
+  }
+  .swal2-container {
+    z-index: 2050 !important;
   }
 </style>`;
   }
@@ -279,19 +283,23 @@ async function mintProdSsoToken(unifiedUser) {
     const idxFn = hdr.indexOf('FullName');
     const idxEm = hdr.indexOf('Email');
     const idxDp = hdr.indexOf('Department');
+    const idxSc = hdr.indexOf('SalesCode');
     const idxRl = hdr.indexOf('RoleCode');
     const idxSt = hdr.indexOf('Status');
     const target = String(unifiedUser.username || '').trim().toLowerCase();
     for (let i = 1; i < vals.length; i++) {
       const row = vals[i];
       if (String(row[idxU] || '').trim().toLowerCase() === target) {
+        const unameVal = String(row[idxU] || unifiedUser.username);
+        const roleVal = String(row[idxRl] || unifiedUser.role_code || 'ADMIN').toUpperCase();
         prodUser = {
           UserID: String(row[idxId] || `USR-${target.toUpperCase()}`),
-          Username: String(row[idxU] || unifiedUser.username),
+          Username: unameVal,
           FullName: String(row[idxFn] || unifiedUser.full_name || unifiedUser.username),
           Email: String(row[idxEm] || unifiedUser.email || ''),
           Department: String(row[idxDp] || unifiedUser.sales_zone || 'Management'),
-          RoleCode: String(row[idxRl] || unifiedUser.role_code || 'ADMIN').toUpperCase(),
+          SalesCode: (idxSc >= 0 && String(row[idxSc] || '').trim()) ? String(row[idxSc]).trim() : (roleVal === 'SALES' || roleVal === 'SALES_MGR' ? unameVal : ''),
+          RoleCode: roleVal,
           Status: String(row[idxSt] || 'ACTIVE').toUpperCase(),
           MustChangePassword: false
         };
@@ -301,13 +309,15 @@ async function mintProdSsoToken(unifiedUser) {
   }
 
   if (!prodUser) {
+    const roleVal = String(unifiedUser.role_code || 'SALES').toUpperCase();
     prodUser = {
       UserID: `USR-${String(unifiedUser.user_id || unifiedUser.username).slice(0, 12)}`,
       Username: unifiedUser.username,
       FullName: unifiedUser.full_name || unifiedUser.username,
       Email: unifiedUser.email || '',
       Department: unifiedUser.sales_zone || 'JSV Cloud',
-      RoleCode: String(unifiedUser.role_code || 'SALES').toUpperCase(),
+      SalesCode: (roleVal === 'SALES' || roleVal === 'SALES_MGR') ? unifiedUser.username : '',
+      RoleCode: roleVal,
       Status: 'ACTIVE',
       MustChangePassword: false
     };
@@ -578,7 +588,27 @@ router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
     if (!fn) {
       return res.status(400).json({ ok: false, error: 'Missing RPC function name' });
     }
+    // Snapshot username before deleteUserAccount removes the row from Users sheet
+    let preDeleteUsername = '';
+    if (appCode === 'prod' && fn === 'apiCall' && args[0] === 'deleteUserAccount' && args[1]?.userId) {
+      try {
+        const uSh = engine.workbook._sheets.get('Users');
+        if (uSh && uSh.getLastRow() >= 2) {
+          const vals = uSh.getDataRange().getValues();
+          const hdr = vals[0].map((h) => String(h || '').trim());
+          const iId = hdr.indexOf('UserID');
+          const iUn = hdr.indexOf('Username');
+          if (iId >= 0 && iUn >= 0) {
+            const targetId = String(args[1].userId).trim();
+            const hit = vals.slice(1).find((r) => String(r[iId] || '').trim() === targetId);
+            if (hit) preDeleteUsername = String(hit[iUn] || '').trim().toLowerCase();
+          }
+        }
+      } catch {}
+    }
+
     const result = await engine.runFunction(fn, args, req.user?.email || '');
+    await reverseSyncAppUserToUnified(appCode, fn, args, result, req.user, preDeleteUsername);
     return sendGzipJson(req, res, { ok: true, result });
   } catch (err) {
     console.error(`[GAS RPC:${req.params.app}]`, err);
@@ -648,6 +678,9 @@ async function syncUnifiedUserToAllApps(u) {
           setField(row, 'FullName', fullName);
           setField(row, 'Email', email);
           setField(row, 'Department', dept);
+          if (hdr.indexOf('SalesCode') >= 0 && !String(row[hdr.indexOf('SalesCode')] || '').trim() && (roleCode === 'SALES' || roleCode === 'SALES_MGR')) {
+            setField(row, 'SalesCode', uname);
+          }
           setField(row, 'RoleCode', roleCode);
           setField(row, 'Status', isActive ? 'ACTIVE' : 'INACTIVE');
           setField(row, 'UpdatedAt', nowIso);
@@ -659,6 +692,7 @@ async function syncUnifiedUserToAllApps(u) {
           setField(row, 'FullName', fullName);
           setField(row, 'Email', email);
           setField(row, 'Department', dept);
+          if (roleCode === 'SALES' || roleCode === 'SALES_MGR') setField(row, 'SalesCode', uname);
           setField(row, 'RoleCode', roleCode);
           setField(row, 'PasswordHash', 'SSO_MANAGED');
           setField(row, 'Status', 'ACTIVE');
@@ -741,6 +775,89 @@ async function syncUnifiedUserToAllApps(u) {
     }
   } catch (err) {
     console.warn('[UserSync3Apps] skipped:', err.message);
+  }
+}
+
+// 2-Way Reverse Sync: when Admin creates/edits/deletes a user or changes password inside any legacy app,
+// mirror the change back to the central Neon `users` table (used by Unified Login) and peer apps.
+async function reverseSyncAppUserToUnified(appCode, fn, args, result, reqUser, preDeleteUsername = '') {
+  try {
+    if (!result || result.success === false || result.ok === false) return;
+
+    // 1. Production app user management RPCs
+    if (appCode === 'prod' && fn === 'apiCall') {
+      const action = String(args[0] || '').trim();
+      const payload = (args[1] && typeof args[1] === 'object') ? args[1] : {};
+
+      if (action === 'saveUserAccount') {
+        const uname = String(payload.username || '').trim().toLowerCase();
+        const fullName = String(payload.fullName || uname).trim();
+        const rawRole = String(payload.roleCode || 'SALES').trim().toUpperCase();
+        const roleCode = ROLE_DEFINITIONS[rawRole] ? rawRole : 'SALES';
+        const email = String(payload.email || '').trim() || null;
+        const dept = String(payload.department || '').trim() || null;
+        const isActive = String(payload.status || 'ACTIVE').trim().toUpperCase() === 'ACTIVE';
+        const password = String(payload.password || '');
+        if (!uname) return;
+
+        const existing = await query('SELECT user_id FROM users WHERE LOWER(username) = $1 LIMIT 1', [uname]);
+        if (existing.rows.length > 0) {
+          const uid = existing.rows[0].user_id;
+          if (password) {
+            await query(
+              `UPDATE users SET full_name = $1, role_code = $2, email = $3, sales_zone = $4, is_active = $5, password_hash = $6, updated_at = NOW() WHERE user_id = $7`,
+              [fullName, roleCode, email, dept, isActive, hashPassword(password), uid]
+            );
+          } else {
+            await query(
+              `UPDATE users SET full_name = $1, role_code = $2, email = $3, sales_zone = $4, is_active = $5, updated_at = NOW() WHERE user_id = $6`,
+              [fullName, roleCode, email, dept, isActive, uid]
+            );
+          }
+        } else if (password) {
+          await query(
+            `INSERT INTO users (username, full_name, role_code, password_hash, email, sales_zone, is_active)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (username) DO UPDATE SET
+               full_name = EXCLUDED.full_name,
+               role_code = EXCLUDED.role_code,
+               password_hash = EXCLUDED.password_hash,
+               email = EXCLUDED.email,
+               sales_zone = EXCLUDED.sales_zone,
+               is_active = EXCLUDED.is_active,
+               updated_at = NOW()`,
+            [uname, fullName, roleCode, hashPassword(password), email, dept, isActive]
+          );
+        }
+        await syncUnifiedUserToAllApps({
+          username: uname,
+          full_name: fullName,
+          role_code: roleCode,
+          email,
+          sales_zone: dept,
+          is_active: isActive
+        });
+        console.log(`[ReverseUserSync] prod saveUserAccount -> Neon users (${uname}, ${roleCode})`);
+        return;
+      }
+
+      if (action === 'deleteUserAccount' && preDeleteUsername && preDeleteUsername !== 'admin') {
+        await query('UPDATE users SET is_active = FALSE, updated_at = NOW() WHERE LOWER(username) = $1', [preDeleteUsername]);
+        console.log(`[ReverseUserSync] prod deleteUserAccount -> deactivated Neon user (${preDeleteUsername})`);
+        return;
+      }
+
+      if (action === 'changePassword' && payload.newPassword && reqUser?.user_id) {
+        await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE user_id = $2', [
+          hashPassword(String(payload.newPassword)),
+          reqUser.user_id
+        ]);
+        console.log(`[ReverseUserSync] prod changePassword -> updated Neon password (${reqUser.username})`);
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('[ReverseUserSync] skipped:', err.message);
   }
 }
 

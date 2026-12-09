@@ -1590,7 +1590,7 @@ function computeProdSidebarBadges_(user) {
   if (canSales || canApprove) {
     const isPendingSO = s => ['PENDING_APPROVAL', 'Pending Price Approval'].indexOf(String(s.ApprovalStatus || '')) >= 0;
     companySalesPending = allSOs.filter(isPendingSO).length;
-    const scopedSOs = (role === 'SALES') ? filterOrdersBySalesScope_(allSOs, user, 'MINE') : allSOs;
+    const scopedSOs = (role === 'SALES') ? ((filterOrdersBySalesScope_(allSOs, user, 'MINE') || {}).orders || []) : allSOs;
     salesPending = scopedSOs.filter(isPendingSO).length;
   }
   if (canPlan) {

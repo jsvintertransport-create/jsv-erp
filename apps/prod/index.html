@@ -2718,7 +2718,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="ปิด"></button>
 </div>
 <div class="modal-body p-3 p-md-4 bg-light bg-opacity-50">
-<form id="qtForm" onsubmit="submitQuotation(event)">
+<form id="qtForm" onsubmit="submitQuotation(event)" novalidate>
 <div class="bg-white rounded-3 border p-3 mb-2 shadow-sm">
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
 <div class="d-flex align-items-center gap-2">
@@ -2771,7 +2771,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <div class="col-md-5"><label class="form-label small mb-1">ที่อยู่ลูกค้า</label><input type="text" id="qtCustAddr" class="form-control form-control-sm" placeholder="ที่อยู่สำหรับแสดงบนใบเสนอราคา"></div>
 <div class="col-6 col-md-2"><label class="form-label small mb-1">ผู้ติดต่อ</label><input type="text" id="qtCustContact" class="form-control form-control-sm" placeholder="ชื่อผู้ติดต่อ"></div>
 <div class="col-6 col-md-2"><label class="form-label small mb-1">โทรศัพท์</label><input type="text" id="qtCustPhone" class="form-control form-control-sm" placeholder="เบอร์โทร"></div>
-<div class="col-md-3"><label class="form-label small mb-1">E-mail</label><input type="email" id="qtCustEmail" class="form-control form-control-sm" placeholder="email@company.com"></div>
+<div class="col-md-3"><label class="form-label small mb-1">E-mail</label><input type="text" id="qtCustEmail" class="form-control form-control-sm" placeholder="email@company.com"></div>
 </div>
 </div>
 <div class="bg-white rounded-3 border border-primary border-opacity-25 p-3 mb-2 shadow-sm">
@@ -2817,17 +2817,17 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <select id="qtSupplySelect" class="d-none" onchange="onQtSupplySelect()"><option value="">-- เลือกสินค้าซัพพลาย --</option></select>
 </div>
 </div>
-<div class="col-4 col-md-1"><label class="form-label small fw-semibold mb-1">จำนวน *</label><input type="number" id="qtLineQty" class="form-control form-control-sm text-end" value="10" min="1" oninput="evaluateQtLinePrice()"></div>
+<div class="col-4 col-md-1"><label class="form-label small fw-semibold mb-1">จำนวน *</label><input type="number" step="any" id="qtLineQty" class="form-control form-control-sm text-end" value="10" min="0" oninput="evaluateQtLinePrice()"></div>
 <div class="col-4 col-md-1"><label class="form-label small fw-semibold mb-1">หน่วย</label><select id="qtLineUnit" class="form-select form-select-sm" onchange="evaluateQtLinePrice()"><option value="ม้วน">ม้วน</option><option value="ลัง">ลัง</option><option value="กก.">กก.</option><option value="แพ็ค">แพ็ค</option><option value="กล่อง">กล่อง</option><option value="ชิ้น">ชิ้น</option><option value="คู่">คู่</option><option value="โหล">โหล</option><option value="มัด">มัด</option><option value="กระสอบ">กระสอบ</option><option value="ใบ">ใบ</option><option value="ชุด">ชุด</option></select></div>
-<div class="col-4 col-md-2"><label class="form-label small fw-bold text-success mb-1">ราคา/หน่วย *</label><input type="number" step="0.01" min="0" id="qtLinePrice" class="form-control form-control-sm text-end fw-bold text-success" oninput="evaluateQtLinePrice()"></div>
-<div class="col-6 col-md-1"><label class="form-label small mb-1">ส่วนลด</label><input type="number" step="0.01" min="0" id="qtLineDisc" class="form-control form-control-sm text-end" value="0" oninput="evaluateQtLinePrice()"></div>
+<div class="col-4 col-md-2"><label class="form-label small fw-bold text-success mb-1">ราคา/หน่วย *</label><input type="number" step="any" min="0" id="qtLinePrice" class="form-control form-control-sm text-end fw-bold text-success" oninput="evaluateQtLinePrice()"></div>
+<div class="col-6 col-md-1"><label class="form-label small mb-1">ส่วนลด</label><input type="number" step="any" min="0" id="qtLineDisc" class="form-control form-control-sm text-end" value="0" oninput="evaluateQtLinePrice()"></div>
 <div class="col-6 col-md-2"><button type="button" class="btn btn-primary btn-sm w-100 fw-bold" onclick="addQtLine()"><i class="bi bi-plus-circle-fill me-1"></i>เพิ่มรายการ</button></div>
 <div id="qtFilmWeightRow" class="col-12 col-md-8">
 <div class="row g-2">
-<div class="col-3"><label class="form-label small text-muted mb-0">นน.ฟิล์ม (กก.)</label><input type="number" step="0.001" min="0" id="qtLineNetKg" class="form-control form-control-sm text-end" value="0.000" oninput="evaluateQtLinePrice()"></div>
-<div class="col-3"><label class="form-label small text-muted mb-0">นน.แกน (กก.)</label><input type="number" step="0.001" min="0" id="qtLineCoreKg" class="form-control form-control-sm text-end" value="0.000"></div>
-<div class="col-3"><label class="form-label small text-muted mb-0">นน.กล่อง (กก.)</label><input type="number" step="0.001" min="0" id="qtLineBoxKg" class="form-control form-control-sm text-end" value="0.000"></div>
-<div class="col-3"><label class="form-label small text-muted mb-0">บรรจุ (ม้วน/ลัง)</label><input type="number" min="1" id="qtLineRpc" class="form-control form-control-sm text-end" value="6" oninput="evaluateQtLinePrice()"></div>
+<div class="col-3"><label class="form-label small text-muted mb-0">นน.ฟิล์ม (กก.)</label><input type="number" step="any" min="0" id="qtLineNetKg" class="form-control form-control-sm text-end" value="0.000" oninput="evaluateQtLinePrice()"></div>
+<div class="col-3"><label class="form-label small text-muted mb-0">นน.แกน (กก.)</label><input type="number" step="any" min="0" id="qtLineCoreKg" class="form-control form-control-sm text-end" value="0.000"></div>
+<div class="col-3"><label class="form-label small text-muted mb-0">นน.กล่อง (กก.)</label><input type="number" step="any" min="0" id="qtLineBoxKg" class="form-control form-control-sm text-end" value="0.000"></div>
+<div class="col-3"><label class="form-label small text-muted mb-0">บรรจุ (ม้วน/ลัง)</label><input type="number" step="any" min="0" id="qtLineRpc" class="form-control form-control-sm text-end" value="6" oninput="evaluateQtLinePrice()"></div>
 </div>
 </div>
 <div id="qtPriceHintCol" class="col-12 col-md-4 d-flex align-items-end"><div id="qtLivePriceHint" class="small w-100"></div></div>
@@ -2878,7 +2878,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 <div class="row g-2">
 <div class="col-6 col-md-3"><label class="form-label small mb-0">ผู้เสนอราคา</label><input type="text" id="qtSalesName" class="form-control form-control-sm"></div>
 <div class="col-6 col-md-3"><label class="form-label small mb-0">เบอร์โทรเซลส์</label><input type="text" id="qtSalesPhone" class="form-control form-control-sm" placeholder="099-xxx-xxxx"></div>
-<div class="col-6 col-md-3"><label class="form-label small mb-0">อีเมลผู้เสนอราคา</label><input type="email" id="qtSalesEmail" class="form-control form-control-sm" placeholder="jsvsale@gmail.com"></div>
+<div class="col-6 col-md-3"><label class="form-label small mb-0">อีเมลผู้เสนอราคา</label><input type="text" id="qtSalesEmail" class="form-control form-control-sm" placeholder="jsvsale@gmail.com"></div>
 <div class="col-6 col-md-3"><label class="form-label small mb-0">ตำแหน่ง</label><input type="text" id="qtSalesPos" class="form-control form-control-sm" value="Sales Executive"></div>
 </div>
 <div class="mt-2"><input type="text" id="qtPriceReason" class="form-control form-control-sm" placeholder="เหตุผลขอราคาพิเศษ (ระบุเมื่อมีรายการต่ำกว่าเกณฑ์ Price ฟิล์ม)"></div>
@@ -14227,12 +14227,28 @@ setT('qtBahtText', thaiBahtText(grand));
 }
 async function submitQuotation(e) {
 e.preventDefault();
-if (QT_CART.length === 0) return Swal.fire('ยังไม่มีรายการสินค้า', 'กรุณาเพิ่มรายการสินค้าอย่างน้อย 1 รายการ', 'warning');
+if (QT_CART.length === 0) return Swal.fire('ยังไม่มีรายการสินค้าในตาราง', 'กรุณากดปุ่ม "+ เพิ่มรายการ" เพื่อเพิ่มสินค้าลงตารางก่อนกดบันทึกใบเสนอราคา', 'warning');
 const isNewCust = document.getElementById('qtCustModeNew')?.checked;
-const custId = isNewCust ? '' : (document.getElementById('qtCustomerSelect')?.value || '');
-const custObj = !isNewCust ? (MASTER_CUSTOMERS || []).find(c => String(c.CustomerID) === String(custId)) : null;
+let custId = isNewCust ? '' : (document.getElementById('qtCustomerSelect')?.value || '');
+let custObj = !isNewCust ? (MASTER_CUSTOMERS || []).find(c => String(c.CustomerID) === String(custId)) : null;
+if (!isNewCust && !custObj) {
+const typed = String(document.getElementById('qtCustComboInput')?.value || '').trim().toLowerCase();
+if (typed) {
+custObj = (MASTER_CUSTOMERS || []).find(c => {
+const exp = String(c.ExpressCode || '').trim().toLowerCase();
+const code = String(c.CustomerCode || '').trim().toLowerCase();
+const nm = String(c.CustomerName || '').trim().toLowerCase();
+return (exp && (typed === exp || typed.includes('[' + exp + ']'))) || (code && typed === code) || (nm && (typed === nm || typed.includes(nm)));
+}) || null;
+if (custObj) {
+custId = String(custObj.CustomerID || '');
+const cSel = document.getElementById('qtCustomerSelect');
+if (cSel) cSel.value = custId;
+}
+}
+}
 const custName = isNewCust ? String(document.getElementById('qtCustomerName')?.value || '').trim() : (custObj ? custObj.CustomerName : '');
-if (!custName) return Swal.fire('กรุณาระบุชื่อลูกค้า', '', 'warning');
+if (!custName) return Swal.fire('กรุณาเลือกลูกค้า', 'พิมพ์ค้นหาแล้วคลิกเลือกลูกค้าจากรายการ หรือสลับไปที่ "+ ลูกค้าใหม่ (Prospect)"', 'warning');
 const isEditMode = !!_EDITING_QUOTE_ID;
 await JSV_ASYNC_SAVE.run({
 key: isEditMode ? ('updateQuotation:' + _EDITING_QUOTE_ID) : 'createQuotation',
