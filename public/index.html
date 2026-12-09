@@ -590,22 +590,141 @@
       .print-scroll { padding: 0 !important; background: #fff !important; overflow: visible !important; }
     }
 
-    /* ================= FULLSCREEN APP HOST + FLOATING SWITCHER ================= */
-    #topProgressBar {
+    /* ================= FULLSCREEN APP HOST + 3D NEON ORBITAL LOADER + FLOATING SWITCHER ================= */
+    #neon3dLoader {
       position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 3px;
-      z-index: 250;
+      inset: 0;
+      z-index: 260;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 20% 22%, var(--orb1, rgba(59,130,246,0.58)), transparent 52%),
+        radial-gradient(circle at 82% 78%, var(--orb2, rgba(236,72,153,0.46)), transparent 52%),
+        linear-gradient(135deg, #0b1026 0%, #151c3b 50%, #0d1329 100%);
+      opacity: 0;
       pointer-events: none;
-      display: none;
-      background: linear-gradient(90deg, #3b82f6, #10b981, #8b5cf6, #3b82f6);
-      background-size: 200% 100%;
-      animation: jsvBarMove 1.1s linear infinite;
+      visibility: hidden;
+      transition: opacity 0.32s ease, visibility 0.32s ease;
     }
-    #topProgressBar.show { display: block; }
-    @keyframes jsvBarMove { 0% { background-position: 0% 0; } 100% { background-position: 200% 0; } }
+    #neon3dLoader.show {
+      opacity: 1;
+      pointer-events: auto;
+      visibility: visible;
+    }
+    .n3d-aurora {
+      position: absolute;
+      width: 340px;
+      height: 340px;
+      border-radius: 50%;
+      filter: blur(70px);
+      opacity: 0.42;
+      pointer-events: none;
+      animation: n3dFloatOrb 5s ease-in-out infinite alternate;
+    }
+    @keyframes n3dFloatOrb {
+      0% { transform: translate(-30px, -20px) scale(0.95); }
+      100% { transform: translate(30px, 20px) scale(1.12); }
+    }
+    .n3d-orbit-scene {
+      position: relative;
+      width: 126px;
+      height: 126px;
+      perspective: 650px;
+      margin-bottom: 22px;
+      display: grid;
+      place-items: center;
+      z-index: 2;
+    }
+    .n3d-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 4px solid transparent;
+      transform-style: preserve-3d;
+    }
+    .n3d-ring-a {
+      border-top-color: #38bdf8;
+      border-right-color: #818cf8;
+      box-shadow: 0 0 22px rgba(56,189,248,0.65);
+      animation: n3dOrbA 1.8s linear infinite;
+    }
+    .n3d-ring-b {
+      inset: 9px;
+      border-bottom-color: #34d399;
+      border-left-color: #2dd4bf;
+      box-shadow: 0 0 22px rgba(52,211,153,0.6);
+      animation: n3dOrbB 2.2s linear infinite;
+    }
+    .n3d-ring-c {
+      inset: 18px;
+      border-top-color: #f472b6;
+      border-left-color: #fbbf24;
+      box-shadow: 0 0 22px rgba(244,114,182,0.6);
+      animation: n3dOrbC 1.5s linear infinite;
+    }
+    .n3d-core {
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #3b82f6, #10b981, #ec4899);
+      background-size: 200% 200%;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+      color: #fff;
+      letter-spacing: 0.5px;
+      box-shadow: 0 0 32px rgba(99,102,241,0.75);
+      animation: n3dCorePulse 2s ease-in-out infinite;
+    }
+    @keyframes n3dOrbA { 0% { transform: rotateX(65deg) rotateY(15deg) rotateZ(0deg); } 100% { transform: rotateX(65deg) rotateY(15deg) rotateZ(360deg); } }
+    @keyframes n3dOrbB { 0% { transform: rotateX(65deg) rotateY(-50deg) rotateZ(0deg); } 100% { transform: rotateX(65deg) rotateY(-50deg) rotateZ(-360deg); } }
+    @keyframes n3dOrbC { 0% { transform: rotateX(25deg) rotateY(60deg) rotateZ(0deg); } 100% { transform: rotateX(25deg) rotateY(60deg) rotateZ(360deg); } }
+    @keyframes n3dCorePulse {
+      0%, 100% { transform: scale(1); background-position: 0% 50%; }
+      50% { transform: scale(1.09); background-position: 100% 50%; }
+    }
+    .n3d-title {
+      position: relative;
+      z-index: 2;
+      font-size: 18px;
+      font-weight: 700;
+      color: #fff;
+      text-shadow: 0 2px 14px rgba(0,0,0,0.5);
+      text-align: center;
+    }
+    .n3d-sub {
+      position: relative;
+      z-index: 2;
+      font-size: 12.5px;
+      color: #cbd5e1;
+      margin-top: 4px;
+      text-align: center;
+    }
+    .n3d-bar-track {
+      position: relative;
+      z-index: 2;
+      width: 240px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.16);
+      overflow: hidden;
+      margin-top: 14px;
+    }
+    .n3d-bar-fill {
+      width: 52%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8, #34d399, #fbbf24, #f472b6, #a78bfa);
+      animation: n3dBarSlide 1.25s ease-in-out infinite;
+    }
+    @keyframes n3dBarSlide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(260%); }
+    }
 
     #legacyFrameHost {
       width: 100%;
@@ -760,7 +879,19 @@
 
 <!-- ==================== UNIFIED APP SHELL (100% FULLSCREEN — SINGLE HEADER) ==================== -->
 <section id="appShell">
-  <div id="topProgressBar"></div>
+  <div id="neon3dLoader">
+    <div class="n3d-aurora" style="background: radial-gradient(circle, #38bdf8, #a855f7); top:-60px; left:-60px;"></div>
+    <div class="n3d-aurora" style="background: radial-gradient(circle, #34d399, #f59e0b); bottom:-70px; right:-40px; animation-delay:-2.2s;"></div>
+    <div class="n3d-orbit-scene">
+      <div class="n3d-ring n3d-ring-a"></div>
+      <div class="n3d-ring n3d-ring-b"></div>
+      <div class="n3d-ring n3d-ring-c"></div>
+      <div class="n3d-core">JSV</div>
+    </div>
+    <div class="n3d-title" id="n3dLoaderTitle">กำลังเข้าสู่ระบบ...</div>
+    <div class="n3d-sub">JSV Cloud ERP · กำลังเตรียมข้อมูลของคุณ</div>
+    <div class="n3d-bar-track"><div class="n3d-bar-fill"></div></div>
+  </div>
 
   <div id="legacyFrameHost">
     <iframe id="frame-prod" title="JSV Production & Sales"></iframe>
@@ -1056,17 +1187,28 @@ document.addEventListener('click', (ev) => {
 const LOADED_FRAMES = new Set();
 let frameLoaderFallbackTimer = null;
 
-function showFrameLoader() {
-  const el = document.getElementById('topProgressBar');
+const N3D_THEMES = {
+  prod: { title: 'กำลังเข้าสู่ระบบผลิต & ขาย...', orb1: 'rgba(59,130,246,0.58)', orb2: 'rgba(236,72,153,0.46)' },
+  ims:  { title: 'กำลังเข้าสู่ระบบคลังสินค้า IMS...', orb1: 'rgba(16,185,129,0.58)', orb2: 'rgba(56,189,248,0.48)' },
+  cost: { title: 'กำลังเข้าสู่ระบบต้นทุน Costing...', orb1: 'rgba(139,92,246,0.62)', orb2: 'rgba(245,158,11,0.48)' }
+};
+
+function showFrameLoader(appId) {
+  const el = document.getElementById('neon3dLoader');
+  const titleEl = document.getElementById('n3dLoaderTitle');
   if (!el) return;
+  const th = N3D_THEMES[appId] || N3D_THEMES.prod;
+  el.style.setProperty('--orb1', th.orb1);
+  el.style.setProperty('--orb2', th.orb2);
+  if (titleEl) titleEl.textContent = th.title;
   el.classList.add('show');
   clearTimeout(frameLoaderFallbackTimer);
-  frameLoaderFallbackTimer = setTimeout(() => { hideFrameLoader(); }, 6000);
+  frameLoaderFallbackTimer = setTimeout(() => { hideFrameLoader(); }, 6500);
 }
 
 function hideFrameLoader() {
   clearTimeout(frameLoaderFallbackTimer);
-  const el = document.getElementById('topProgressBar');
+  const el = document.getElementById('neon3dLoader');
   if (el) el.classList.remove('show');
 }
 
@@ -1100,15 +1242,19 @@ function switchSsoApp(appId, portalView = null) {
     host.style.display = 'block';
     const fr = document.getElementById(`frame-${appId}`);
     if (!fr.getAttribute('src')) {
-      showFrameLoader();
+      showFrameLoader(appId);
       fr.onload = () => {
-        LOADED_FRAMES.add(appId);
-        hideFrameLoader();
-        preloadSecondaryApps(appId);
+        setTimeout(() => {
+          if (STATE.ssoApp === appId && !LOADED_FRAMES.has(appId)) {
+            LOADED_FRAMES.add(appId);
+            hideFrameLoader();
+            preloadSecondaryApps(appId);
+          }
+        }, 1200);
       };
       fr.src = `/apps/${appId}`;
     } else if (!LOADED_FRAMES.has(appId)) {
-      showFrameLoader();
+      showFrameLoader(appId);
     } else {
       hideFrameLoader();
     }
