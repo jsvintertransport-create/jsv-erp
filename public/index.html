@@ -42,46 +42,51 @@
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background:
-        radial-gradient(circle at 15% 20%, rgba(37,99,235,0.35), transparent 45%),
-        radial-gradient(circle at 85% 80%, rgba(16,185,129,0.28), transparent 45%),
-        linear-gradient(135deg, #0b1120 0%, #172554 55%, #0f172a 100%);
+      position: relative;
+      background-color: #0b1120;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      transition: background-image 0.35s ease;
     }
     .login-card {
       width: 100%;
       max-width: 495px;
-      background: rgba(255,255,255,0.09);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.22);
       border-radius: 22px;
-      padding: 30px 28px;
+      padding: 28px 28px 24px;
       color: #fff;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.52);
     }
     .login-brand {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      gap: 14px;
+      text-align: center;
+      gap: 10px;
       margin-bottom: 18px;
     }
-    .login-logo {
-      width: 52px;
-      height: 52px;
+    .login-logo-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      padding: 8px 20px;
       border-radius: 14px;
-      background: linear-gradient(135deg, #3b82f6, #10b981);
-      display: grid;
-      place-items: center;
-      font-weight: 700;
-      font-size: 20px;
-      letter-spacing: 0.5px;
-      box-shadow: 0 10px 24px rgba(37,99,235,0.4);
-      overflow: hidden;
-      flex-shrink: 0;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.28);
     }
-    .login-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .login-brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
-    .login-brand p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
+    .login-logo-pill img {
+      height: 54px;
+      width: auto;
+      max-width: 210px;
+      object-fit: contain;
+      display: block;
+    }
+    .login-brand h1 { margin: 0; font-size: 21px; font-weight: 700; text-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+    .login-brand p { margin: 2px 0 0; font-size: 12.5px; color: #e2e8f0; }
     .sys-step-label {
       font-size: 12px;
       color: #cbd5e1;
@@ -218,15 +223,15 @@
       display: none;
     }
     .login-foot {
-      margin-top: 22px;
-      padding-top: 16px;
-      border-top: 1px solid rgba(255,255,255,0.12);
-      font-size: 11.5px;
-      color: #94a3b8;
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255,255,255,0.16);
+      font-size: 12px;
+      color: #cbd5e1;
       display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
     }
 
     /* ================= APP SHELL ================= */
@@ -666,8 +671,8 @@
 <section id="loginView">
   <form class="login-card" id="loginForm">
     <div class="login-brand">
-      <div class="login-logo">
-        <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV" onerror="this.remove();this.parentElement.textContent='JSV';" />
+      <div class="login-logo-pill">
+        <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV INTERPRODUCTS" onerror="this.remove();this.parentElement.innerHTML='<b style=&quot;color:#1e3a8a;font-size:18px;&quot;>JSV</b>';" />
       </div>
       <div>
         <h1>JSV Cloud ERP</h1>
@@ -717,7 +722,6 @@
     <div class="login-error" id="loginError"></div>
     <div class="login-foot">
       <span>JSV Interproducts Co., Ltd.</span>
-      <span id="loginDbStatus">กำลังตรวจสอบ Cloud DB...</span>
     </div>
   </form>
 </section>
@@ -867,7 +871,9 @@ const LOGIN_SYS_CFG = {
     btnText: 'เข้าสู่ระบบผลิต & ขาย (Production & Sales)',
     btnBg: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
     badgeColor: '#93c5fd',
-    placeholder: 'เช่น Admin, Sales01, PD01, PL01, SA02'
+    placeholder: 'เช่น Admin, Sales01, PD01, PL01, SA02',
+    bgUrl: 'https://i.ibb.co/226XJcq/jsv-stretch-film-clean-background.jpg',
+    bgOverlay: 'linear-gradient(135deg, rgba(11,17,32,0.48), rgba(23,37,84,0.56))'
   },
   ims: {
     code: 'ims',
@@ -875,7 +881,9 @@ const LOGIN_SYS_CFG = {
     btnText: 'เข้าสู่ระบบคลังสินค้า (IMS Warehouse)',
     btnBg: 'linear-gradient(135deg, #059669, #047857)',
     badgeColor: '#6ee7b7',
-    placeholder: 'เช่น Admin, MGR01, WH01, PUR01'
+    placeholder: 'เช่น Admin, MGR01, WH01, PUR01',
+    bgUrl: 'https://i.ibb.co/xqrTHvbx/Image-073340.jpg',
+    bgOverlay: 'linear-gradient(135deg, rgba(15,23,42,0.42), rgba(6,78,59,0.52))'
   },
   cost: {
     code: 'cost',
@@ -883,9 +891,14 @@ const LOGIN_SYS_CFG = {
     btnText: 'เข้าสู่ระบบต้นทุน (Costing)',
     btnBg: 'linear-gradient(135deg, #7c3aed, #5b21b6)',
     badgeColor: '#c4b5fd',
-    placeholder: 'เช่น Admin, costing01'
+    placeholder: 'เช่น Admin, costing01',
+    bgUrl: 'https://i.ibb.co/0jGKSM2X/jsv-costing-system-background-hd.jpg',
+    bgOverlay: 'linear-gradient(135deg, rgba(15,23,42,0.48), rgba(46,16,101,0.55))'
   }
 };
+
+// Preload all 3 original system login backgrounds for instant switching
+Object.values(LOGIN_SYS_CFG).forEach((c) => { const img = new Image(); img.src = c.bgUrl; });
 
 STATE.selectedLoginApp = (function() {
   try {
@@ -899,6 +912,10 @@ function selectLoginSystem(appCode) {
   const cfg = LOGIN_SYS_CFG[appCode] || LOGIN_SYS_CFG.prod;
   STATE.selectedLoginApp = cfg.code;
   try { localStorage.setItem('jsv_last_target_app', cfg.code); } catch {}
+  const loginView = document.getElementById('loginView');
+  if (loginView) {
+    loginView.style.backgroundImage = `${cfg.bgOverlay}, url('${cfg.bgUrl}')`;
+  }
   document.querySelectorAll('#sysPicker .sys-card').forEach((el) => {
     el.classList.remove('active-prod', 'active-ims', 'active-cost');
     if (el.dataset.app === cfg.code) el.classList.add('active-' + cfg.code);
@@ -1775,15 +1792,7 @@ function renderPhasePreview(id) {
 
 // ==================== BOOTSTRAP ====================
 (async function init() {
-  try {
-    const h = await fetch('/health').then((r) => r.json());
-    if (h.ok) {
-      document.getElementById('loginDbStatus').textContent = `Neon Ready · ${h.db.customer_count} ลูกค้า · ${h.db.product_count} สินค้า`;
-    }
-  } catch {
-    document.getElementById('loginDbStatus').textContent = 'Cloud Run Online';
-  }
-
+  selectLoginSystem(STATE.selectedLoginApp || 'prod');
   try {
     const me = await api('/api/auth/me');
     showApp(me.user);
