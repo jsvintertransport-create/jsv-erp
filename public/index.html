@@ -2300,16 +2300,20 @@ function renderPhasePreview(id) {
         </div>
         <div class="roadmap-grid" style="margin-bottom:16px;">
           <div class="phase-box active">
-            <h4>✅ 1. ฐานข้อมูลลูกค้า (Express ARMAS)</h4>
+            <h4>✅ ฐานลูกค้า (Express ARMAS)</h4>
             <p><code>POST /api/express-sync/customers</code> เชื่อมเข้าทั้งตาราง SQL กลาง และชีต <code>Customers</code> ในระบบผลิต &amp; ขายแล้ว พร้อมสคริปต์อ่าน <code>express-bridge/sync_armas_readonly.js</code> (อ่านอย่างเดียว 100%)</p>
           </div>
           <div class="phase-box">
-            <h4>🔜 2. สินค้า &amp; วัตถุดิบ (Express STMAS)</h4>
-            <p>ซิงก์รหัสสินค้า <code>00-xxxx</code>, สเปก และราคาทุนมาตรฐานระหว่าง Express ↔ คลัง IMS ↔ ต้นทุน</p>
+            <h4>📋 เส้นทางที่ 1 · ขาย &amp; ลูกหนี้ (ARTRN.DBF)</h4>
+            <p>ดึงบิลขาย <code>IV</code> ค้างชำระเข้า <code>ExpressARInvoices</code> + Neon เพื่อคำนวณอายุหนี้ (AR Aging) และเติมหลอด % เครดิตใน Customer 360° อัตโนมัติ</p>
           </div>
           <div class="phase-box">
-            <h4>🔜 3. บิลซื้อ-ขาย &amp; เจ้าหนี้/ลูกหนี้ (ARTRN)</h4>
-            <p>ดึงบิลค้างชำระ (IV/AR) เข้าแท็บ 4 และหลอด % เครดิตใน Customer 360° แบบอัตโนมัติ</p>
+            <h4>📋 เส้นทางที่ 2 · คลัง &amp; จัดซื้อ (POPRN / STMAS / APTRN)</h4>
+            <p>เปิด PO ใน Express → สร้างแผนสินค้าเข้าในคลัง IMS อัตโนมัติ พร้อมตรวจผลต่าง 3-Way Matching (PO / รับเข้าคลัง GR / บิลบัญชี RR) และอนุมัติก่อนปรับสต็อก</p>
+          </div>
+          <div class="phase-box">
+            <h4>📋 เส้นทางที่ 3 · ต้นทุนเบิกจ่าย &amp; ยอดขาย (STTRN.DBF / ARTRN.DBF)</h4>
+            <p>สคริปต์อ่าน <code>STTRN.DBF</code> (ใบจ่าย <code>PD</code>) และ <code>ARTRN.DBF</code> (ยอดขาย <code>IV</code>/773) ยิงตรงเข้า API ระบบต้นทุนอัตโนมัติแทนการอัปโหลดไฟล์ <code>STTRN5</code> และ <code>773</code></p>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
