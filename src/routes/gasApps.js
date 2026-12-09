@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
-const { requireAuth } = require('../auth');
+const { requireAuth, requireModule, canAccessApp } = require('../auth');
 const { ensureGasTables, GasAppEngine } = require('../gas/runtime');
 
 const router = express.Router();
@@ -354,7 +354,7 @@ async function mintCostSsoUser(unifiedUser) {
 }
 
 // Serve exact untouched original Production index.html with Auto-SSO & google.script.run Shim
-router.get('/apps/prod', requireAuth, async (req, res) => {
+router.get('/apps/prod', requireAuth, requireModule('sales_mes'), async (req, res) => {
   try {
     const htmlPath = path.join(APPS_DIR, 'prod', 'index.html');
     if (!fs.existsSync(htmlPath)) {
@@ -378,7 +378,7 @@ router.get('/apps/prod', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/apps/prod/scanner', requireAuth, async (req, res) => {
+router.get('/apps/prod/scanner', requireAuth, requireModule('sales_mes'), async (req, res) => {
   try {
     const htmlPath = path.join(APPS_DIR, 'prod', 'scanner.html');
     if (!fs.existsSync(htmlPath)) return res.status(404).send('Scanner not found');
@@ -394,7 +394,7 @@ router.get('/apps/prod/scanner', requireAuth, async (req, res) => {
 });
 
 // Serve exact untouched original IMS index.html with Auto-SSO & google.script.run Shim
-router.get('/apps/ims', requireAuth, async (req, res) => {
+router.get('/apps/ims', requireAuth, requireModule('wms'), async (req, res) => {
   try {
     const htmlPath = path.join(APPS_DIR, 'ims', 'index.html');
     if (!fs.existsSync(htmlPath)) {
@@ -423,7 +423,7 @@ router.get('/apps/ims', requireAuth, async (req, res) => {
 });
 
 // Serve exact untouched original Costing index.html with Auto-SSO & google.script.run Shim
-router.get('/apps/cost', requireAuth, async (req, res) => {
+router.get('/apps/cost', requireAuth, requireModule('costing_finance'), async (req, res) => {
   try {
     const htmlPath = path.join(APPS_DIR, 'cost', 'index.html');
     if (!fs.existsSync(htmlPath)) {
@@ -449,7 +449,11 @@ router.get('/apps/cost', requireAuth, async (req, res) => {
 // Unified GAS RPC endpoint for all embedded legacy apps
 router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
   try {
-    const engine = getEngine(req.params.app);
+    const appCode = String(req.params.app || '').trim().toLowerCase();
+    if (!canAccessApp(req.user.role_code, appCode)) {
+      return res.status(403).json({ ok: false, error: 'คุณไม่มีสิทธิ์เข้าใช้งานระบบนี้ (Forbidden)' });
+    }
+    const engine = getEngine(appCode);
     if (!engine) {
       return res.status(404).json({ ok: false, error: `App "${req.params.app}" not found` });
     }

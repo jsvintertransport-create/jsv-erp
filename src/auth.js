@@ -201,12 +201,31 @@ function clearAuthCookie(res) {
   res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
 
+const APP_META = {
+  prod: { code: 'prod', module: 'sales_mes', label: 'ระบบผลิต & ขาย (Production & Sales)' },
+  ims: { code: 'ims', module: 'wms', label: 'ระบบคลังสินค้า (IMS Warehouse)' },
+  cost: { code: 'cost', module: 'costing_finance', label: 'ระบบต้นทุน & บัญชี (Costing)' }
+};
+
 function getRoleMeta(roleCode) {
   return ROLE_DEFINITIONS[String(roleCode || '').toUpperCase()] || {
     code: String(roleCode || 'SALES').toUpperCase(),
     label: String(roleCode || 'พนักงาน'),
     modules: ['dashboard']
   };
+}
+
+function canAccessApp(roleCode, appCode) {
+  const code = String(appCode || '').trim().toLowerCase();
+  const meta = APP_META[code];
+  if (!meta) return false;
+  const rCode = String(roleCode || '').trim().toUpperCase();
+  if (rCode === 'ADMIN') return true;
+  return getRoleMeta(rCode).modules.includes(meta.module);
+}
+
+function getAllowedApps(roleCode) {
+  return Object.keys(APP_META).filter((appCode) => canAccessApp(roleCode, appCode));
 }
 
 function requireAuth(req, res, next) {
@@ -235,6 +254,7 @@ function requireModule(moduleName) {
 module.exports = {
   COOKIE_NAME,
   ROLE_DEFINITIONS,
+  APP_META,
   hashPassword,
   verifyPassword,
   signToken,
@@ -242,6 +262,8 @@ module.exports = {
   setAuthCookie,
   clearAuthCookie,
   getRoleMeta,
+  canAccessApp,
+  getAllowedApps,
   requireAuth,
   requireModule
 };

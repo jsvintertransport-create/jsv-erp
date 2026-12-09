@@ -9,12 +9,15 @@ const phase3Router = require('./routes/phase3');
 const { router: gasAppsRouter } = require('./routes/gasApps');
 const {
   ROLE_DEFINITIONS,
+  APP_META,
   hashPassword,
   verifyPassword,
   signToken,
   setAuthCookie,
   clearAuthCookie,
   getRoleMeta,
+  canAccessApp,
+  getAllowedApps,
   requireAuth,
   requireModule
 } = require('./auth');
@@ -75,6 +78,7 @@ app.post('/api/auth/login', async (req, res) => {
     const username = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const remember = Boolean(req.body?.remember);
+    const targetApp = String(req.body?.target_app || '').trim().toLowerCase();
 
     if (!username || !password) {
       return res.status(400).json({ ok: false, error: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน' });
@@ -96,6 +100,22 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     const roleMeta = getRoleMeta(user.role_code);
+    const allowedApps = getAllowedApps(roleMeta.code);
+
+    // Enforce target system access check right at Login
+    if (targetApp && APP_META[targetApp] && !canAccessApp(roleMeta.code, targetApp)) {
+      const allowedLabels = allowedApps.map((code) => APP_META[code]?.label || code);
+      return res.status(403).json({
+        ok: false,
+        code: 'APP_FORBIDDEN',
+        error: `บัญชี "@${user.username}" (${roleMeta.label}) ไม่มีสิทธิ์เข้าใช้งาน "${APP_META[targetApp].label}"` +
+               (allowedLabels.length ? ` — ระบบที่คุณมีสิทธิ์คือ: ${allowedLabels.join(', ')}` : ''),
+        allowed_apps: allowedApps,
+        allowed_labels: allowedLabels
+      });
+    }
+
+    const resolvedApp = (targetApp && APP_META[targetApp]) ? targetApp : (allowedApps[0] || 'portal');
     const ttl = remember ? 60 * 60 * 24 * 7 : 60 * 60 * 12;
     const tokenPayload = {
       user_id: user.user_id,
@@ -109,10 +129,12 @@ app.post('/api/auth/login', async (req, res) => {
 
     res.json({
       ok: true,
+      target_app: resolvedApp,
       user: {
         ...tokenPayload,
         role_label: roleMeta.label,
         modules: roleMeta.modules,
+        allowed_apps: allowedApps,
         phone: user.phone || '',
         email: user.email || ''
       }
@@ -149,6 +171,7 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
         role_code: roleMeta.code,
         role_label: roleMeta.label,
         modules: roleMeta.modules,
+        allowed_apps: getAllowedApps(roleMeta.code),
         phone: user.phone || '',
         email: user.email || '',
         sales_zone: user.sales_zone || ''

@@ -49,13 +49,13 @@
     }
     .login-card {
       width: 100%;
-      max-width: 430px;
+      max-width: 495px;
       background: rgba(255,255,255,0.09);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       border: 1px solid rgba(255,255,255,0.18);
       border-radius: 22px;
-      padding: 34px 30px;
+      padding: 30px 28px;
       color: #fff;
       box-shadow: 0 24px 60px rgba(0,0,0,0.45);
     }
@@ -63,7 +63,7 @@
       display: flex;
       align-items: center;
       gap: 14px;
-      margin-bottom: 22px;
+      margin-bottom: 18px;
     }
     .login-logo {
       width: 52px;
@@ -76,9 +76,89 @@
       font-size: 20px;
       letter-spacing: 0.5px;
       box-shadow: 0 10px 24px rgba(37,99,235,0.4);
+      overflow: hidden;
+      flex-shrink: 0;
     }
+    .login-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .login-brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
     .login-brand p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
+    .sys-step-label {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sys-picker {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .sys-card {
+      border: 1.5px solid rgba(255,255,255,0.16);
+      background: rgba(15,23,42,0.48);
+      color: #cbd5e1;
+      border-radius: 13px;
+      padding: 11px 8px;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .sys-card:hover { background: rgba(255,255,255,0.1); color: #fff; transform: translateY(-1px); }
+    .sys-card .sys-ico { font-size: 20px; line-height: 1.1; }
+    .sys-card .sys-name { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+    .sys-card .sys-sub { font-size: 10px; opacity: 0.78; }
+    .sys-card.active-prod {
+      background: rgba(37,99,235,0.28);
+      border-color: #60a5fa;
+      color: #fff;
+      box-shadow: 0 0 0 2px rgba(96,165,250,0.25);
+    }
+    .sys-card.active-ims {
+      background: rgba(16,185,129,0.26);
+      border-color: #34d399;
+      color: #fff;
+      box-shadow: 0 0 0 2px rgba(52,211,153,0.25);
+    }
+    .sys-card.active-cost {
+      background: rgba(124,58,237,0.28);
+      border-color: #a78bfa;
+      color: #fff;
+      box-shadow: 0 0 0 2px rgba(167,139,250,0.25);
+    }
+    .pass-wrap { position: relative; }
+    .pass-wrap input { padding-right: 44px; }
+    .pass-eye {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      cursor: pointer;
+      font-size: 16px;
+      padding: 4px 6px;
+    }
+    .pass-eye:hover { color: #fff; }
+    .err-suggest-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .err-suggest-btn {
+      border: 1px solid rgba(255,255,255,0.35);
+      background: rgba(255,255,255,0.14);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .err-suggest-btn:hover { background: rgba(255,255,255,0.25); }
     .login-pill {
       display: inline-flex;
       align-items: center;
@@ -89,7 +169,7 @@
       padding: 5px 12px;
       border-radius: 999px;
       font-size: 12px;
-      margin-bottom: 22px;
+      margin-bottom: 16px;
     }
     .login-field { margin-bottom: 16px; }
     .login-field label { display: block; font-size: 13px; color: #e2e8f0; margin-bottom: 6px; }
@@ -586,29 +666,54 @@
 <section id="loginView">
   <form class="login-card" id="loginForm">
     <div class="login-brand">
-      <div class="login-logo">JSV</div>
+      <div class="login-logo">
+        <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV" onerror="this.remove();this.parentElement.textContent='JSV';" />
+      </div>
       <div>
-        <h1>JSV Unified ERP</h1>
-        <p>Sales & MES · WMS · Costing & AR/AP</p>
+        <h1>JSV Cloud ERP</h1>
+        <p>บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</p>
       </div>
     </div>
-    <div class="login-pill">
-      <span class="dot"></span> Single Sign-On · เข้าระบบเดียวครบทั้ง 3 ระบบ
+
+    <div class="sys-step-label">
+      <span>1. เลือกระบบที่ต้องการเข้าใช้งาน</span>
+      <span id="selectedSysBadge" style="color:#93c5fd;font-weight:600;">ผลิต & ขาย</span>
     </div>
+    <div class="sys-picker" id="sysPicker">
+      <button type="button" class="sys-card active-prod" data-app="prod" onclick="selectLoginSystem('prod')">
+        <span class="sys-ico">🏭</span>
+        <span class="sys-name">ผลิต & ขาย</span>
+        <span class="sys-sub">Sales & MES</span>
+      </button>
+      <button type="button" class="sys-card" data-app="ims" onclick="selectLoginSystem('ims')">
+        <span class="sys-ico">📦</span>
+        <span class="sys-name">คลังสินค้า</span>
+        <span class="sys-sub">IMS / WMS</span>
+      </button>
+      <button type="button" class="sys-card" data-app="cost" onclick="selectLoginSystem('cost')">
+        <span class="sys-ico">🧮</span>
+        <span class="sys-name">ต้นทุน</span>
+        <span class="sys-sub">Costing</span>
+      </button>
+    </div>
+
     <div class="login-field">
-      <label for="loginUser">ชื่อผู้ใช้งาน (Username)</label>
-      <input id="loginUser" type="text" placeholder="เช่น admin" autocomplete="username" required />
+      <label for="loginUser">2. ชื่อผู้ใช้งาน (Username / รหัสพนักงาน)</label>
+      <input id="loginUser" type="text" placeholder="เช่น Admin, Sales01, PD01, PL01, SA02" autocomplete="username" required />
     </div>
     <div class="login-field">
       <label for="loginPass">รหัสผ่าน (Password)</label>
-      <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password" required />
+      <div class="pass-wrap">
+        <input id="loginPass" type="password" placeholder="••••••••" autocomplete="current-password" required />
+        <button type="button" class="pass-eye" id="btnTogglePass" onclick="toggleLoginPass()" title="แสดง/ซ่อนรหัสผ่าน">👁️</button>
+      </div>
     </div>
     <div class="login-row">
       <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
         <input id="loginRemember" type="checkbox" checked /> จดจำการเข้าสู่ระบบ 7 วัน
       </label>
     </div>
-    <button class="btn-login" id="btnLogin" type="submit">เข้าสู่ระบบ JSV Cloud ERP</button>
+    <button class="btn-login" id="btnLogin" type="submit">เข้าสู่ระบบผลิต & ขาย</button>
     <div class="login-error" id="loginError"></div>
     <div class="login-foot">
       <span>JSV Interproducts Co., Ltd.</span>
@@ -754,14 +859,77 @@ function closeModal() {
   document.getElementById('modalBackdrop').classList.remove('show');
 }
 
-// ==================== AUTH FLOW ====================
+// ==================== LOGIN SYSTEM PICKER & AUTH FLOW ====================
+const LOGIN_SYS_CFG = {
+  prod: {
+    code: 'prod',
+    short: 'ผลิต & ขาย',
+    btnText: 'เข้าสู่ระบบผลิต & ขาย (Production & Sales)',
+    btnBg: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+    badgeColor: '#93c5fd',
+    placeholder: 'เช่น Admin, Sales01, PD01, PL01, SA02'
+  },
+  ims: {
+    code: 'ims',
+    short: 'คลังสินค้า IMS',
+    btnText: 'เข้าสู่ระบบคลังสินค้า (IMS Warehouse)',
+    btnBg: 'linear-gradient(135deg, #059669, #047857)',
+    badgeColor: '#6ee7b7',
+    placeholder: 'เช่น Admin, MGR01, WH01, PUR01'
+  },
+  cost: {
+    code: 'cost',
+    short: 'ต้นทุน Costing',
+    btnText: 'เข้าสู่ระบบต้นทุน (Costing)',
+    btnBg: 'linear-gradient(135deg, #7c3aed, #5b21b6)',
+    badgeColor: '#c4b5fd',
+    placeholder: 'เช่น Admin, costing01'
+  }
+};
+
+STATE.selectedLoginApp = (function() {
+  try {
+    const saved = localStorage.getItem('jsv_last_target_app');
+    if (saved && LOGIN_SYS_CFG[saved]) return saved;
+  } catch {}
+  return 'prod';
+})();
+
+function selectLoginSystem(appCode) {
+  const cfg = LOGIN_SYS_CFG[appCode] || LOGIN_SYS_CFG.prod;
+  STATE.selectedLoginApp = cfg.code;
+  try { localStorage.setItem('jsv_last_target_app', cfg.code); } catch {}
+  document.querySelectorAll('#sysPicker .sys-card').forEach((el) => {
+    el.classList.remove('active-prod', 'active-ims', 'active-cost');
+    if (el.dataset.app === cfg.code) el.classList.add('active-' + cfg.code);
+  });
+  const badge = document.getElementById('selectedSysBadge');
+  if (badge) { badge.textContent = cfg.short; badge.style.color = cfg.badgeColor; }
+  const uInp = document.getElementById('loginUser');
+  if (uInp) uInp.placeholder = cfg.placeholder;
+  const btn = document.getElementById('btnLogin');
+  if (btn && !btn.disabled) { btn.textContent = cfg.btnText; btn.style.background = cfg.btnBg; }
+  const errEl = document.getElementById('loginError');
+  if (errEl) errEl.style.display = 'none';
+}
+
+function toggleLoginPass() {
+  const inp = document.getElementById('loginPass');
+  const btn = document.getElementById('btnTogglePass');
+  if (!inp) return;
+  const isPass = inp.type === 'password';
+  inp.type = isPass ? 'text' : 'password';
+  if (btn) btn.textContent = isPass ? '🙈' : '👁️';
+}
+
 function showLogin() {
   STATE.user = null;
   document.getElementById('appShell').style.display = 'none';
   document.getElementById('loginView').style.display = 'flex';
+  selectLoginSystem(STATE.selectedLoginApp || 'prod');
 }
 
-function showApp(user) {
+function showApp(user, preferredApp = null) {
   STATE.user = user;
   document.getElementById('loginView').style.display = 'none';
   document.getElementById('appShell').style.display = 'block';
@@ -770,8 +938,13 @@ function showApp(user) {
   document.getElementById('ssoUserChip').textContent = `${user.full_name} (${user.role_code})`;
   renderSsoTabs();
   renderSidebar();
-  // Default to full original Production, IMS, or Costing app depending on Role
-  if (hasModule('sales_mes')) {
+
+  const allowed = user.allowed_apps || [];
+  const savedApp = (() => { try { return localStorage.getItem('jsv_last_target_app'); } catch { return null; } })();
+  const pick = [preferredApp, savedApp, allowed[0]].find((a) => a && allowed.includes(a));
+  if (pick) {
+    switchSsoApp(pick);
+  } else if (hasModule('sales_mes')) {
     switchSsoApp('prod');
   } else if (hasModule('wms')) {
     switchSsoApp('ims');
@@ -784,11 +957,12 @@ function showApp(user) {
 
 STATE.ssoApp = 'prod';
 function renderSsoTabs() {
+  const canSeePortal = hasModule('admin') || (STATE.user && STATE.user.role_code === 'EXECUTIVE');
   const tabs = [
     { id: 'prod', label: '🏭 ผลิต & ขาย (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('sales_mes') },
     { id: 'ims', label: '📦 คลังสินค้า IMS (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('wms') },
     { id: 'cost', label: '🧮 ต้นทุน Costing (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('costing_finance') },
-    { id: 'portal', label: '⚙️ จัดการผู้ใช้กลาง & AR/AP', pill: 'Cloud', pillCls: 'pill-live', show: true }
+    { id: 'portal', label: '⚙️ จัดการผู้ใช้กลาง & AR/AP', pill: 'Admin', pillCls: 'pill-live', show: canSeePortal }
   ];
   document.getElementById('ssoTabs').innerHTML = tabs
     .filter((t) => t.show)
@@ -802,6 +976,9 @@ function renderSsoTabs() {
 
 function switchSsoApp(appId, portalView = null) {
   STATE.ssoApp = appId;
+  if (appId === 'prod' || appId === 'ims' || appId === 'cost') {
+    try { localStorage.setItem('jsv_last_target_app', appId); } catch {}
+  }
   renderSsoTabs();
   const host = document.getElementById('legacyFrameHost');
   const portal = document.getElementById('unifiedShellLayout');
@@ -831,27 +1008,47 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = document.getElementById('btnLogin');
   const errEl = document.getElementById('loginError');
+  const targetApp = STATE.selectedLoginApp || 'prod';
   errEl.style.display = 'none';
+  errEl.innerHTML = '';
   btn.disabled = true;
   btn.textContent = 'กำลังตรวจสอบสิทธิ์...';
   try {
-    const data = await api('/api/auth/login', {
+    const res = await fetch('/api/auth/login', {
       method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: document.getElementById('loginUser').value.trim(),
         password: document.getElementById('loginPass').value,
-        remember: document.getElementById('loginRemember').checked
+        remember: document.getElementById('loginRemember').checked,
+        target_app: targetApp
       })
     });
+    const data = await res.json().catch(() => ({ ok: false, error: 'Invalid response' }));
+    if (!res.ok || data.ok === false) {
+      let errHtml = `<div>${esc(data.error || 'เข้าสู่ระบบไม่สำเร็จ')}</div>`;
+      if (data.code === 'APP_FORBIDDEN' && Array.isArray(data.allowed_apps) && data.allowed_apps.length) {
+        errHtml += `<div class="err-suggest-row">${data.allowed_apps.map((a) => {
+          const c = LOGIN_SYS_CFG[a];
+          return c ? `<button type="button" class="err-suggest-btn" onclick="selectLoginSystem('${c.code}')">สลับไป: ${esc(c.short)}</button>` : '';
+        }).join('')}</div>`;
+      }
+      errEl.innerHTML = errHtml;
+      errEl.style.display = 'block';
+      return;
+    }
     document.getElementById('loginPass').value = '';
-    showApp(data.user);
-    showToast(`ยินดีต้อนรับคุณ ${data.user.full_name}`);
+    showApp(data.user, data.target_app || targetApp);
+    showToast(`ยินดีต้อนรับคุณ ${data.user.full_name} — เข้าสู่ ${LOGIN_SYS_CFG[data.target_app || targetApp]?.short || 'ระบบ'}`);
   } catch (err) {
     errEl.textContent = err.message;
     errEl.style.display = 'block';
   } finally {
     btn.disabled = false;
-    btn.textContent = 'เข้าสู่ระบบ JSV Cloud ERP';
+    const cfg = LOGIN_SYS_CFG[STATE.selectedLoginApp] || LOGIN_SYS_CFG.prod;
+    btn.textContent = cfg.btnText;
+    btn.style.background = cfg.btnBg;
   }
 });
 
