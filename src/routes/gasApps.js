@@ -1,11 +1,38 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const express = require('express');
 const { requireAuth, requireModule, canAccessApp } = require('../auth');
 const { ensureGasTables, GasAppEngine } = require('../gas/runtime');
 
 const router = express.Router();
+
+function sendGzipHtml(req, res, html) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (ae.includes('gzip')) {
+    const gz = zlib.gzipSync(Buffer.from(html, 'utf8'), { level: 6 });
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    return res.send(gz);
+  }
+  return res.send(html);
+}
+
+function sendGzipJson(req, res, obj) {
+  const raw = JSON.stringify(obj);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (raw.length > 2048 && ae.includes('gzip')) {
+    const gz = zlib.gzipSync(Buffer.from(raw, 'utf8'), { level: 6 });
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    return res.send(gz);
+  }
+  return res.send(raw);
+}
 
 const APPS_DIR = path.join(__dirname, '..', '..', 'apps');
 const engines = {};
@@ -465,9 +492,7 @@ router.get('/apps/prod', requireAuth, requireModule('sales_mes'), async (req, re
     } else {
       html = shim + html;
     }
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.send(html);
+    return sendGzipHtml(req, res, html);
   } catch (err) {
     res.status(500).send(`Failed to load Production app: ${err.message}`);
   }
@@ -481,8 +506,7 @@ router.get('/apps/prod/scanner', requireAuth, requireModule('sales_mes'), async 
     const shim = buildGasShimScript('prod', `sessionStorage.setItem('JSV_PROD_TOKEN', ${JSON.stringify(ssoToken)});`);
     let html = fs.readFileSync(htmlPath, 'utf8');
     html = html.includes('<head>') ? html.replace('<head>', `<head>\n${shim}`) : shim + html;
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(html);
+    return sendGzipHtml(req, res, html);
   } catch (err) {
     res.status(500).send(err.message);
   }
@@ -509,9 +533,7 @@ router.get('/apps/ims', requireAuth, requireModule('wms'), async (req, res) => {
     } else {
       html = shim + html;
     }
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.send(html);
+    return sendGzipHtml(req, res, html);
   } catch (err) {
     res.status(500).send(`Failed to load IMS app: ${err.message}`);
   }
@@ -533,9 +555,7 @@ router.get('/apps/cost', requireAuth, requireModule('costing_finance'), async (r
     } else {
       html = shim + html;
     }
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.send(html);
+    return sendGzipHtml(req, res, html);
   } catch (err) {
     res.status(500).send(`Failed to load Costing app: ${err.message}`);
   }
@@ -559,7 +579,7 @@ router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Missing RPC function name' });
     }
     const result = await engine.runFunction(fn, args, req.user?.email || '');
-    res.json({ ok: true, result });
+    return sendGzipJson(req, res, { ok: true, result });
   } catch (err) {
     console.error(`[GAS RPC:${req.params.app}]`, err);
     res.status(500).json({ ok: false, error: err.message || String(err) });
@@ -724,6 +744,9 @@ async function syncUnifiedUserToAllApps(u) {
   }
 }
 
-ensureGasTables().catch((err) => console.warn('[GAS-RUNTIME] Table init skipped:', err.message));
+ensureGasTables()
+  .then(() => hydrateAllEngines())
+  .then(() => console.log('[GAS-RUNTIME] Pre-hydrated all 3 Neon workbooks'))
+  .catch((err) => console.warn('[GAS-RUNTIME] Startup warm-up skipped:', err.message));
 
 module.exports = { router, getEngine, hydrateAllEngines, mintProdSsoToken, mintImsSsoSession, mintCostSsoUser, syncUnifiedUserToAllApps };

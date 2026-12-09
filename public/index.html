@@ -590,64 +590,27 @@
       .print-scroll { padding: 0 !important; background: #fff !important; overflow: visible !important; }
     }
 
-    /* ================= UNIFIED SSO TOP SWITCHER BAR ================= */
-    #ssoBar {
-      height: 48px;
-      background: linear-gradient(90deg, #0b1120 0%, #172554 55%, #0f172a 100%);
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 14px;
-      gap: 10px;
-      position: sticky;
+    /* ================= FULLSCREEN APP HOST + FLOATING SWITCHER ================= */
+    #topProgressBar {
+      position: fixed;
       top: 0;
-      z-index: 60;
-      border-bottom: 1px solid rgba(255,255,255,0.12);
+      left: 0;
+      width: 100%;
+      height: 3px;
+      z-index: 250;
+      pointer-events: none;
+      display: none;
+      background: linear-gradient(90deg, #3b82f6, #10b981, #8b5cf6, #3b82f6);
+      background-size: 200% 100%;
+      animation: jsvBarMove 1.1s linear infinite;
     }
-    .sso-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
-    .sso-brand-badge {
-      width: 28px; height: 28px; border-radius: 8px;
-      background: linear-gradient(135deg, #3b82f6, #10b981);
-      display: grid; place-items: center; font-size: 11px; font-weight: 800;
-    }
-    .sso-tabs { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 0; }
-    .sso-tab {
-      border: 1px solid rgba(255,255,255,0.14);
-      background: rgba(255,255,255,0.06);
-      color: #cbd5e1;
-      padding: 6px 12px;
-      border-radius: 9px;
-      font-size: 12.5px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.15s;
-    }
-    .sso-tab:hover { background: rgba(255,255,255,0.14); color: #fff; }
-    .sso-tab.active { background: #2563eb; border-color: #60a5fa; color: #fff; font-weight: 600; }
-    .sso-tab .pill-live { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(16,185,129,0.25); color: #6ee7b7; }
-    .sso-tab .pill-next { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(148,163,184,0.22); color: #cbd5e1; }
-    .sso-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 12px; }
-    .sso-user-chip { color: #93c5fd; font-weight: 500; }
-    .sso-btn {
-      border: 1px solid rgba(255,255,255,0.18);
-      background: rgba(255,255,255,0.08);
-      color: #e2e8f0;
-      padding: 4px 9px;
-      border-radius: 7px;
-      font-size: 11.5px;
-      cursor: pointer;
-    }
-    .sso-btn:hover { background: rgba(255,255,255,0.18); }
-    .sso-btn.danger { border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+    #topProgressBar.show { display: block; }
+    @keyframes jsvBarMove { 0% { background-position: 0% 0; } 100% { background-position: 200% 0; } }
+
     #legacyFrameHost {
       width: 100%;
-      height: calc(100vh - 48px);
-      background: #0f172a;
+      height: 100vh;
+      background: #f1f5f9;
       display: none;
       position: relative;
     }
@@ -659,34 +622,79 @@
       background: #f1f5f9;
     }
     #legacyFrameHost iframe.active-frame { display: block; }
-    #frameLoader {
-      position: absolute;
-      inset: 0;
+    #unifiedShellLayout { min-height: 100vh; }
+    #unifiedShellLayout .sidebar { height: 100vh; top: 0; }
+    #unifiedShellLayout .topbar { top: 0; }
+
+    /* Floating App Switcher (shown ONLY for multi-system / Admin users — zero double header!) */
+    #fabSwitcher {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 220;
       display: none;
-      flex-direction: column;
+    }
+    #fabSwitcher.show { display: block; }
+    .fab-trigger {
+      display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 14px;
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      gap: 7px;
+      padding: 9px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(15,23,42,0.35);
+      transition: transform 0.15s, background 0.15s;
+    }
+    .fab-trigger:hover { background: #1e3a8a; transform: translateY(-1px); }
+    .fab-menu {
+      position: absolute;
+      right: 0;
+      bottom: 50px;
+      width: 245px;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 16px;
+      padding: 10px;
+      box-shadow: 0 20px 48px rgba(0,0,0,0.45);
+      display: none;
       color: #e2e8f0;
-      z-index: 15;
     }
-    #frameLoader.show { display: flex; }
-    .jsv-spinner {
-      width: 40px;
-      height: 40px;
-      border: 3.5px solid rgba(148,163,184,0.28);
-      border-top-color: #3b82f6;
-      border-radius: 50%;
-      animation: jsvSpin 0.75s linear infinite;
+    .fab-menu.open { display: block; }
+    .fab-head {
+      padding: 6px 10px 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      margin-bottom: 6px;
     }
-    @keyframes jsvSpin { to { transform: rotate(360deg); } }
-    #unifiedShellLayout { min-height: calc(100vh - 48px); }
-    #unifiedShellLayout .sidebar { height: calc(100vh - 48px); top: 48px; }
-    #unifiedShellLayout .topbar { top: 48px; }
-    @media (max-width: 760px) {
-      .sso-user-chip, .sso-brand-text { display: none; }
+    .fab-head-name { font-size: 13px; font-weight: 600; color: #fff; }
+    .fab-head-role { font-size: 11px; color: #93c5fd; }
+    .fab-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 2px;
     }
+    .fab-item:hover { background: rgba(255,255,255,0.1); color: #fff; }
+    .fab-item.active { background: #2563eb; color: #fff; font-weight: 600; }
+    .fab-divider { height: 1px; background: rgba(255,255,255,0.1); margin: 6px 4px; }
+    .fab-item.danger { color: #fca5a5; }
+    .fab-item.danger:hover { background: rgba(239,68,68,0.18); color: #fecaca; }
   </style>
 </head>
 <body>
@@ -750,29 +758,23 @@
   </form>
 </section>
 
-<!-- ==================== UNIFIED APP SHELL ==================== -->
+<!-- ==================== UNIFIED APP SHELL (100% FULLSCREEN — SINGLE HEADER) ==================== -->
 <section id="appShell">
-  <header id="ssoBar">
-    <div class="sso-brand">
-      <div class="sso-brand-badge">JSV</div>
-      <span class="sso-brand-text">JSV Cloud SSO</span>
-    </div>
-    <div class="sso-tabs" id="ssoTabs"></div>
-    <div class="sso-right">
-      <span class="sso-user-chip" id="ssoUserChip">-</span>
-      <button class="sso-btn" type="button" onclick="openChangePassModal()">🔑 รหัสผ่าน</button>
-      <button class="sso-btn danger" type="button" onclick="doLogout()">ออก</button>
-    </div>
-  </header>
+  <div id="topProgressBar"></div>
 
   <div id="legacyFrameHost">
-    <div id="frameLoader">
-      <div class="jsv-spinner"></div>
-      <div id="frameLoaderText" style="font-size:14px;font-weight:500;">กำลังเปิดระบบ...</div>
-    </div>
     <iframe id="frame-prod" title="JSV Production & Sales"></iframe>
     <iframe id="frame-ims" title="JSV IMS Warehouse"></iframe>
     <iframe id="frame-cost" title="JSV Costing"></iframe>
+  </div>
+
+  <!-- Sleek Floating App Switcher (ONLY shown for multi-system / Admin users) -->
+  <div id="fabSwitcher">
+    <div class="fab-menu" id="fabMenu"></div>
+    <button type="button" class="fab-trigger" id="fabTrigger" onclick="toggleFabMenu()">
+      <span>🔁</span>
+      <span id="fabTriggerLabel">สลับระบบ</span>
+    </button>
   </div>
 
   <div class="layout" id="unifiedShellLayout" style="display:none;">
@@ -980,7 +982,6 @@ function showApp(user, preferredApp = null) {
   document.getElementById('appShell').style.display = 'block';
   document.getElementById('sbUserName').textContent = user.full_name;
   document.getElementById('sbUserRole').textContent = `${user.role_label} (@${user.username})`;
-  document.getElementById('ssoUserChip').textContent = `${user.full_name} (${user.role_code})`;
   renderSsoTabs();
   renderSidebar();
 
@@ -1004,39 +1005,83 @@ STATE.ssoApp = 'prod';
 function renderSsoTabs() {
   const canSeePortal = hasModule('admin') || (STATE.user && STATE.user.role_code === 'EXECUTIVE');
   const tabs = [
-    { id: 'prod', label: '🏭 ผลิต & ขาย (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('sales_mes') },
-    { id: 'ims', label: '📦 คลังสินค้า IMS (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('wms') },
-    { id: 'cost', label: '🧮 ต้นทุน Costing (ตัวเต็ม)', pill: '100%', pillCls: 'pill-live', show: hasModule('costing_finance') },
-    { id: 'portal', label: '⚙️ จัดการผู้ใช้กลาง & AR/AP', pill: 'Admin', pillCls: 'pill-live', show: canSeePortal }
-  ];
-  document.getElementById('ssoTabs').innerHTML = tabs
-    .filter((t) => t.show)
-    .map((t) => `
-      <button type="button" class="sso-tab ${STATE.ssoApp === t.id ? 'active' : ''}" onclick="switchSsoApp('${t.id}')">
+    { id: 'prod', label: '🏭 ผลิต & ขาย', show: hasModule('sales_mes') },
+    { id: 'ims', label: '📦 คลังสินค้า IMS', show: hasModule('wms') },
+    { id: 'cost', label: '🧮 ต้นทุน Costing', show: hasModule('costing_finance') },
+    { id: 'portal', label: '⚙️ จัดการผู้ใช้กลาง & AR/AP', show: canSeePortal }
+  ].filter((t) => t.show);
+
+  const fab = document.getElementById('fabSwitcher');
+  const menu = document.getElementById('fabMenu');
+  if (!fab || !menu) return;
+
+  // Hide switcher completely for single-system employees (100% pure native screen!)
+  if (tabs.length <= 1) {
+    fab.classList.remove('show');
+    menu.classList.remove('open');
+    return;
+  }
+
+  fab.classList.add('show');
+  menu.innerHTML = `
+    <div class="fab-head">
+      <div class="fab-head-name">${esc(STATE.user?.full_name || '')}</div>
+      <div class="fab-head-role">${esc(STATE.user?.role_label || '')}</div>
+    </div>
+    ${tabs.map((t) => `
+      <button type="button" class="fab-item ${STATE.ssoApp === t.id ? 'active' : ''}" onclick="closeFabMenu();switchSsoApp('${t.id}')">
         <span>${esc(t.label)}</span>
-        <span class="${t.pillCls}">${esc(t.pill)}</span>
+        <span>${STATE.ssoApp === t.id ? '●' : ''}</span>
       </button>
-    `).join('');
+    `).join('')}
+    <div class="fab-divider"></div>
+    <button type="button" class="fab-item" onclick="closeFabMenu();openChangePassModal()"><span>🔑 เปลี่ยนรหัสผ่าน</span></button>
+    <button type="button" class="fab-item danger" onclick="closeFabMenu();doLogout()"><span>🚪 ออกจากระบบ</span></button>
+  `;
 }
+
+function toggleFabMenu() {
+  const m = document.getElementById('fabMenu');
+  if (m) m.classList.toggle('open');
+}
+function closeFabMenu() {
+  const m = document.getElementById('fabMenu');
+  if (m) m.classList.remove('open');
+}
+document.addEventListener('click', (ev) => {
+  const fab = document.getElementById('fabSwitcher');
+  if (fab && !fab.contains(ev.target)) closeFabMenu();
+});
 
 const LOADED_FRAMES = new Set();
 let frameLoaderFallbackTimer = null;
 
-function showFrameLoader(appId) {
-  const el = document.getElementById('frameLoader');
-  const txt = document.getElementById('frameLoaderText');
+function showFrameLoader() {
+  const el = document.getElementById('topProgressBar');
   if (!el) return;
-  const label = LOGIN_SYS_CFG[appId]?.short || 'ระบบ';
-  if (txt) txt.textContent = `กำลังเปิด${label} (Auto-SSO)...`;
   el.classList.add('show');
   clearTimeout(frameLoaderFallbackTimer);
-  frameLoaderFallbackTimer = setTimeout(() => { hideFrameLoader(); }, 7000);
+  frameLoaderFallbackTimer = setTimeout(() => { hideFrameLoader(); }, 6000);
 }
 
 function hideFrameLoader() {
   clearTimeout(frameLoaderFallbackTimer);
-  const el = document.getElementById('frameLoader');
+  const el = document.getElementById('topProgressBar');
   if (el) el.classList.remove('show');
+}
+
+function preloadSecondaryApps(activeAppId) {
+  const allowed = (STATE.user && STATE.user.allowed_apps) || [];
+  setTimeout(() => {
+    for (const code of allowed) {
+      if (code === activeAppId) continue;
+      const fr = document.getElementById(`frame-${code}`);
+      if (fr && !fr.getAttribute('src')) {
+        fr.src = `/apps/${code}`;
+        break; // warm one secondary tab at a time so bandwidth stays crisp
+      }
+    }
+  }, 1500);
 }
 
 function switchSsoApp(appId, portalView = null) {
@@ -1055,19 +1100,15 @@ function switchSsoApp(appId, portalView = null) {
     host.style.display = 'block';
     const fr = document.getElementById(`frame-${appId}`);
     if (!fr.getAttribute('src')) {
-      showFrameLoader(appId);
+      showFrameLoader();
       fr.onload = () => {
-        // Safety dismiss if app doesn't post JSV_APP_READY quickly
-        setTimeout(() => {
-          if (STATE.ssoApp === appId && !LOADED_FRAMES.has(appId)) {
-            LOADED_FRAMES.add(appId);
-            hideFrameLoader();
-          }
-        }, 1800);
+        LOADED_FRAMES.add(appId);
+        hideFrameLoader();
+        preloadSecondaryApps(appId);
       };
       fr.src = `/apps/${appId}`;
     } else if (!LOADED_FRAMES.has(appId)) {
-      showFrameLoader(appId);
+      showFrameLoader();
     } else {
       hideFrameLoader();
     }
@@ -1084,7 +1125,10 @@ window.addEventListener('message', (ev) => {
   if (!ev.data || !ev.data.type) return;
   if (ev.data.type === 'JSV_APP_READY' && ev.data.app) {
     LOADED_FRAMES.add(ev.data.app);
-    if (STATE.ssoApp === ev.data.app) hideFrameLoader();
+    if (STATE.ssoApp === ev.data.app) {
+      hideFrameLoader();
+      preloadSecondaryApps(ev.data.app);
+    }
   } else if (ev.data.type === 'JSV_SSO_EXPIRED') {
     showLogin();
   } else if (ev.data.type === 'JSV_SSO_LOGOUT') {
