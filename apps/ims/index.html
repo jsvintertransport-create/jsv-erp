@@ -4182,24 +4182,71 @@
 
                 <!-- TAB 3: Express 3-Way Matching (PO / IMS GR / Express AP Bill & Live STMAS Stock Variance) -->
                 <div x-show="reconciliationActiveTab === 'threeway'">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                        <div class="d-flex flex-wrap gap-2 align-items-center">
-                            <span class="badge bg-primary-subtle text-primary px-2 py-1" x-text="'PO ทั้งหมด: ' + formatNumber(express3WayData.summary?.totalPOs || 0)"></span>
-                            <span class="badge bg-success-subtle text-success px-2 py-1" x-text="'ตรงกัน 3 ทาง: ' + formatNumber(express3WayData.summary?.matchedPOs || 0)"></span>
-                            <span class="badge bg-warning text-dark px-2 py-1" x-text="'รับเข้าแล้ว-รอบัญชีคีย์บิล: ' + formatNumber(express3WayData.summary?.pendingBillingPOs || 0)"></span>
-                            <span class="badge bg-danger-subtle text-danger px-2 py-1" x-text="'ยอดคลาดเคลื่อน: ' + formatNumber(express3WayData.summary?.variancePOs || 0)"></span>
-                            <button type="button" x-show="(express3WayData.summary?.pendingMappingsCount || 0) > 0" @click="switchView('incoming')" class="btn btn-sm btn-warning py-0 px-2 fw-semibold">
-                                <i class="fas fa-link me-1"></i>คิวรอผูก SKU (<span x-text="express3WayData.summary?.pendingMappingsCount || 0"></span>)
-                            </button>
+                    <!-- 4 CLEAN KPI CARDS -->
+                    <div class="row g-2 mb-3">
+                        <div class="col-6 col-md-3">
+                            <div class="p-2 px-3 rounded border bg-white h-100" style="cursor:pointer;" @click="threeWaySubTab = 'po'; threeWayStatusFilter = 'ALL'">
+                                <div class="small text-muted">PO ทั้งหมด (Express)</div>
+                                <div class="fs-5 fw-bold text-primary" x-text="formatNumber(express3WayData.summary?.totalPOs || 0)"></div>
+                                <div class="small text-success" x-text="'ตรงกัน 3 ทาง: ' + formatNumber(express3WayData.summary?.matchedPOs || 0)"></div>
+                            </div>
                         </div>
-                        <button type="button" @click="fetchExpress3WayMatching(true)" :disabled="express3WayLoading" class="btn btn-sm btn-outline-primary">
-                            <i class="fas fa-rotate me-1" :class="express3WayLoading ? 'fa-spin' : ''"></i>คำนวณ 3-Way ล่าสุด
-                        </button>
+                        <div class="col-6 col-md-3">
+                            <div class="p-2 px-3 rounded border bg-warning bg-opacity-10 border-warning-subtle h-100" style="cursor:pointer;" @click="threeWaySubTab = 'po'; threeWayStatusFilter = 'PENDING_BILLING'">
+                                <div class="small text-muted">รับเข้าแล้ว · รอบัญชีคีย์บิล</div>
+                                <div class="fs-5 fw-bold text-warning-emphasis" x-text="formatNumber(express3WayData.summary?.pendingBillingPOs || 0)"></div>
+                                <div class="small text-muted">แจ้งเตือนบัญชี (ไม่ลดสต็อกคลัง)</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="p-2 px-3 rounded border bg-danger bg-opacity-10 border-danger-subtle h-100" style="cursor:pointer;" @click="threeWaySubTab = 'po'; threeWayStatusFilter = 'QTY_VARIANCE'">
+                                <div class="small text-muted">ยอด PO / GR / บิล คลาดเคลื่อน</div>
+                                <div class="fs-5 fw-bold text-danger" x-text="formatNumber(express3WayData.summary?.variancePOs || 0)"></div>
+                                <div class="small text-muted">คลิกเพื่อกรองรายการคลาดเคลื่อน</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="p-2 px-3 rounded border bg-success bg-opacity-10 border-success-subtle h-100" style="cursor:pointer;" @click="threeWaySubTab = 'stock'; liveStockFilter = 'DIFF'">
+                                <div class="small text-muted">ผลต่างสต็อก Live (STMAS vs IMS)</div>
+                                <div class="fs-5 fw-bold text-success" x-text="formatNumber(express3WayData.summary?.stockVarianceCount || 0) + ' / ' + formatNumber(express3WayData.summary?.totalSnapshotSkus || 0) + ' SKU'"></div>
+                                <div class="small text-muted">คลิกเพื่อดูตารางเทียบ Live</div>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="card border-0 bg-light p-3 mb-4">
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                            <h6 class="fw-bold text-navy mb-0"><i class="fas fa-file-invoice me-1 text-primary"></i>1. เปรียบเทียบ PO ↔ ใบรับเข้าคลัง (GR) ↔ บิลซื้อ Express (STCRD / RR)</h6>
+                    <!-- SUB-TAB NAVIGATION BAR -->
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                        <ul class="nav nav-pills gap-2 mb-0">
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 fw-semibold small" :class="threeWaySubTab === 'po' ? 'active' : 'bg-light text-dark border'" @click="threeWaySubTab = 'po'">
+                                    <i class="fas fa-file-invoice me-1"></i>1. เทียบ PO ↔ รับเข้าคลัง (GR) ↔ บิล Express
+                                    <span class="badge ms-1" :class="threeWaySubTab === 'po' ? 'bg-white text-primary' : 'bg-primary'" x-text="formatNumber(express3WayData.summary?.totalPOs || 0)"></span>
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 fw-semibold small" :class="threeWaySubTab === 'stock' ? 'active bg-success' : 'bg-light text-dark border'" @click="threeWaySubTab = 'stock'">
+                                    <i class="fas fa-boxes-stacked me-1"></i>2. เทียบยอดสต็อกคงเหลือ Live (STMAS vs IMS)
+                                    <span class="badge ms-1" :class="threeWaySubTab === 'stock' ? 'bg-white text-success' : 'bg-success'" x-text="formatNumber(express3WayData.summary?.stockVarianceCount || 0)"></span>
+                                </button>
+                            </li>
+                        </ul>
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <button type="button" x-show="(express3WayData.summary?.pendingMappingsCount || 0) > 0" @click="switchView('incoming')" class="btn btn-sm btn-warning fw-semibold text-dark">
+                                <i class="fas fa-link me-1"></i>คิวรอผูก SKU (<span x-text="express3WayData.summary?.pendingMappingsCount || 0"></span>)
+                            </button>
+                            <button type="button" @click="fetchExpress3WayMatching(true)" :disabled="express3WayLoading" class="btn btn-sm btn-outline-primary fw-semibold">
+                                <i class="fas fa-rotate me-1" :class="express3WayLoading ? 'fa-spin' : ''"></i>คำนวณ 3-Way ล่าสุด
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- SUB-TAB 1: PO <-> GR <-> EXPRESS BILL -->
+                    <div x-show="threeWaySubTab === 'po'" class="card border-0 bg-light p-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h6 class="fw-bold text-navy mb-0"><i class="fas fa-file-invoice me-1 text-primary"></i>เปรียบเทียบ PO ↔ ใบรับเข้าคลัง (GR) ↔ บิลซื้อ Express (STCRD / RR)</h6>
+                                <small class="text-muted" x-text="'แสดง ' + formatNumber(getFilteredThreeWayPOs().length) + ' รายการ'"></small>
+                            </div>
                             <div class="d-flex flex-wrap gap-2">
                                 <select class="form-select form-select-sm" style="width:auto;" x-model="threeWayStatusFilter">
                                     <option value="ALL">ทุกสถานะ</option>
@@ -4209,38 +4256,38 @@
                                     <option value="WAITING_GR">เปิด PO รอคลังรับ</option>
                                     <option value="MATCHED">ตรงกันครบ 3 ทาง</option>
                                 </select>
-                                <input type="text" class="form-control form-control-sm" style="width:180px;" placeholder="ค้นหา PO / ผู้ขาย..." x-model="threeWaySearch">
+                                <input type="text" class="form-control form-control-sm" style="width:220px;" placeholder="ค้นหาเลข PO / ผู้จำหน่าย / เลขบิล..." x-model="threeWaySearch">
                             </div>
                         </div>
-                        <div class="table-responsive bg-white rounded border" style="max-height:360px;">
-                            <table class="table table-sm table-hover align-middle mb-0">
+                        <div class="table-responsive bg-white rounded border" style="max-height:520px;">
+                            <table class="table table-hover align-middle mb-0">
                                 <thead class="table-light small sticky-top">
                                     <tr>
-                                        <th>เลขที่ PO</th>
-                                        <th>วันที่ / ผู้จำหน่าย</th>
-                                        <th class="text-end">PO สั่ง</th>
-                                        <th class="text-end">คลังรับเข้า (GR)</th>
-                                        <th class="text-end">บิล Express (RR)</th>
-                                        <th class="text-end">ผลต่าง (GR - บิล)</th>
-                                        <th>เลขที่บิลอ้างอิง</th>
-                                        <th>สถานะ 3-Way</th>
+                                        <th style="min-width:115px;">เลขที่ PO</th>
+                                        <th style="min-width:210px;">ผู้จำหน่าย / วันที่</th>
+                                        <th class="text-end" style="min-width:85px;">PO สั่ง</th>
+                                        <th class="text-end" style="min-width:105px;">คลังรับเข้า (GR)</th>
+                                        <th class="text-end" style="min-width:110px;">บิล Express (RR)</th>
+                                        <th class="text-end" style="min-width:110px;">ผลต่าง (GR-บิล)</th>
+                                        <th style="min-width:120px;">เลขที่บิลอ้างอิง</th>
+                                        <th style="min-width:155px;">สถานะ 3-Way</th>
                                     </tr>
                                 </thead>
                                 <tbody class="small">
                                     <template x-if="getFilteredThreeWayPOs().length === 0">
-                                        <tr><td colspan="8" class="text-center text-muted py-3">ไม่พบรายการ PO ตามเงื่อนไขที่เลือก</td></tr>
+                                        <tr><td colspan="8" class="text-center text-muted py-4">ไม่พบรายการ PO ตามเงื่อนไขที่เลือก</td></tr>
                                     </template>
                                     <template x-for="row in getFilteredThreeWayPOs()" :key="row.incomingId || row.poNo">
                                         <tr :class="row.matchStatus === 'PENDING_BILLING' ? 'table-warning' : (row.matchStatus === 'QTY_VARIANCE' ? 'table-danger' : '')">
-                                            <td class="fw-bold text-navy" x-text="row.poNo"></td>
+                                            <td class="fw-bold text-navy font-monospace" x-text="row.poNo"></td>
                                             <td>
-                                                <div x-text="row.supplierName || '-'"></div>
-                                                <div class="text-muted" x-text="row.poDate || '-'"></div>
+                                                <div class="fw-semibold text-dark" x-text="row.supplierName || '-'"></div>
+                                                <div class="text-muted" style="font-size:0.75rem;" x-text="row.poDate || '-'"></div>
                                             </td>
-                                            <td class="text-end" x-text="formatNumber(row.poQty)"></td>
-                                            <td class="text-end fw-semibold text-primary" x-text="formatNumber(row.grQty)"></td>
-                                            <td class="text-end fw-semibold text-success" x-text="formatNumber(row.expressBilledQty)"></td>
-                                            <td class="text-end fw-bold" :class="row.varianceGrVsBill > 0 ? 'text-warning-emphasis' : (row.varianceGrVsBill < 0 ? 'text-danger' : 'text-success')" x-text="(row.varianceGrVsBill > 0 ? '+' : '') + formatNumber(row.varianceGrVsBill)"></td>
+                                            <td class="text-end tabular-nums" x-text="formatNumber(row.poQty)"></td>
+                                            <td class="text-end fw-semibold text-primary tabular-nums" x-text="formatNumber(row.grQty)"></td>
+                                            <td class="text-end fw-semibold text-success tabular-nums" x-text="formatNumber(row.expressBilledQty)"></td>
+                                            <td class="text-end fw-bold tabular-nums" :class="row.varianceGrVsBill > 0 ? 'text-warning-emphasis' : (row.varianceGrVsBill < 0 ? 'text-danger' : 'text-success')" x-text="(row.varianceGrVsBill > 0 ? '+' : '') + formatNumber(row.varianceGrVsBill)"></td>
                                             <td class="font-monospace" x-text="(row.billedDocNos && row.billedDocNos.length) ? row.billedDocNos.join(', ') : '-'"></td>
                                             <td>
                                                 <span class="badge"
@@ -4261,43 +4308,53 @@
                         <div class="small text-muted mt-2"><i class="fas fa-info-circle me-1"></i>หมายเหตุ: หากคลังรับเข้าแล้วแต่บัญชียังไม่คีย์บิล (สีเหลือง) ระบบจะแจ้งเตือนฝ่ายบัญชีเท่านั้น <strong>จะไม่ลดยอดสต็อกคลังจริง</strong></div>
                     </div>
 
-                    <div class="card border-0 bg-light p-3">
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <!-- SUB-TAB 2: LIVE STMAS.DBF VS IMS -->
+                    <div x-show="threeWaySubTab === 'stock'" class="card border-0 bg-light p-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                             <div>
-                                <h6 class="fw-bold text-navy mb-0"><i class="fas fa-boxes-stacked me-1 text-success"></i>2. เปรียบเทียบยอดสต็อกคงเหลือ Live (STMAS.DBF vs คลัง IMS)</h6>
-                                <small class="text-muted" x-text="'พบผลต่าง ' + formatNumber(express3WayData.summary?.stockVarianceCount || 0) + ' รายการ จากทั้งหมด ' + formatNumber(express3WayData.summary?.totalSnapshotSkus || 0) + ' SKU'"></small>
+                                <h6 class="fw-bold text-navy mb-0"><i class="fas fa-boxes-stacked me-1 text-success"></i>เปรียบเทียบยอดสต็อกคงเหลือ Live (STMAS.DBF vs คลัง IMS)</h6>
+                                <small class="text-muted" x-text="'แสดง ' + formatNumber(getFilteredLiveStockVariance().length) + ' รายการ (ผลต่างทั้งหมด ' + formatNumber(express3WayData.summary?.stockVarianceCount || 0) + ' จาก ' + formatNumber(express3WayData.summary?.totalSnapshotSkus || 0) + ' SKU)'"></small>
                             </div>
-                            <button type="button" @click="pushVariancesToReconciliationDraft()" :disabled="(express3WayData.summary?.stockVarianceCount || 0) === 0" class="btn btn-sm btn-warning fw-semibold text-dark">
-                                <i class="fas fa-file-export me-1"></i>ส่งผลต่างเข้ารอบกระทบยอด (Draft)
-                            </button>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <select class="form-select form-select-sm" style="width:auto;" x-model="liveStockFilter">
+                                    <option value="ALL">ทุกสถานะ</option>
+                                    <option value="DIFF">เฉพาะรายการที่มีผลต่าง</option>
+                                    <option value="MATCH">ยอดตรงกัน</option>
+                                    <option value="UNMAPPED">ยังไม่ผูก SKU</option>
+                                </select>
+                                <input type="text" class="form-control form-control-sm" style="width:200px;" placeholder="ค้นหา SKU / ชื่อสินค้า..." x-model="liveStockSearch">
+                                <button type="button" @click="pushVariancesToReconciliationDraft()" :disabled="(express3WayData.summary?.stockVarianceCount || 0) === 0" class="btn btn-sm btn-warning fw-semibold text-dark">
+                                    <i class="fas fa-file-export me-1"></i>ส่งผลต่างเข้ารอบกระทบยอด (Draft)
+                                </button>
+                            </div>
                         </div>
-                        <div class="table-responsive bg-white rounded border" style="max-height:360px;">
-                            <table class="table table-sm table-hover align-middle mb-0">
+                        <div class="table-responsive bg-white rounded border" style="max-height:520px;">
+                            <table class="table table-hover align-middle mb-0">
                                 <thead class="table-light small sticky-top">
                                     <tr>
-                                        <th>SKU</th>
-                                        <th>ชื่อสินค้า</th>
-                                        <th>คลัง Express</th>
-                                        <th class="text-end">ยอด Express (STMAS)</th>
-                                        <th class="text-end">ยอดคลัง IMS</th>
-                                        <th class="text-end">ผลต่าง (Express - IMS)</th>
-                                        <th class="text-end">มูลค่าผลต่าง (฿)</th>
-                                        <th>สถานะ</th>
+                                        <th style="min-width:105px;">SKU</th>
+                                        <th style="min-width:230px;">ชื่อสินค้า</th>
+                                        <th style="min-width:90px;">คลัง Express</th>
+                                        <th class="text-end" style="min-width:120px;">ยอด Express (STMAS)</th>
+                                        <th class="text-end" style="min-width:100px;">ยอดคลัง IMS</th>
+                                        <th class="text-end" style="min-width:120px;">ผลต่าง (Exp - IMS)</th>
+                                        <th class="text-end" style="min-width:110px;">มูลค่าผลต่าง (฿)</th>
+                                        <th style="min-width:110px;">สถานะ</th>
                                     </tr>
                                 </thead>
                                 <tbody class="small">
-                                    <template x-if="!(express3WayData.stockVariance && express3WayData.stockVariance.length)">
-                                        <tr><td colspan="8" class="text-center text-muted py-3">ยังไม่มีข้อมูล Snapshot จาก Express (STMAS.DBF)</td></tr>
+                                    <template x-if="getFilteredLiveStockVariance().length === 0">
+                                        <tr><td colspan="8" class="text-center text-muted py-4">ไม่พบข้อมูลสต็อกตามเงื่อนไขที่เลือก</td></tr>
                                     </template>
-                                    <template x-for="sv in (express3WayData.stockVariance || [])" :key="sv.expressSku">
+                                    <template x-for="sv in getFilteredLiveStockVariance()" :key="sv.expressSku || sv.sku">
                                         <tr :class="sv.status === 'UNMAPPED_SKU' ? 'table-warning' : (Math.abs(sv.diffQty) > 0.0001 ? 'table-light' : '')">
-                                            <td class="font-monospace fw-bold" x-text="sv.sku"></td>
-                                            <td x-text="sv.productName || sv.expressName"></td>
+                                            <td class="font-monospace fw-bold text-navy" x-text="sv.sku"></td>
+                                            <td class="fw-semibold text-dark" x-text="sv.productName || sv.expressName"></td>
                                             <td x-text="(sv.warehouseCodes || []).join(', ') || '-'"></td>
-                                            <td class="text-end" x-text="formatNumber(sv.expressQty)"></td>
-                                            <td class="text-end fw-semibold text-primary" x-text="formatNumber(sv.imsQty)"></td>
-                                            <td class="text-end fw-bold" :class="sv.diffQty > 0 ? 'text-primary' : (sv.diffQty < 0 ? 'text-danger' : 'text-success')" x-text="(sv.diffQty > 0 ? '+' : '') + formatNumber(sv.diffQty)"></td>
-                                            <td class="text-end" x-text="formatNumber(sv.diffValue, 2)"></td>
+                                            <td class="text-end tabular-nums" x-text="formatNumber(sv.expressQty)"></td>
+                                            <td class="text-end fw-semibold text-primary tabular-nums" x-text="formatNumber(sv.imsQty)"></td>
+                                            <td class="text-end fw-bold tabular-nums" :class="sv.diffQty > 0 ? 'text-primary' : (sv.diffQty < 0 ? 'text-danger' : 'text-success')" x-text="(sv.diffQty > 0 ? '+' : '') + formatNumber(sv.diffQty)"></td>
+                                            <td class="text-end tabular-nums" x-text="formatNumber(sv.diffValue, 2)"></td>
                                             <td>
                                                 <span class="badge"
                                                     :class="{
@@ -7447,6 +7504,9 @@
                 },
                 threeWayStatusFilter: 'ALL',
                 threeWaySearch: '',
+                threeWaySubTab: 'po',
+                liveStockFilter: 'ALL',
+                liveStockSearch: '',
 
                 prList: [],
                 prActiveFilter: 'ALL',
@@ -9009,6 +9069,12 @@
                     this.countPage.loading = true;
                     this.countPage.page = targetPage;
                     try {
+                        if (!this.countSheet.expressQtyMap || Object.keys(this.countSheet.expressQtyMap).length === 0) {
+                            if (!(this.express3WayData && this.express3WayData.stockVariance && this.express3WayData.stockVariance.length)) {
+                                await this.fetchExpress3WayMatching(false).catch(() => {});
+                            }
+                            this.populateCountSheetExpressLiveMap();
+                        }
                         const res = await apiClient.request('getCountSheetPage', {
                             warehouseId: this.countSheet.warehouseId,
                             category: this.countSheet.category,
@@ -11626,13 +11692,46 @@
                     this.express3WayLoading = true;
                     try {
                         const res = await apiClient.request('getExpress3WayMatching', {}, false);
-                        if (res && res.data) this.express3WayData = res.data;
+                        if (res && res.data) {
+                            this.express3WayData = res.data;
+                            this.populateCountSheetExpressLiveMap();
+                        }
                         if (showToastOnDone) Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'อัปเดต 3-Way Matching แล้ว', showConfirmButton: false, timer: 1800 });
                     } catch (err) {
                         Swal.fire('ข้อผิดพลาด', err.message || 'โหลดข้อมูล 3-Way Matching ไม่สำเร็จ', 'error');
                     } finally {
                         this.express3WayLoading = false;
                     }
+                },
+
+                populateCountSheetExpressLiveMap() {
+                    const list = (this.express3WayData && this.express3WayData.stockVariance) || [];
+                    if (!list.length) return;
+                    const expMap = Object.assign({}, this.countSheet.expressQtyMap || {});
+                    list.forEach(sv => {
+                        const qty = Number(sv.expressQty || 0);
+                        [sv.sku, sv.expressSku].forEach(raw => {
+                            const k = String(raw || '').trim().replace(/-$/, '').toUpperCase();
+                            if (k && expMap[k] === undefined) expMap[k] = qty;
+                        });
+                    });
+                    this.countSheet.expressQtyMap = expMap;
+                },
+
+                getFilteredLiveStockVariance() {
+                    const list = (this.express3WayData && this.express3WayData.stockVariance) || [];
+                    const f = this.liveStockFilter || 'ALL';
+                    const q = (this.liveStockSearch || '').trim().toLowerCase();
+                    return list.filter(sv => {
+                        if (f === 'DIFF' && Math.abs(Number(sv.diffQty || 0)) <= 0.0001) return false;
+                        if (f === 'MATCH' && sv.status !== 'MATCH') return false;
+                        if (f === 'UNMAPPED' && sv.status !== 'UNMAPPED_SKU') return false;
+                        if (q) {
+                            const hay = [sv.sku, sv.expressSku, sv.productName, sv.expressName, (sv.warehouseCodes || []).join(' ')].join(' ').toLowerCase();
+                            if (!hay.includes(q)) return false;
+                        }
+                        return true;
+                    });
                 },
 
                 getFilteredThreeWayPOs() {
@@ -12777,6 +12876,12 @@
                     const whName = this.getWarehouseName(this.countSheet.warehouseId);
                     let allRows = this.countSheet.rows || [];
                     try {
+                        if (!this.countSheet.expressQtyMap || Object.keys(this.countSheet.expressQtyMap).length === 0) {
+                            if (!(this.express3WayData && this.express3WayData.stockVariance && this.express3WayData.stockVariance.length)) {
+                                await this.fetchExpress3WayMatching(false).catch(() => {});
+                            }
+                            this.populateCountSheetExpressLiveMap();
+                        }
                         const res = await apiClient.request('getCountSheetPage', {
                             warehouseId: this.countSheet.warehouseId,
                             category: this.countSheet.category,
