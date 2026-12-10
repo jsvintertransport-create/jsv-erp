@@ -13,13 +13,15 @@ END $$;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM express_sync_writer;
 GRANT USAGE ON SCHEMA public TO express_sync_writer;
 
--- Allow SELECT / INSERT / UPDATE ONLY on Express Sync destination tables
+-- Allow SELECT / INSERT / UPDATE ONLY on Express Sync destination tables & sequence
 GRANT SELECT, INSERT, UPDATE ON TABLE
   customers,
   ar_invoices,
   express_stock_snapshots,
   express_sync_logs
 TO express_sync_writer;
+
+GRANT USAGE, SELECT ON SEQUENCE express_sync_logs_log_id_seq TO express_sync_writer;
 
 -- Explicitly block sensitive auth, security, and full workbook backup tables
 REVOKE ALL ON TABLE
