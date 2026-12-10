@@ -13994,6 +13994,25 @@ function buildSalesRosterAndCustomerMap_() {
     if (a && a !== '-' && !aliasToKey[a]) aliasToKey[a] = key;
   }
 
+  function extractNameAliases(name) {
+    const s = String(name || '').trim();
+    if (!s) return [];
+    const out = [s];
+    const paren = s.match(/\(([^)]+)\)/);
+    if (paren && paren[1]) {
+      const nick = paren[1].trim();
+      if (nick) {
+        out.push(nick);
+        if (nick.endsWith('ด์') && nick.length > 2) out.push(nick.slice(0, -2));
+      }
+      const before = s.replace(/\([^)]*\)/g, '').trim();
+      if (before) out.push(before);
+    }
+    const firstWord = s.split(/\s+/)[0];
+    if (firstWord && firstWord.length >= 2) out.push(firstWord);
+    return out;
+  }
+
   function upsertRep(info) {
     const uname = String(info.username || '').trim();
     const scode = String(info.salesCode || '').trim();
@@ -14002,6 +14021,13 @@ function buildSalesRosterAndCustomerMap_() {
     if (!rawKey || rawKey === '-') return null;
 
     let existingKey = aliasToKey[uname.toLowerCase()] || aliasToKey[scode.toLowerCase()] || aliasToKey[sname.toLowerCase()] || null;
+    if (!existingKey) {
+      const nameParts = extractNameAliases(sname).concat(extractNameAliases(uname));
+      for (let i = 0; i < nameParts.length; i++) {
+        const hit = aliasToKey[String(nameParts[i] || '').trim().toLowerCase()];
+        if (hit) { existingKey = hit; break; }
+      }
+    }
     if (!existingKey) {
       existingKey = rawKey;
       rosterByKey[existingKey] = {
@@ -14021,6 +14047,7 @@ function buildSalesRosterAndCustomerMap_() {
     regAlias(uname, existingKey);
     regAlias(scode, existingKey);
     regAlias(sname, existingKey);
+    extractNameAliases(sname).forEach(function(a) { regAlias(a, existingKey); });
     if (scode && /^\d{1,4}$/.test(scode)) {
       regAlias(scode.padStart(3, '0'), existingKey);
       regAlias(String(parseInt(scode, 10)), existingKey);
