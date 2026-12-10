@@ -2011,10 +2011,10 @@ function openSecurityModal() {
       </div>
       <div class="field form-full">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <label style="margin:0;">รายการ IP โรงงานที่อนุญาต (คั่นด้วย , รองรับ CIDR เช่น /24 หรือ .*)</label>
+          <label style="margin:0;">รายการ IP โรงงาน หรือชื่อ DDNS (รองรับ Wi-Fi Dynamic IP เช่น <code>myfactory.duckdns.org</code> หรือ CIDR <code>/24</code>)</label>
           ${myIp ? `<button type="button" class="btn btn-sm" id="btnAddMyIp" style="font-size:11px;padding:2px 8px;">+ ดึง IP ปัจจุบัน (${esc(myIp)})</button>` : ''}
         </div>
-        <textarea class="input" name="allowed_factory_ips" id="secIpsInput" rows="2" placeholder="เช่น 203.150.xx.xx, 110.168.xx.*">${esc(sec.allowed_factory_ips || '')}</textarea>
+        <textarea class="input" name="allowed_factory_ips" id="secIpsInput" rows="2" placeholder="เช่น jsvfactory.duckdns.org, 203.150.xx.xx">${esc(sec.allowed_factory_ips || '')}</textarea>
       </div>
       <div class="field">
         <label>จำนวนครั้งที่กรอกรหัสผิดก่อนล็อก *</label>
@@ -2340,6 +2340,7 @@ async function loadExpressSyncLiveStatus() {
   try {
     const res = await api('/api/express-sync/status');
     const recents = (res.recentSyncs || []).map(s => `<li style="margin-top:4px;"><code>${esc(String(s.timestamp || '').slice(0, 19).replace('T', ' '))}</code> — ${esc(s.details || '')} (${esc(s.by || '')})</li>`).join('') || '<li>ยังไม่มีประวัติการซิงก์ผ่านระบบใหม่</li>';
+    const syncLogsHtml = (res.syncLogs || []).slice(0, 5).map(l => `<li style="margin-top:3px;"><code>${esc(String(l.created_at || '').slice(0, 19).replace('T', ' '))}</code> [${esc(l.status)}] ${esc(l.sync_route)} · ${Number(l.rows_applied || 0)}/${Number(l.rows_received || 0)} แถว ${l.hmac_verified ? '🔐HMAC' : ''} (${Number(l.duration_ms || 0)}ms)</li>`).join('') || '<li>ยังไม่มี Log การยิง Sync API</li>';
     el.innerHTML = `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;">
         <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
@@ -2353,12 +2354,21 @@ async function loadExpressSyncLiveStatus() {
           <div style="font-size:11px;color:#475569;">ใช้งาน ${Number(res.prod?.active || 0)} · ปิดบัญชี ${Number(res.prod?.inactive || 0)}</div>
         </div>
         <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
-          <div style="font-size:11px;color:#64748b;">สถานะกุญแจ Bridge (SYNC_API_KEY)</div>
-          <div style="font-size:15px;font-weight:700;margin-top:4px;color:${res.syncKeyConfigured ? '#16a34a' : '#d97706'};">${res.syncKeyConfigured ? '✅ ตั้งค่าพร้อมซิงก์แล้ว' : '⚠️ ยังไม่ได้ตั้งค่าใน Cloud Run'}</div>
+          <div style="font-size:11px;color:#64748b;">ความปลอดภัย Bridge API</div>
+          <div style="font-size:13px;font-weight:700;margin-top:4px;color:${res.syncKeyConfigured ? '#16a34a' : '#d97706'};">${res.syncKeyConfigured ? '✅ SYNC_KEY + HMAC-SHA256' : '⚠️ ยังไม่ได้ตั้ง SYNC_API_KEY'}</div>
+          <div style="font-size:11px;color:#475569;margin-top:2px;">DB Role แยกสิทธิ์: ${res.hasDedicatedSyncRole ? '✅ เปิดใช้แล้ว' : '🟡 ใช้ Role หลักอยู่'}</div>
         </div>
       </div>
-      <div style="font-weight:600;margin-bottom:4px;">ประวัติการซิงก์ลูกค้า Express ล่าสุด:</div>
-      <ul style="margin:0;padding-left:18px;font-size:12px;color:#475569;">${recents}</ul>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">
+        <div>
+          <div style="font-weight:600;margin-bottom:4px;">ประวัติการซิงก์ลูกค้า Express ล่าสุด:</div>
+          <ul style="margin:0;padding-left:18px;font-size:12px;color:#475569;">${recents}</ul>
+        </div>
+        <div>
+          <div style="font-weight:600;margin-bottom:4px;">Express Sync API Audit Logs (5 ล่าสุด):</div>
+          <ul style="margin:0;padding-left:18px;font-size:12px;color:#475569;">${syncLogsHtml}</ul>
+        </div>
+      </div>
     `;
   } catch (err) {
     el.innerHTML = `<span style="color:#b91c1c;">ไม่สามารถโหลดสถานะได้: ${esc(err.message || err)}</span>`;

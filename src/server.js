@@ -1,9 +1,10 @@
 require('dotenv').config();
 const path = require('path');
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const { query } = require('./db');
+const { query, syncQuery, hasDedicatedSyncRole } = require('./db');
 const phase2Router = require('./routes/phase2');
 const phase3Router = require('./routes/phase3');
 const { router: gasAppsRouter, getEngine, syncUnifiedUserToAllApps } = require('./routes/gasApps');
@@ -22,6 +23,7 @@ const {
   getAllowedApps,
   getClientIp,
   isIpAllowedByList,
+  isIpAllowedWithDdns,
   requireAuth,
   requireModule
 } = require('./auth');
@@ -32,7 +34,10 @@ const PORT = Number(process.env.PORT || 8080);
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, frameguard: { action: 'sameorigin' } }));
 app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, _res, buf) => { req.rawBody = buf; }
+}));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // Ensure default admin account and security/geofencing columns & settings exist cleanly
@@ -53,6 +58,20 @@ async function ensureBootstrapAdmin() {
          ('MAX_FAILED_ATTEMPTS', 'จำนวนครั้งสูงสุดที่กรอกรหัสผิดก่อนล็อกบัญชี', '5', 'SECURITY'),
          ('LOCKOUT_MINUTES', 'ระยะเวลาล็อกบัญชีอัตโนมัติ (นาที)', '15', 'SECURITY')
        ON CONFLICT (setting_key) DO NOTHING`
+    );
+    await query(
+      `CREATE TABLE IF NOT EXISTS express_sync_logs (
+         log_id         SERIAL PRIMARY KEY,
+         sync_route     VARCHAR(80) NOT NULL,
+         source_ip      VARCHAR(64),
+         rows_received  INT NOT NULL DEFAULT 0,
+         rows_applied   INT NOT NULL DEFAULT 0,
+         hmac_verified  BOOLEAN NOT NULL DEFAULT FALSE,
+         status         VARCHAR(24) NOT NULL,
+         error_message  TEXT,
+         duration_ms    INT NOT NULL DEFAULT 0,
+         created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+       )`
     );
     const existing = await query('SELECT COUNT(*)::int AS cnt FROM users');
     if ((existing.rows[0]?.cnt || 0) === 0) {
@@ -191,7 +210,7 @@ app.post('/api/auth/login', async (req, res) => {
       secCfg.allowed_factory_ips &&
       perms.role_code !== 'ADMIN' &&
       user.allow_external_access === false &&
-      !isIpAllowedByList(clientIp, secCfg.allowed_factory_ips)
+      !(await isIpAllowedWithDdns(clientIp, secCfg.allowed_factory_ips))
     ) {
       return res.status(403).json({
         ok: false,
@@ -277,7 +296,7 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
       secCfg.allowed_factory_ips &&
       perms.role_code !== 'ADMIN' &&
       user.allow_external_access === false &&
-      !isIpAllowedByList(clientIp, secCfg.allowed_factory_ips)
+      !(await isIpAllowedWithDdns(clientIp, secCfg.allowed_factory_ips))
     ) {
       clearAuthCookie(res);
       return res.status(403).json({ ok: false, code: 'IP_FORBIDDEN', error: 'จำกัดการใช้งานเฉพาะเครือข่าย IP โรงงานเท่านั้น' });
@@ -845,60 +864,180 @@ app.get('/api/finance/cashflow', requireAuth, requireModule('costing_finance'), 
 });
 
 // ============================================================================
-// 8. EXPRESS LOCAL SYNC AGENT INGESTION (API-Key Authenticated)
+// 8. EXPRESS LOCAL SYNC AGENT INGESTION (HTTPS + Timing-Safe Key + HMAC + DDNS IP)
 // ============================================================================
-app.post('/api/express-sync/stock', async (req, res) => {
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (!bufA.length || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function recordSyncAuditLog(routeName, sourceIp, rowsReceived, rowsApplied, hmacVerified, status, errMsg, durationMs) {
   try {
+    await syncQuery(
+      `INSERT INTO express_sync_logs (sync_route, source_ip, rows_received, rows_applied, hmac_verified, status, error_message, duration_ms)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        String(routeName || '').slice(0, 80),
+        String(sourceIp || '').slice(0, 64) || null,
+        Math.max(0, Number(rowsReceived || 0)),
+        Math.max(0, Number(rowsApplied || 0)),
+        Boolean(hmacVerified),
+        String(status || 'SUCCESS').slice(0, 24),
+        errMsg ? String(errMsg).slice(0, 1000) : null,
+        Math.max(0, Math.round(Number(durationMs || 0)))
+      ]
+    );
+  } catch (logErr) {
+    console.warn('[ExpressSyncLog] write skipped:', logErr.message);
+  }
+}
+
+async function requireExpressSyncAuth(req, res, next) {
+  const startMs = Date.now();
+  const clientIp = getClientIp(req);
+  const routeName = req.path || '/api/express-sync';
+  try {
+    const isProd = Boolean(process.env.K_SERVICE || process.env.NODE_ENV === 'production');
+    const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+    const isLocal = clientIp === '127.0.0.1' || clientIp === '::1';
+    if (isProd && !isLocal && !isHttps) {
+      await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'BLOCKED_HTTP', 'HTTPS required', Date.now() - startMs);
+      return res.status(403).json({ ok: false, error: 'HTTPS is required for Express Sync' });
+    }
+
+    const expectedKey = String(process.env.SYNC_API_KEY || '');
     const apiKey = String(req.headers['x-sync-key'] || '');
-    if (!process.env.SYNC_API_KEY || apiKey !== process.env.SYNC_API_KEY) {
+    if (!expectedKey || !timingSafeEqualStr(apiKey, expectedKey)) {
+      await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'UNAUTHORIZED_KEY', 'Invalid sync key', Date.now() - startMs);
       return res.status(401).json({ ok: false, error: 'Unauthorized sync key' });
     }
-    const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
-    let upserted = 0;
-    for (const it of items) {
-      const skuNorm = String(it.express_sku || '').trim().replace(/-+$/, '').toUpperCase();
+
+    // Optional IP / DDNS whitelist for Express Sync Agent (recommended for Dynamic Wi-Fi DDNS or Static IP)
+    let syncAllowedIps = String(process.env.EXPRESS_SYNC_ALLOWED_IPS || '').trim();
+    if (!syncAllowedIps && process.env.EXPRESS_SYNC_USE_FACTORY_GEOFENCE === 'true') {
+      const secCfg = await getSecuritySettings();
+      if (secCfg.ip_geofence_enabled) syncAllowedIps = secCfg.allowed_factory_ips;
+    }
+    if (syncAllowedIps && !(await isIpAllowedWithDdns(clientIp, syncAllowedIps))) {
+      await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'BLOCKED_IP', `IP not in whitelist: ${clientIp}`, Date.now() - startMs);
+      return res.status(403).json({ ok: false, error: `Express Sync IP not allowed (${clientIp || 'unknown'})` });
+    }
+
+    // Verify HMAC-SHA256 timestamp signature when provided or required
+    const requireHmac = process.env.EXPRESS_SYNC_REQUIRE_HMAC === 'true';
+    const sig = String(req.headers['x-sync-sig'] || '').trim().toLowerCase();
+    const tsStr = String(req.headers['x-sync-ts'] || '').trim();
+    let hmacVerified = false;
+    if (requireHmac || sig) {
+      const ts = Number(tsStr);
+      if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 300000) {
+        await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'INVALID_TS', 'Sync timestamp missing or expired (>5m)', Date.now() - startMs);
+        return res.status(401).json({ ok: false, error: 'Sync signature timestamp expired or invalid' });
+      }
+      const rawText = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
+      const expectedSig = crypto.createHmac('sha256', expectedKey).update(`${tsStr}.${rawText}`).digest('hex');
+      if (!timingSafeEqualStr(sig, expectedSig)) {
+        await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'INVALID_HMAC', 'HMAC signature mismatch', Date.now() - startMs);
+        return res.status(401).json({ ok: false, error: 'Invalid HMAC signature' });
+      }
+      hmacVerified = true;
+    }
+
+    req.syncAuthMeta = { ip: clientIp, hmacVerified, startMs };
+    return next();
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+}
+
+app.post('/api/express-sync/stock', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const dedupMap = new Map();
+    for (const it of rawItems) {
+      const skuNorm = String(it.express_sku || it.STKCOD || '').trim().replace(/-+$/, '').toUpperCase();
       const wh = String(it.warehouse_code || 'WH-01').trim().toUpperCase();
       if (!skuNorm) continue;
-      await query(
+      dedupMap.set(`${skuNorm}|${wh}`, {
+        skuNorm,
+        wh,
+        qty: Number(it.qty || 0) || 0,
+        avgCost: Number(it.avg_cost || 0) || 0
+      });
+    }
+    const rows = Array.from(dedupMap.values());
+    if (rows.length > 0) {
+      await syncQuery(
         `INSERT INTO express_stock_snapshots (express_sku_norm, warehouse_code, express_qty, express_avg_cost, synced_at)
-         VALUES ($1, $2, $3, $4, NOW())
+         SELECT * FROM UNNEST($1::varchar[], $2::varchar[], $3::numeric[], $4::numeric[], ARRAY_FILL(NOW(), ARRAY[$5::int]))
          ON CONFLICT (express_sku_norm, warehouse_code)
          DO UPDATE SET express_qty = EXCLUDED.express_qty,
                        express_avg_cost = EXCLUDED.express_avg_cost,
                        synced_at = NOW()`,
-        [skuNorm, wh, Number(it.qty || 0), Number(it.avg_cost || 0)]
+        [
+          rows.map(r => r.skuNorm),
+          rows.map(r => r.wh),
+          rows.map(r => r.qty),
+          rows.map(r => r.avgCost),
+          rows.length
+        ]
       );
-      upserted++;
     }
-    res.json({ ok: true, upserted });
+    await recordSyncAuditLog('/api/express-sync/stock', ip, rawItems.length, rows.length, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, upserted: rows.length, hmacVerified });
   } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/stock', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
     res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-// 8B. EXPRESS ARMAS.DBF CUSTOMER MASTER SYNC (Updates Neon `customers` + Production `Customers` sheet)
-app.post('/api/express-sync/customers', async (req, res) => {
+// 8B. EXPRESS ARMAS.DBF CUSTOMER MASTER SYNC (Updates Neon `customers` via Batch UNNEST + Production `Customers` sheet)
+app.post('/api/express-sync/customers', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
   try {
-    const apiKey = String(req.headers['x-sync-key'] || '');
-    if (!process.env.SYNC_API_KEY || apiKey !== process.env.SYNC_API_KEY) {
-      return res.status(401).json({ ok: false, error: 'Unauthorized sync key' });
-    }
-    const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
     const sourceTag = String((req.body && req.body.source) || 'EXPRESS_SYNC').trim() || 'EXPRESS_SYNC';
-    let upserted = 0;
-    for (const it of items) {
+    const dedupMap = new Map();
+    for (const it of rawItems) {
       const rawCode = String(it.express_code || it.ExpressCode || it.CUSCOD || '').trim();
       const expCode = /^\d{1,4}$/.test(rawCode) ? rawCode.padStart(4, '0') : rawCode;
       const name = String(it.customer_name || it.CustomerName || it.CUSNAM || '').trim();
       if (!expCode || !name) continue;
-      const creditDays = Number(it.credit_days ?? it.CreditTermDays ?? it.PAYTRM ?? 30);
+      const creditDaysRaw = Number(it.credit_days ?? it.CreditTermDays ?? it.PAYTRM ?? 30);
+      const creditDays = isNaN(creditDaysRaw) ? 0 : Math.max(0, Math.round(creditDaysRaw));
       const status = String(it.status || it.Status || 'ACTIVE').trim().toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
-      await query(
+      dedupMap.set(expCode, {
+        expCode,
+        name,
+        taxId: String(it.tax_id || it.TaxID || it.TAXID || '').trim() || null,
+        address: String(it.address || it.BillingAddress || it.ADDR01 || '').trim() || null,
+        contact: String(it.contact_name || it.ContactPerson || it.CONTACT || '').trim() || null,
+        phone: String(it.phone || it.Phone || it.TELNUM || '').trim() || null,
+        email: String(it.email || it.Email || '').trim() || null,
+        salesOwner: String(it.sales_owner || it.SalesCode || it.SLMCOD || '').trim() || null,
+        payTerm: creditDays === 0 ? 'CASH' : 'CREDIT',
+        creditDays,
+        creditLimit: Number(it.credit_limit_thb ?? it.CreditLimit ?? it.CRLINE ?? 0) || 0,
+        billSched: String(it.billing_schedule || it.BillingNote || '').trim() || null,
+        paySched: String(it.payment_schedule || it.PaymentCondition || '').trim() || null,
+        status
+      });
+    }
+    const rows = Array.from(dedupMap.values());
+    if (rows.length > 0) {
+      await syncQuery(
         `INSERT INTO customers (
            express_code, customer_name, tax_id, address, contact_name, phone, email,
            sales_owner, payment_term, credit_days, credit_limit_thb, billing_schedule,
            payment_schedule, status
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         )
+         SELECT * FROM UNNEST(
+           $1::varchar[], $2::varchar[], $3::varchar[], $4::text[], $5::varchar[], $6::varchar[], $7::varchar[],
+           $8::varchar[], $9::varchar[], $10::int[], $11::numeric[], $12::text[], $13::text[], $14::varchar[]
+         )
          ON CONFLICT (express_code) DO UPDATE SET
            customer_name = EXCLUDED.customer_name,
            tax_id = COALESCE(EXCLUDED.tax_id, customers.tax_id),
@@ -914,33 +1053,35 @@ app.post('/api/express-sync/customers', async (req, res) => {
            status = EXCLUDED.status,
            updated_at = NOW()`,
         [
-          expCode, name,
-          String(it.tax_id || it.TaxID || it.TAXID || '').trim() || null,
-          String(it.address || it.BillingAddress || it.ADDR01 || '').trim() || null,
-          String(it.contact_name || it.ContactPerson || it.CONTACT || '').trim() || null,
-          String(it.phone || it.Phone || it.TELNUM || '').trim() || null,
-          String(it.email || it.Email || '').trim() || null,
-          String(it.sales_owner || it.SalesCode || it.SLMCOD || '').trim() || null,
-          creditDays === 0 ? 'CASH' : 'CREDIT',
-          isNaN(creditDays) ? 0 : Math.max(0, Math.round(creditDays)),
-          Number(it.credit_limit_thb ?? it.CreditLimit ?? it.CRLINE ?? 0) || 0,
-          String(it.billing_schedule || it.BillingNote || '').trim() || null,
-          String(it.payment_schedule || it.PaymentCondition || '').trim() || null,
-          status
+          rows.map(r => r.expCode),
+          rows.map(r => r.name),
+          rows.map(r => r.taxId),
+          rows.map(r => r.address),
+          rows.map(r => r.contact),
+          rows.map(r => r.phone),
+          rows.map(r => r.email),
+          rows.map(r => r.salesOwner),
+          rows.map(r => r.payTerm),
+          rows.map(r => r.creditDays),
+          rows.map(r => r.creditLimit),
+          rows.map(r => r.billSched),
+          rows.map(r => r.paySched),
+          rows.map(r => r.status)
         ]
       );
-      upserted++;
     }
 
     let prodSync = null;
-    if (items.length > 0) {
+    if (rows.length > 0) {
       const prodEngine = getEngine('prod');
       if (prodEngine) {
-        prodSync = await prodEngine.runFunction('syncExpressCustomersBatch_', [items, sourceTag]);
+        prodSync = await prodEngine.runFunction('syncExpressCustomersBatch_', [rawItems, sourceTag]);
       }
     }
-    res.json({ ok: true, upserted, prodSync });
+    await recordSyncAuditLog('/api/express-sync/customers', ip, rawItems.length, rows.length, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, upserted: rows.length, hmacVerified, prodSync });
   } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/customers', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
     res.status(500).json({ ok: false, error: err.message });
   }
 });
@@ -950,6 +1091,7 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
     const sqlRes = await query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE')::int AS active_cnt, MAX(updated_at) AS last_updated FROM customers");
     const prodSheetRes = await query("SELECT rows_json, updated_at FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'Customers' LIMIT 1");
     const auditRes = await query("SELECT rows_json FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'AuditLogs' LIMIT 1");
+    const syncLogsRes = await query("SELECT sync_route, source_ip, rows_received, rows_applied, hmac_verified, status, error_message, duration_ms, created_at FROM express_sync_logs ORDER BY log_id DESC LIMIT 10").catch(() => ({ rows: [] }));
     let prodTotal = 0, prodActive = 0, prodInactive = 0, prodWithExpress = 0;
     const rows = prodSheetRes.rows[0] && prodSheetRes.rows[0].rows_json;
     if (Array.isArray(rows) && rows.length > 1) {
@@ -990,6 +1132,9 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
     res.json({
       ok: true,
       syncKeyConfigured: Boolean(process.env.SYNC_API_KEY),
+      hasDedicatedSyncRole,
+      requireHmac: process.env.EXPRESS_SYNC_REQUIRE_HMAC === 'true',
+      syncAllowedIpsConfigured: Boolean(process.env.EXPRESS_SYNC_ALLOWED_IPS),
       sql: sqlRes.rows[0] || { total: 0, active_cnt: 0, last_updated: null },
       prod: {
         total: prodTotal,
@@ -998,7 +1143,8 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
         withExpressCode: prodWithExpress,
         updatedAt: prodSheetRes.rows[0] ? prodSheetRes.rows[0].updated_at : null
       },
-      recentSyncs
+      recentSyncs,
+      syncLogs: syncLogsRes.rows || []
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });

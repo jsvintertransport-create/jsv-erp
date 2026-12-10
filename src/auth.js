@@ -1,6 +1,8 @@
 const crypto = require('crypto');
+const dns = require('dns').promises;
 
 const COOKIE_NAME = 'jsv_erp_token';
+const DDNS_CACHE = new Map(); // hostname -> { ips: string[], exp: number }
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 
 const ROLE_DEFINITIONS = {
@@ -365,6 +367,38 @@ function isIpAllowedByList(clientIp, allowedIpsRaw) {
   return false;
 }
 
+async function resolveDdnsHostnameIps(hostname) {
+  const host = String(hostname || '').trim().toLowerCase();
+  if (!host || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return [];
+  const cached = DDNS_CACHE.get(host);
+  if (cached && cached.exp > Date.now()) return cached.ips;
+  try {
+    const res = await dns.lookup(host, { all: true });
+    const ips = res.map((x) => String(x.address || '').replace(/^::ffff:/i, '').trim()).filter(Boolean);
+    DDNS_CACHE.set(host, { ips, exp: Date.now() + 60 * 1000 });
+    return ips;
+  } catch {
+    return (cached && cached.ips) || [];
+  }
+}
+
+/**
+ * Supports both static IP/CIDR rules AND DDNS hostnames (e.g. jsvfactory.duckdns.org)
+ * for factories running on Dynamic Public IP (Wi-Fi Fiber).
+ */
+async function isIpAllowedWithDdns(clientIp, allowedIpsRaw) {
+  if (isIpAllowedByList(clientIp, allowedIpsRaw)) return true;
+  const ip = String(clientIp || '').trim();
+  if (!ip) return false;
+  const rules = String(allowedIpsRaw || '').split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+  for (const rule of rules) {
+    if (ipv4ToInt(rule) !== null || rule.includes('/') || rule.includes('*') || rule === '*') continue;
+    const resolvedIps = await resolveDdnsHostnameIps(rule);
+    if (resolvedIps.includes(ip)) return true;
+  }
+  return false;
+}
+
 module.exports = {
   COOKIE_NAME,
   ROLE_DEFINITIONS,
@@ -382,6 +416,7 @@ module.exports = {
   getAllowedApps,
   getClientIp,
   isIpAllowedByList,
+  isIpAllowedWithDdns,
   requireAuth,
   requireModule
 };
