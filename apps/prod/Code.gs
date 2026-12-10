@@ -2058,10 +2058,12 @@ function filterOrdersBySalesScope_(orders, user, requestedScope) {
   const effectiveScope = (role === 'SALES' || String(requestedScope || '').toUpperCase() === 'MINE') ? 'MINE' : (canViewAll ? 'ALL' : 'MINE');
   if (effectiveScope !== 'MINE') return { orders: orders, scope: 'ALL', canToggleAll: canViewAll };
 
+  const accessibleCustIds = getAccessibleCustomerIdSet_(user, true);
   const filtered = orders.filter(o =>
     matchesSalesOwner_(o.SalesUsername, user) ||
     matchesSalesOwner_(o.CreatedBy, user) ||
-    matchesSalesOwner_(o.SalesCode, user)
+    matchesSalesOwner_(o.SalesCode, user) ||
+    Boolean(o.CustomerID && accessibleCustIds[String(o.CustomerID)])
   );
   return { orders: filtered, scope: 'MINE', canToggleAll: canViewAll };
 }
@@ -3102,7 +3104,14 @@ function createSO_(user, payload, requestId) {
     const overrideReason = String(payload.priceReason || '').trim() || (priceWarnParts.length ? priceWarnParts.join(' | ') : '');
     const creditOverrideReason = String(payload.creditOverrideReason || '').trim() || (creditWarnParts.length ? creditWarnParts.join(' | ') : '');
     const combinedApprovalReason = [creditOverrideReason, overrideReason].filter(Boolean).join(' | ');
-    ensureSheetColumns_('SalesOrders', ['ApprovalType', 'CreditCheckStatus', 'CreditOverrideReason']);
+    ensureSheetColumns_('SalesOrders', ['SalesCode', 'SourceQuoteID', 'SourceQuoteNumber', 'ApprovalType', 'CreditCheckStatus', 'CreditOverrideReason']);
+    const actorRoleUpper = String((user && user.RoleCode) || '').toUpperCase();
+    const custOwnerUser = String(cust.AssignedSalesUsername || cust.SalesUsername || '').trim();
+    const custOwnerCode = String(cust.SalesCode || '').trim();
+    const effectiveSalesUsername = String(payload.salesUsername || '').trim() ||
+      (actorRoleUpper !== 'SALES' && custOwnerUser ? custOwnerUser : user.Username);
+    const effectiveSalesCode = String(payload.salesCode || '').trim() ||
+      (actorRoleUpper !== 'SALES' && custOwnerCode ? custOwnerCode : String(user.SalesCode || custOwnerCode || ''));
     appendRowObject_('SalesOrders', {
       SOID: soId,
       SONumber: soNumber,
@@ -3114,8 +3123,8 @@ function createSO_(user, payload, requestId) {
       SourceQuoteID: String(payload.sourceQuoteId || '').trim(),
       SourceQuoteNumber: String(payload.sourceQuoteNumber || '').trim(),
       PaymentTerm: payTermUpper,
-      SalesUsername: user.Username,
-      SalesCode: String(user.SalesCode || ''),
+      SalesUsername: effectiveSalesUsername,
+      SalesCode: effectiveSalesCode,
       DeliveryDate: payload.deliveryDate || '',
       TotalQuantity: totalQty,
       TotalCartonQuantity: totalCartons,
@@ -11134,6 +11143,14 @@ function convertQuotationToSO_(user, payload, requestId) {
     };
   });
 
+  const custRow = readSheetObjects_('Customers', true).find(c => String(c.CustomerID) === custId) || {};
+  const qtCreator = String(qt.CreatedBy || '').trim();
+  const resolvedSalesUsername = String(custRow.AssignedSalesUsername || '').trim() ||
+    (qtCreator && !/^admin$/i.test(qtCreator) ? qtCreator : '') ||
+    String(qt.SalesUsername || '').trim() ||
+    user.Username;
+  const resolvedSalesCode = String(custRow.SalesCode || user.SalesCode || '').trim();
+
   const soRes = createSO_(user, {
     customerId: custId,
     customerPO: String(payload.customerPO || '').trim(),
@@ -11142,6 +11159,8 @@ function convertQuotationToSO_(user, payload, requestId) {
     priceReason: String(qt.PriceOverrideReason || '').trim() || ('แปลงจากใบเสนอราคา ' + qt.QuoteNumber),
     sourceQuoteId: quoteId,
     sourceQuoteNumber: String(qt.QuoteNumber || ''),
+    salesUsername: resolvedSalesUsername,
+    salesCode: resolvedSalesCode,
     lines: soLines
   }, requestId);
 

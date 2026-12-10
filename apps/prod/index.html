@@ -7079,7 +7079,7 @@ const start = (p - 1) * pageSize;
 const slice = filtered.slice(start, start + pageSize);
 LAST_SO_LIST = slice;
 document.getElementById('soTableBody').innerHTML = slice.map(o => `<tr class="clickable-row" onclick="openEntityDetailModal('SO', '${esc(o.SOID)}', event)">
-<td class="fw-semibold">${o.SONumber}</td><td>${fmtDateTH(o.SODate)}</td><td>${o.CustomerName}</td><td>${o.CustomerPO || '-'}</td>
+<td class="fw-semibold">${esc(o.SONumber)}${o.SourceQuoteNumber ? `<div class="small text-primary fw-normal" style="font-size:.72rem;"><i class="bi bi-file-earmark-text me-1"></i>${esc(o.SourceQuoteNumber)}</div>` : ''}</td><td>${fmtDateTH(o.SODate)}</td><td>${esc(o.CustomerName)}</td><td>${esc(o.CustomerPO || '-')}</td>
 <td class="text-end">${o.TotalQuantity}</td><td class="text-end">${Number(o.TotalAmount || 0).toLocaleString()}</td>
 <td><span class="badge ${o.ApprovalStatus === 'APPROVED' ? 'bg-success' : 'bg-warning text-dark'}">${o.ApprovalStatus}</span></td>
 <td><span class="badge bg-secondary">${o.ProductionStatus}</span></td>
@@ -15954,6 +15954,13 @@ onSuccess: () => {
 MASTER_CUSTOMERS = [];
 _MY_CUST_ALL = null;
 _MY_ITEMS_ALL = null;
+try {
+  delete _VIEW_LOADED_VER['sales'];
+  delete _VIEW_LOADED_VER['sales_dash'];
+  delete _VIEW_LOADED_VER['sales_target'];
+  delete _VIEW_LOADED_VER['my_customers'];
+  delete _VIEW_LOADED_VER['approvals'];
+} catch (e) {}
 },
 refresh: () => loadQuotations(1, true)
 });
