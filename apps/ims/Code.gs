@@ -6547,12 +6547,22 @@ function importExpressPO_(payload, ctx) {
 
     let warehouseId = String(payload.warehouseId || '').trim();
     const activeWhs = getCachedWarehouses_().filter(w => String(w.Status) === 'Active');
+    if (/^\d{1,2}$/.test(warehouseId)) {
+      warehouseId = 'WH-' + warehouseId.padStart(2, '0');
+    }
     if (!warehouseId) {
       if (activeWhs.length > 0) warehouseId = String(activeWhs[0].WarehouseId);
       else fail_('INVALID_INPUT', 'ไม่พบคลังสินค้าที่เปิดใช้งานในระบบ');
     } else {
-      const whObj = ensureActiveWarehouse_(warehouseId);
-      warehouseId = String(whObj.WarehouseId);
+      const resolved = resolveCanonicalWarehouse_(warehouseId, activeWhs);
+      if (resolved && String(resolved.Status) === 'Active') {
+        warehouseId = String(resolved.WarehouseId);
+      } else if ((payload._deferUnknownSku || payload.deferUnknownSku) && activeWhs.length > 0) {
+        warehouseId = String(activeWhs[0].WarehouseId);
+      } else {
+        const whObj = ensureActiveWarehouse_(warehouseId);
+        warehouseId = String(whObj.WarehouseId);
+      }
     }
 
     const existingHeaders = getSheetData_('IncomingHeaders');

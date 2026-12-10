@@ -958,14 +958,20 @@ app.post('/api/express-sync/stock', requireExpressSyncAuth, async (req, res) => 
   try {
     const dedupMap = new Map();
     for (const it of rawItems) {
-      const skuNorm = String(it.express_sku || it.STKCOD || '').trim().replace(/-+$/, '').toUpperCase();
-      const wh = String(it.warehouse_code || 'WH-01').trim().toUpperCase();
+      const expressSkuRaw = String(it.express_sku || it.expressSku || it.STKCOD || '').trim();
+      const skuNorm = expressSkuRaw.replace(/-+$/, '').toUpperCase();
+      const wh = String(it.warehouse_code || it.warehouseCode || 'WH-01').trim().toUpperCase();
       if (!skuNorm) continue;
       dedupMap.set(`${skuNorm}|${wh}`, {
         skuNorm,
+        express_sku: expressSkuRaw || skuNorm,
+        name: String(it.name || it.expressName || '').trim(),
+        unit: String(it.unit || '').trim(),
+        warehouse_code: wh,
         wh,
         qty: Number(it.qty || 0) || 0,
-        avgCost: Number(it.avg_cost || 0) || 0
+        avg_cost: Number(it.avg_cost || it.avgCost || 0) || 0,
+        avgCost: Number(it.avg_cost || it.avgCost || 0) || 0
       });
     }
     const rows = Array.from(dedupMap.values());
@@ -1110,6 +1116,10 @@ app.post('/api/express-sync/ar-invoices', requireExpressSyncAuth, async (req, re
       const invDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.invoice_date || it.InvoiceDate || '')) ? String(it.invoice_date || it.InvoiceDate) : null;
       const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.due_date || it.DueDate || '')) ? String(it.due_date || it.DueDate) : invDate;
       const totalAmt = Number(it.total_amount_thb ?? it.TotalAmount ?? it.NETAMT ?? 0) || 0;
+      const rawOut = it.outstanding_thb ?? it.OutstandingAmount ?? it.REMAMT;
+      const outAmt = (rawOut !== undefined && rawOut !== '')
+        ? Math.max(0, Number(rawOut) || 0)
+        : Math.max(0, totalAmt - (Number(it.paid_amount_thb ?? 0) || 0));
       const paidAmt = Number((it.paid_amount_thb !== undefined && it.paid_amount_thb !== '') ? it.paid_amount_thb : Math.max(0, totalAmt - outAmt)) || 0;
       const effectivePaidAmt = outAmt >= 0 && totalAmt >= outAmt ? Number((totalAmt - outAmt).toFixed(2)) : Number(paidAmt.toFixed(2));
       const rawSt = String(it.doc_status || it.Status || '').trim().toUpperCase();
@@ -1195,7 +1205,7 @@ app.post('/api/express-sync/po', requireExpressSyncAuth, async (req, res) => {
         imsSync = await imsEngine.runFunction('syncExpressPOsBatch_', [rawItems, sourceTag]);
       }
     }
-    const applied = imsSync ? (Number(imsSync.createdCount || 0) + Number(imsSync.deferredCount || 0)) : 0;
+    const applied = imsSync ? (Number(imsSync.imported ?? imsSync.createdCount ?? 0) + Number(imsSync.deferred ?? imsSync.deferredCount ?? 0)) : 0;
     await recordSyncAuditLog('/api/express-sync/po', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
     res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
   } catch (err) {
@@ -1217,7 +1227,7 @@ app.post('/api/express-sync/ap-receipts', requireExpressSyncAuth, async (req, re
         imsSync = await imsEngine.runFunction('syncExpressAPReceiptsBatch_', [rawItems, sourceTag]);
       }
     }
-    const applied = imsSync ? Number(imsSync.totalParsed || 0) : 0;
+    const applied = imsSync ? Number(imsSync.synced ?? imsSync.totalParsed ?? 0) : 0;
     await recordSyncAuditLog('/api/express-sync/ap-receipts', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
     res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
   } catch (err) {
@@ -1228,9 +1238,7 @@ app.post('/api/express-sync/ap-receipts', requireExpressSyncAuth, async (req, re
 
 // Sync STTRN.DBF internal material issues (PD*) into Costing App (with 3-Layer Cost Spike Guardrail)
 app.post('/api/express-sync/material-issues', requireExpressSyncAuth, async (req, res) => {
-  const startMs = Date.now();
-  const ip = getClientIp(req);
-  const hmacVerified = Boolean(req.expressSync && req.expressSync.hmacVerified);
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
   const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
   try {
     const sourceTag = String((req.body && req.body.source) || 'EXPRESS_STTRN_DBF').trim() || 'EXPRESS_STTRN_DBF';
@@ -1252,9 +1260,7 @@ app.post('/api/express-sync/material-issues', requireExpressSyncAuth, async (req
 
 // Sync ARTRN.DBF + STCRD.DBF sales summary (IV* / 773 equivalent) into Costing unmatched_sales_queue
 app.post('/api/express-sync/sales-summary', requireExpressSyncAuth, async (req, res) => {
-  const startMs = Date.now();
-  const ip = getClientIp(req);
-  const hmacVerified = Boolean(req.expressSync && req.expressSync.hmacVerified);
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
   const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
   try {
     const sourceTag = String((req.body && req.body.source) || 'EXPRESS_ARTRN_DBF').trim() || 'EXPRESS_ARTRN_DBF';

@@ -86,13 +86,16 @@ function extractExpressPOs(hdrPath, itemPath, supPath) {
     const supCode = String(h.SUPCOD || '').trim();
     const expDate = normalizeDbfDate(h.RCVDAT || h.DLVDAT) || poDate;
 
+    const rawLoc = String(h.DEPCOD || h.LOCCOD || lines[0]?.locCod || '').trim();
+    const mappedWh = /^\d{1,2}$/.test(rawLoc) ? ('WH-' + rawLoc.padStart(2, '0')) : rawLoc;
+
     poList.push({
       poNo: poNo,
       poDate: poDate,
       expectedDate: expDate,
       supplierCode: supCode,
       supplierName: String(h.SUPNAM || supMap[supCode] || '').trim(),
-      warehouseId: String(h.DEPCOD || h.LOCCOD || lines[0]?.locCod || '').trim(),
+      warehouseId: mappedWh,
       items: lines.map(({ remQty: _r, locCod: _l, ...clean }) => clean)
     });
   }
