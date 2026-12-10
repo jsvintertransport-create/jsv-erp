@@ -1404,11 +1404,9 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <div>
 <h6 class="fw-bold mb-0"><i class="bi bi-building-check text-primary me-2"></i>ลูกค้าของฉัน 360° (ตามเขตขายปัจจุบัน)</h6>
-<div class="small text-muted">คลิกที่แถวหรือชื่อลูกค้า เพื่อดู/แก้ไขข้อมูล Customer 360° ประวัติสั่งซื้อ สเปกผลิต และเครดิต</div>
 </div>
 <div class="d-flex flex-wrap gap-2">
 <button type="button" class="btn btn-sm btn-primary fw-semibold" onclick="openAddSalesCustomerModal(true)"><i class="bi bi-plus-circle me-1"></i>เพิ่มลูกค้าใหม่</button>
-<button type="button" class="btn btn-sm btn-outline-success fw-semibold" data-roles="ADMIN,EXECUTIVE,SALES_MGR" onclick="openImportExpressCustomersModal()"><i class="bi bi-file-earmark-excel me-1"></i>นำเข้าลูกค้า Express (Excel / CSV)</button>
 <input type="text" id="myCustSearch" class="form-control form-control-sm" style="width:240px;" placeholder="ค้นหาชื่อลูกค้า / รหัส / Express..." oninput="debouncedLoadMyCustomers()">
 <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnAuditUnmatchedOwners" onclick="showUnmatchedSalesOwners()"><i class="bi bi-exclamation-triangle me-1"></i>ตรวจชื่อผู้ดูแลไม่ตรงบัญชี</button>
 </div>
@@ -2994,33 +2992,26 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <div class="bg-white border-bottom shadow-sm" style="flex-shrink:0;z-index:15;">
 <div class="px-3 px-md-4 py-2 bg-light border-bottom" id="c360StickySummary">
 <div class="row g-2 align-items-center">
-<div class="col-12 col-lg-5">
-<div class="d-flex flex-wrap align-items-center gap-2 small">
-<span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace" id="c360HdrCode">-</span>
-<span class="badge bg-secondary-subtle text-dark border font-monospace d-none" id="c360HdrExpress">-</span>
-<span class="text-dark fw-semibold" id="c360HdrContact">-</span>
-<span class="text-muted" id="c360HdrPhone"></span>
-</div>
-<div class="small text-muted mt-1 text-truncate" id="c360HdrMeta">-</div>
-</div>
-<div class="col-12 col-lg-7">
-<div class="row g-2 align-items-center">
-<div class="col-4 col-md-3">
-<div class="small text-muted" style="font-size:11px;">วงเงินอนุมัติ</div>
-<div class="fw-bold text-dark small tabular-nums" id="c360HdrLimit">-</div>
-</div>
-<div class="col-4 col-md-3">
-<div class="small text-muted" style="font-size:11px;">ภาระ (AR + SO ค้าง)</div>
-<div class="fw-bold text-primary small tabular-nums" id="c360HdrUsed">-</div>
-</div>
-<div class="col-4 col-md-3">
-<div class="small text-muted" style="font-size:11px;">วงเงินคงเหลือจริง</div>
-<div class="fw-bold small tabular-nums" id="c360HdrRemaining">-</div>
-</div>
-<div class="col-12 col-md-3">
-<div id="c360HdrCreditBarWrap"></div>
+<div class="col-6 col-md-3">
+<div class="bg-white rounded-2 border px-3 py-2 h-100">
+<div class="small text-muted mb-1" style="font-size:11px;">วงเงินอนุมัติ</div>
+<div class="fw-bold text-dark tabular-nums" style="font-size:0.95rem;" id="c360HdrLimit">-</div>
 </div>
 </div>
+<div class="col-6 col-md-3">
+<div class="bg-white rounded-2 border px-3 py-2 h-100">
+<div class="small text-muted mb-1" style="font-size:11px;">ภาระ (AR + SO ค้าง)</div>
+<div class="fw-bold text-primary tabular-nums" style="font-size:0.95rem;" id="c360HdrUsed">-</div>
+</div>
+</div>
+<div class="col-6 col-md-3">
+<div class="bg-white rounded-2 border px-3 py-2 h-100">
+<div class="small text-muted mb-1" style="font-size:11px;">วงเงินคงเหลือจริง</div>
+<div class="fw-bold tabular-nums" style="font-size:0.95rem;" id="c360HdrRemaining">-</div>
+</div>
+</div>
+<div class="col-6 col-md-3">
+<div class="bg-white rounded-2 border px-3 py-2 h-100 d-flex flex-column justify-content-center" id="c360HdrCreditBarWrap"></div>
 </div>
 </div>
 </div>
@@ -5618,7 +5609,7 @@ const badgeCls = overdue > 0
 const label = isCash ? '💵 เงินสด (0 วัน)' : 'ยังไม่กำหนดวงเงิน';
 return `<div>
 <span class="badge ${badgeCls} border fw-semibold">${label}</span>
-${openSo > 0 || overdue > 0 ? `<div class="text-muted mt-1" style="font-size:11px;">${openSo > 0 ? 'SO ค้าง: <strong class="text-primary">' + formatThb(openSo, 0) + '</strong>' : ''}${overdue > 0 ? ' <span class="text-danger fw-bold">เกินกำหนด ' + formatThb(overdue, 0) + '</span>' : ''}</div>` : ''}
+${openSo > 0 || overdue > 0 ? `<div class="text-muted mt-1" style="font-size:11px;">${openSo > 0 ? 'SO ค้าง: <strong class="text-primary">' + formatThb(openSo, 2) + '</strong>' : ''}${overdue > 0 ? ' <span class="text-danger fw-bold">เกินกำหนด ' + formatThb(overdue, 2) + '</span>' : ''}</div>` : ''}
 </div>`;
 }
 
@@ -5630,14 +5621,14 @@ else if (st === 'ORANGE') { barBg = '#ea580c'; txtCls = 'text-warning-emphasis';
 
 const fillW = Math.min(100, Math.max(pct > 0 ? 4 : 0, pct));
 return `<div>
-<div class="d-flex justify-content-between align-items-center mb-1" style="font-size:11px;">
-<span class="fw-bold ${txtCls} tabular-nums">${pct.toFixed(1)}% · ${badgeTxt}</span>
-<span class="text-muted tabular-nums">${formatThb(used, 0)} / ${formatThb(limit, 0)}</span>
+<div class="d-flex justify-content-between align-items-center mb-1 gap-1" style="font-size:11px;">
+<span class="fw-bold ${txtCls} tabular-nums text-nowrap">${pct.toFixed(1)}% · ${badgeTxt}</span>
+<span class="text-muted tabular-nums text-nowrap">${formatThb(used, 2)} / ${formatThb(limit, 2)}</span>
 </div>
 <div class="progress bg-secondary-subtle" style="height:${compact ? '7px' : '9px'};border-radius:999px;overflow:hidden;">
 <div class="progress-bar" role="progressbar" style="width:${fillW}%;background:${barBg};transition:width .35s ease;"></div>
 </div>
-${!compact ? `<div class="d-flex justify-content-between text-muted mt-1" style="font-size:10.5px;"><span>AR: ${formatThb(ar, 0)} | SO ค้าง: ${formatThb(openSo, 0)}</span>${overdue > 0 ? `<span class="text-danger fw-bold">เกินกำหนด ${formatThb(overdue, 0)}</span>` : `<span>เหลือ ${formatThb(c.CreditRemaining || 0, 0)}</span>`}</div>` : ''}
+${!compact ? `<div class="d-flex justify-content-between text-muted mt-1 gap-1" style="font-size:10.5px;"><span>AR: ${formatThb(ar, 2)} | SO ค้าง: ${formatThb(openSo, 2)}</span>${overdue > 0 ? `<span class="text-danger fw-bold">เกินกำหนด ${formatThb(overdue, 2)}</span>` : `<span>เหลือ ${formatThb(c.CreditRemaining || 0, 2)}</span>`}</div>` : ''}
 </div>`;
 }
 
@@ -5655,13 +5646,13 @@ function buildCustomerActivityBadgeHtml(c) {
 const act = String(c.ActivityStatus || '').toUpperCase();
 const reason = String(c.ActivityReason || '').trim();
 if (act === 'CANCELLED_TRADING') {
-return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1" style="font-size:10.5px;"><i class="bi bi-slash-circle me-1"></i>${esc(reason || 'ยกเลิกซื้อขาย')}</span>`;
+return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size:10.5px;"><i class="bi bi-slash-circle me-1"></i>${esc(reason || 'ยกเลิกซื้อขาย')}</span>`;
 }
 if (act === 'DORMANT_90') {
-return `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size:10.5px;"><i class="bi bi-clock-history me-1"></i>${esc(reason || 'ห่างสั่งซื้อ > 90 วัน')}</span>`;
+return `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:10.5px;"><i class="bi bi-clock-history me-1"></i>${esc(reason || 'ห่างสั่งซื้อ > 90 วัน')}</span>`;
 }
 if (act === 'NO_ORDER') {
-return `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10.5px;"><i class="bi bi-pause-circle me-1"></i>${esc(reason || 'ยังไม่เคยสั่งซื้อ')}</span>`;
+return `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size:10.5px;"><i class="bi bi-pause-circle me-1"></i>${esc(reason || 'ยังไม่เคยสั่งซื้อ (0 SO)')}</span>`;
 }
 return '';
 }
@@ -5755,9 +5746,12 @@ tbody.innerHTML = slice.map(c => `<tr class="clickable-row ${c.IsInactive ? 'tab
 ${c.ExpressCode && c.ExpressCode !== c.CustomerCode ? `<span class="badge bg-light text-muted border font-monospace" style="font-size:10px;">EXP:${esc(c.ExpressCode)}</span>` : ''}
 </td>
 <td>
-<a href="#" class="fw-semibold ${c.IsInactive ? 'text-secondary text-decoration-line-through' : 'text-primary text-decoration-none'}" onclick="event.preventDefault();openCustomer360Modal('${esc(c.CustomerID)}','INFO')">${esc(c.CustomerName)}</a>
-${buildCustomerActivityBadgeHtml(c)}
-<div class="text-muted" style="font-size:11px;">${c.ActiveSOCount ? `สั่งซื้อแล้ว ${c.ActiveSOCount} SO` : 'ยังไม่เคยเปิด SO'}${c.LastOrderDate ? ` · ล่าสุด ${esc(fmtDateTH(c.LastOrderDate))}` : ''}${c.QuoteCount ? ` · เสนอราคา ${c.QuoteCount} ใบ` : ''}</div>
+<a href="#" class="fw-semibold d-block ${c.IsInactive ? 'text-secondary text-decoration-line-through' : 'text-primary text-decoration-none'}" onclick="event.preventDefault();openCustomer360Modal('${esc(c.CustomerID)}','INFO')">${esc(c.CustomerName)}</a>
+<div class="d-flex flex-wrap align-items-center gap-1 mt-1" style="font-size:11px;">
+${c.ActiveSOCount
+  ? `<span class="text-muted">สั่งซื้อแล้ว ${c.ActiveSOCount} SO${c.LastOrderDate ? ` · ล่าสุด ${esc(fmtDateTH(c.LastOrderDate))}` : ''}</span>${buildCustomerActivityBadgeHtml(c)}`
+  : `${buildCustomerActivityBadgeHtml(c) || '<span class="badge bg-light text-muted border fw-normal" style="font-size:10.5px;">ยังไม่เคยสั่งซื้อ (0 SO)</span>'}`}${c.QuoteCount ? `<span class="text-muted">· เสนอราคา ${c.QuoteCount} ใบ</span>` : ''}
+</div>
 </td>
 <td>${buildCreditProgressHtml(c, false)}</td>
 <td>${esc(c.ContactPerson || c.ContactName || '-')} <span class="text-muted">${esc(c.Phone || '')}</span></td>
@@ -5845,7 +5839,7 @@ setT('c360HdrMeta', (h.Email ? ('อีเมล: ' + h.Email + ' · ') : '') + 
 const limit = Number(h.CreditLimit || 0);
 const used = Number(h.CreditUsedAmount != null ? h.CreditUsedAmount : (Number(h.AROutstanding || 0) + Number(h.OpenSOAmount || 0)));
 const rem = Number(h.CreditRemaining || 0);
-setT('c360HdrLimit', limit > 0 ? formatThb(limit, 0) : (h.CreditMode === 'CASH' ? 'เงินสด' : 'ไม่จำกัด/ยังไม่ตั้ง'));
+setT('c360HdrLimit', limit > 0 ? formatThb(limit, 2) : (h.CreditMode === 'CASH' ? 'เงินสด' : 'ไม่จำกัด/ยังไม่ตั้ง'));
 setT('c360HdrUsed', formatThb(used, 2));
 const remEl = document.getElementById('c360HdrRemaining');
 if (remEl) {
@@ -6140,7 +6134,7 @@ const s = (data && data.summary) || {};
 const invs = (data && data.invoices) || [];
 const openOrders = (data && data.openOrders) || [];
 const syncBanner = data && data.arSourcedFromExpress
-? `<div class="alert alert-success py-2 small mb-3"><i class="bi bi-check-circle-fill me-2"></i>เชื่อมต่อข้อมูลบิลค้างชำระจาก <strong>Express (ARTRN/ARMAS)</strong> เรียบร้อยแล้ว</div>`
+? ''
 : `<div class="alert alert-info py-2 small mb-3"><i class="bi bi-clock-history me-2"></i><strong>รอซิงก์บิล INV จาก Express:</strong> ขณะนี้แสดงเฉพาะ <strong>ยอด SO ค้างผลิต / รอส่งในระบบ (MES)</strong> ที่นำไปคำนวณหลอดเครดิต เมื่อเปิดใช้ Express Sync ยอดลูกหนี้ค้างชำระจะเติมเข้าตารางนี้อัตโนมัติ</div>`;
 
 const invRows = invs.map(i => `<tr>
