@@ -267,7 +267,7 @@ function buildGasShimScript(appCode, ssoInitCode = '') {
 }
 
 // Mint an authenticated Production GAS session in CacheService so index.html skips inner login
-async function mintProdSsoToken(unifiedUser) {
+async function mintProdSsoToken(unifiedUser, existingToken = '') {
   const engine = getEngine('prod');
   if (!engine) return '';
   await engine.workbook.hydrate();
@@ -323,7 +323,7 @@ async function mintProdSsoToken(unifiedUser) {
     };
   }
 
-  const token = `SSO-${crypto.randomUUID()}-${crypto.randomBytes(8).toString('hex')}`;
+  const token = String(existingToken || '').trim() || `SSO-${crypto.randomUUID()}-${crypto.randomBytes(8).toString('hex')}`;
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   const expiresAtMs = Date.now() + 12 * 3600 * 1000;
 
@@ -607,6 +607,16 @@ router.post('/api/gas/:app/rpc', requireAuth, async (req, res) => {
           }
         }
       } catch {}
+    }
+
+    // Auto-rehydrate Prod GAS Session from verified central JWT cookie (prevents "Session หมดอายุ" after Cloud Run cold-start/redeploy)
+    if (appCode === 'prod' && fn === 'apiCall' && args[0] !== 'login' && args[0] !== 'logout') {
+      const rawTok = String(args[2] || '').trim();
+      const tokHash = rawTok ? crypto.createHash('sha256').update(rawTok).digest('hex') : '';
+      const cachedSes = tokHash ? engine.getCache('PROD_SES_' + tokHash) : null;
+      if (!cachedSes) {
+        args[2] = await mintProdSsoToken(req.user, rawTok);
+      }
     }
 
     const result = await engine.runFunction(fn, args, req.user?.email || '');

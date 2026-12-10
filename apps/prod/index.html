@@ -4424,6 +4424,8 @@ mgrPriceWrap.classList.toggle('d-none', !['ADMIN', 'EXECUTIVE', 'SALES_MGR'].inc
 }
 if (role.toUpperCase() === 'SALES') {
 try { SALES_SCOPE = 'MINE'; } catch (e) {}
+} else if (['ADMIN', 'EXECUTIVE', 'SALES_MGR'].includes(role.toUpperCase())) {
+try { SALES_SCOPE = 'ALL'; } catch (e) {}
 }
 populateBootstrapDropdowns();
 }
@@ -5762,7 +5764,7 @@ ${buildCustomerActivityBadgeHtml(c)}
 <td>${esc(c.AssignedSalesUsername || '-')} ${c.SalesCode ? `<span class="badge bg-light text-dark border">${esc(c.SalesCode)}</span>` : ''}</td>
 <td class="text-end text-nowrap">
 ${!c.IsInactive ? `<button type="button" class="btn btn-sm btn-primary py-0 px-2 me-1" onclick="startSOForCustomer('${esc(c.CustomerID)}')"><i class="bi bi-cart-plus me-1"></i>+ สร้างคำสั่งซื้อ</button>
-<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')" title="ลบลูกค้า"><i class="bi bi-trash"></i></button>` : `<span class="badge bg-secondary-subtle text-dark border">ปิดบัญชีแล้ว</span>`}
+<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')" title="ยกเลิกขาย / ปิดบัญชีลูกค้า"><i class="bi bi-trash"></i></button>` : `<span class="badge bg-secondary-subtle text-dark border me-1">ยกเลิกขายแล้ว</span><button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="restoreSalesCustomerUI('${esc(c.CustomerID)}','${esc(c.CustomerName)}')" title="คืนสถานะกลับมาขาย"><i class="bi bi-arrow-counterclockwise me-1"></i>คืนสถานะ</button>`}
 </td>
 </tr>`).join('') || `<tr><td colspan="6" class="text-center text-muted py-4"><i class="bi bi-inbox fs-5 d-block mb-1 opacity-50"></i>${emptyMsg}</td></tr>`;
 }
@@ -6607,6 +6609,25 @@ key: 'deleteSalesCustomer:' + customerId,
 action: 'deleteSalesCustomer',
 payload: { customerId },
 successTitle: 'ลบข้อมูลลูกค้าเรียบร้อยแล้ว',
+refresh: async () => { MASTER_CUSTOMERS = []; await loadMyCustomers(1, true); }
+});
+}
+async function restoreSalesCustomerUI(customerId, customerName) {
+const ask = await Swal.fire({
+icon: 'question',
+title: 'คืนสถานะลูกค้ากลับมาขาย?',
+text: `ต้องการเปิดใช้งาน "${customerName}" กลับมาเป็นลูกค้าปกติ (ACTIVE) หรือไม่?`,
+showCancelButton: true,
+confirmButtonColor: '#059669',
+confirmButtonText: 'ยืนยันคืนสถานะ',
+cancelButtonText: 'ยกเลิก'
+});
+if (!ask.isConfirmed) return;
+await JSV_ASYNC_SAVE.run({
+key: 'restoreSalesCustomer:' + customerId,
+action: 'restoreSalesCustomer',
+payload: { customerId },
+successTitle: 'คืนสถานะลูกค้าเรียบร้อยแล้ว',
 refresh: async () => { MASTER_CUSTOMERS = []; await loadMyCustomers(1, true); }
 });
 }
@@ -8239,12 +8260,10 @@ updateRewindLiveCalc_();
 
 function getProductionEmployees_() {
 const all = (BOOTSTRAP && BOOTSTRAP.employees) || [];
-const alwaysIncludeNames = ['นายพงษ์พันธุ์', 'นายอมรชัย', 'นายเทพพร'];
 const isExcluded = (e) => {
 const dept = String(e.Department || '').trim().toUpperCase();
 const pos = String(e.Position || '').trim().toUpperCase();
 const name = String(e.EmployeeName || '').trim();
-if (alwaysIncludeNames.some(k => name.indexOf(k) >= 0)) return false;
 const joined = dept + ' ' + pos + ' ' + name.toUpperCase();
 if (/ฝ่ายขาย|SALES|SALE_|แอดมิน|ADMIN|วางแผน|PLANNING|PLAN_ADMIN|คลัง|WAREHOUSE|WH-|บัญชี|ACCOUNT|จัดซื้อ|PURCHAS|ผู้บริหาร|EXEC|ทดสอบ|\bTEST\b|บริษัท/.test(joined)) return true;
 return false;
@@ -8253,8 +8272,6 @@ const isProd = (e) => {
 const dept = String(e.Department || '').trim().toUpperCase();
 const pos = String(e.Position || '').trim().toUpperCase();
 const id = String(e.EmployeeID || '').trim().toUpperCase();
-const name = String(e.EmployeeName || '').trim();
-if (alwaysIncludeNames.some(k => name.indexOf(k) >= 0)) return true;
 if (/ผลิต|PRODUCTION|PROD|OPERATOR|REWIND|BLOW|EXTRUD|SLIT|หน้าเครื่อง|ช่าง|หัวหน้ากะ|โรงงาน/.test(dept + ' ' + pos)) return true;
 if (!dept && /^JSV-\d+$/i.test(id)) return true;
 return false;
@@ -8262,19 +8279,13 @@ return false;
 const seen = new Set();
 const filtered = [];
 all.forEach(e => {
+if (e.IsActive === false || String(e.EmploymentStatus || '').toUpperCase() === 'INACTIVE' || String(e.Status || '').toUpperCase() === 'INACTIVE') return;
 if (isExcluded(e)) return;
 if (!isProd(e)) return;
 const key = String(e.EmployeeName || e.EmployeeID || '').trim().toLowerCase();
 if (!key || seen.has(key)) return;
 seen.add(key);
 filtered.push(e);
-});
-alwaysIncludeNames.forEach((nm, idx) => {
-const key = nm.toLowerCase();
-if (!Array.from(seen).some(k => k.indexOf(key) >= 0)) {
-seen.add(key);
-filtered.unshift({ EmployeeID: 'JSV-OP-' + (idx + 1), EmployeeName: nm, Department: 'ฝ่ายผลิต', Position: 'พนักงานฝ่ายผลิต' });
-}
 });
 return filtered;
 }
@@ -8353,7 +8364,7 @@ icon: 'warning', showCancelButton: true, confirmButtonColor: '#DC2626', confirmB
 });
 if (!ask.isConfirmed) return;
 try {
-const res = await callApi('deleteProductionEmployee', { EmployeeID: empId });
+const res = await callApi('deleteProductionEmployee', { EmployeeID: empId, EmployeeName: empName });
 if (BOOTSTRAP && Array.isArray(res && res.employees)) BOOTSTRAP.employees = res.employees;
 if (window._rwSelectedWorkers) window._rwSelectedWorkers.delete(String(empId));
 renderRewindWorkerChips_();

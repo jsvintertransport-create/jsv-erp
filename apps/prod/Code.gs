@@ -157,6 +157,10 @@ function apiCall(action, payload, sessionToken) {
         requirePermission_(user, 'SALES_ORDER', 'EDIT');
         data = deleteSalesCustomer_(user, payload || {});
         break;
+      case 'restoreSalesCustomer':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        data = restoreSalesCustomer_(user, payload || {});
+        break;
       case 'createMyItemDetail':
         requirePermission_(user, 'SALES_ORDER', 'CREATE');
         data = createMyItemDetail_(user, payload || {});
@@ -2125,7 +2129,10 @@ function getSalesDashboard_(user, params) {
 function getMyCustomers_(user, params) {
   params = params || {};
   const role = String(user.RoleCode || '').toUpperCase();
-  const scope = (role === 'SALES' || String(params.scope || '').toUpperCase() === 'MINE') ? 'MINE' : 'ALL';
+  const isFullCustomerViewer = ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].indexOf(role) >= 0;
+  const scope = isFullCustomerViewer
+    ? (String(params.scope || '').toUpperCase() === 'MINE_ONLY' ? 'MINE' : 'ALL')
+    : ((role === 'SALES' || String(params.scope || '').toUpperCase() === 'MINE') ? 'MINE' : 'ALL');
   const includeInactive = params.includeInactive === true || String(params.includeInactive) === 'true';
   const q = String(params.search || '').trim().toLowerCase();
   const page = Math.max(1, Number(params.page || 1));
@@ -2560,6 +2567,25 @@ function deleteSalesCustomer_(user, payload) {
     invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'DELETE_CUSTOMER', 'Customers', custId, '', 'ลบ (ปิดใช้งาน) ลูกค้า ' + cust.CustomerName);
     return { deleted: true, customerId: custId, customerName: cust.CustomerName };
+  } finally {
+    lock.releaseLock();
+  }
+}
+function restoreSalesCustomer_(user, payload) {
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const custId = String(payload.customerId || '').trim();
+    if (!custId) throwAppError_('INVALID_INPUT', 'กรุณาระบุลูกค้าที่ต้องการคืนสถานะ');
+    const custs = readSheetObjects_('Customers', true);
+    const cust = custs.find(c => String(c.CustomerID) === custId);
+    if (!cust) throwAppError_('NOT_FOUND', 'ไม่พบข้อมูลลูกค้า');
+    updateRowObjectByKey_('Customers', 'CustomerID', custId, { IsActive: true, Status: 'ACTIVE', UpdatedAt: nowIso_(), UpdatedBy: user.Username });
+    try { CacheService.getScriptCache().remove('MASTER_Customers'); } catch (e) {}
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'RESTORE_CUSTOMER', 'Customers', custId, 'INACTIVE', 'คืนสถานะลูกค้ากลับมาขาย: ' + cust.CustomerName);
+    return { restored: true, customerId: custId, customerName: cust.CustomerName };
   } finally {
     lock.releaseLock();
   }
@@ -12053,20 +12079,44 @@ function deleteProductionEmployee_(user, payload) {
   lock.waitLock(15000);
   try {
     const empId = String(payload.EmployeeID || '').trim();
-    if (!empId) throwAppError_('INVALID_INPUT', 'กรุณาระบุรหัสพนักงานที่ต้องการลบ');
+    const empName = String(payload.EmployeeName || '').trim();
+    if (!empId && !empName) throwAppError_('INVALID_INPUT', 'กรุณาระบุรหัสหรือชื่อพนักงานที่ต้องการลบ');
+    ensureSheetColumns_('EmployeeMaster', ['EmploymentStatus', 'Status', 'IsActive', 'UpdatedAt', 'UpdatedBy']);
+    const ss = getDb_();
+    const ws = ss.getSheetByName('EmployeeMaster');
+    const all = readSheetObjects_('EmployeeMaster', true);
     const now = nowIso_();
-    updateRowObjectByKey_('EmployeeMaster', 'EmployeeID', empId, {
-      EmploymentStatus: 'INACTIVE',
-      UpdatedAt: now,
-      UpdatedBy: user.Username
+    let matchedRows = all.filter(function(e) {
+      if (empId && String(e.EmployeeID || '').trim() === empId) return true;
+      if (empName && String(e.EmployeeName || '').trim() === empName) return true;
+      return false;
+    });
+    // Sort descending by _rowIndex so deleteRow doesn't shift indices
+    matchedRows.sort(function(a, b) { return Number(b._rowIndex || 0) - Number(a._rowIndex || 0); });
+    matchedRows.forEach(function(row) {
+      if (ws && row._rowIndex && row._rowIndex >= 2 && typeof ws.deleteRow === 'function') {
+        ws.deleteRow(row._rowIndex);
+      } else if (row.EmployeeID) {
+        updateRowObjectByKey_('EmployeeMaster', 'EmployeeID', row.EmployeeID, {
+          EmploymentStatus: 'INACTIVE',
+          Status: 'INACTIVE',
+          IsActive: false,
+          UpdatedAt: now,
+          UpdatedBy: user.Username
+        });
+      }
     });
     invalidateSheetCache_('EmployeeMaster');
     invalidateProdCacheVersion_();
-    writeAudit_(user.Username, user.RoleCode, 'EMPLOYEE', 'DELETE', 'EmployeeMaster', empId, '', 'ปิดการใช้งานพนักงาน ' + empId);
+    writeAudit_(user.Username, user.RoleCode, 'EMPLOYEE', 'DELETE', 'EmployeeMaster', empId || empName, '', 'ลบพนักงานประจำเครื่อง ' + (empName || empId));
     const employees = readSheetObjects_('EmployeeMaster', true)
-      .filter(e => String(e.EmploymentStatus || 'ACTIVE').toUpperCase() !== 'INACTIVE')
-      .map(e => ({ EmployeeID: e.EmployeeID, EmployeeName: e.EmployeeName, Department: e.Department, Position: e.Position }));
-    return { employeeId: empId, employees: employees };
+      .filter(function(e) {
+        return e.IsActive !== false
+          && String(e.EmploymentStatus || 'ACTIVE').toUpperCase() !== 'INACTIVE'
+          && String(e.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE';
+      })
+      .map(function(e) { return { EmployeeID: e.EmployeeID, EmployeeName: e.EmployeeName, Department: e.Department, Position: e.Position }; });
+    return { employeeId: empId, deletedCount: matchedRows.length, employees: employees };
   } finally {
     lock.releaseLock();
   }
