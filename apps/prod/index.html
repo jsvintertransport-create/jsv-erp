@@ -1311,8 +1311,8 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 
-<!-- INTERACTIVE CHART & CARD STYLE SWITCHER -->
-<div class="card-jsv p-3 mb-3" style="border-radius:12px;">
+<!-- INTERACTIVE CHART & CARD STYLE SWITCHER (MANAGERS ONLY: SALES_MGR / EXECUTIVE / ADMIN) -->
+<div class="card-jsv p-3 mb-3 st-mgr-col d-none" id="stChartCardWrap" style="border-radius:12px;">
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <h6 class="fw-bold mb-0"><i class="bi bi-bar-chart-line-fill text-primary me-2"></i>กราฟวิเคราะห์ยอดขาย &amp; รูปแบบการแสดงผล</h6>
 <div class="d-flex flex-wrap align-items-center gap-2">
@@ -16808,7 +16808,9 @@ function renderSalesTargetDashboard_(res) {
     if (savedCs) _ST_CARD_STYLE = savedCs;
   } catch (e) {}
   setSalesTargetCardStyle(_ST_CARD_STYLE);
-  setSalesTargetChartType(_ST_CHART_TYPE);
+  if (canManage) {
+    setSalesTargetChartType(_ST_CHART_TYPE);
+  }
 }
 
 function renderSalesTargetTableRows_() {
