@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>JSV Stretch Film Costing System & MES (V8.34 Production)</title>
 
   <!-- Google Fonts: Sarabun & Prompt -->
@@ -1181,6 +1181,133 @@
       color: #7dd3fc;
       text-decoration: underline;
     }
+
+    /* ======================================================================
+     * RESPONSIVE MOBILE & TABLET LAYOUT (<= 991.98px & <= 575.98px)
+     * ====================================================================== */
+    .mobile-sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(2px);
+      z-index: 1040;
+    }
+    .mobile-menu-toggle-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      font-size: 16px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .mobile-menu-toggle-btn:active {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    @media (max-width: 991.98px) {
+      :root {
+        --header-height: 56px;
+        --footer-height: 30px;
+      }
+      .mobile-menu-toggle-btn {
+        display: inline-flex;
+      }
+      .app-header {
+        padding: 0 10px;
+        gap: 8px;
+      }
+      .brand-logo {
+        width: 32px;
+        height: 32px;
+      }
+      .brand-subtitle {
+        display: none !important;
+      }
+      .brand-title-text {
+        font-size: 13.5px !important;
+        white-space: nowrap;
+      }
+      .header-actions {
+        gap: 5px !important;
+        flex-wrap: nowrap;
+      }
+      .app-sidebar {
+        transform: translateX(-100%);
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        z-index: 1045;
+        top: var(--header-height);
+        bottom: 0;
+        width: 270px;
+        max-width: 82vw;
+        box-shadow: 8px 0 30px rgba(15, 23, 42, 0.42);
+      }
+      body.sidebar-open .app-sidebar {
+        transform: translateX(0);
+      }
+      body.sidebar-open .mobile-sidebar-backdrop {
+        display: block;
+      }
+      .app-main {
+        left: 0 !important;
+        padding: 12px 10px 24px 10px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .section-card-header {
+        padding: 10px 12px;
+      }
+      .section-card-body {
+        padding: 12px;
+      }
+      .table-responsive {
+        -webkit-overflow-scrolling: touch;
+      }
+      .table-jsv th, .table-jsv td {
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+      #bridgeQueueTabs {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        white-space: nowrap;
+        -webkit-overflow-scrolling: touch;
+      }
+      .app-footer {
+        padding: 0 10px;
+        font-size: 11px;
+      }
+    }
+
+    @media (max-width: 767.98px) {
+      #connStatusBadge,
+      #loggedInUserBadge,
+      .header-ver-badge,
+      .footer-secondary-info {
+        display: none !important;
+      }
+      .header-btn-label {
+        display: none;
+      }
+      #periodLockBadge {
+        font-size: 10.5px !important;
+        padding: 4px 7px !important;
+      }
+      .brand-title-text {
+        font-size: 12.5px !important;
+      }
+      .btn, .form-control, .form-select {
+        min-height: 36px;
+      }
+      .btn-xs {
+        min-height: 28px;
+      }
+    }
 </style>
 </head>
 <body>
@@ -1243,18 +1370,21 @@
 
 <header class="app-header no-print">
     <div class="brand-box">
+      <button type="button" id="mobileSidebarToggleBtn" class="mobile-menu-toggle-btn" onclick="toggleMobileSidebar()" aria-label="เปิด/ปิดเมนู">
+        <i class="fa-solid fa-bars"></i>
+      </button>
       <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV Logo" class="brand-logo" onerror="this.src='https://via.placeholder.com/40x40/0284c7/ffffff?text=JSV'">
       <div>
-        <div class="font-prompt fw-bold" style="font-size: 15.5px; letter-spacing: 0.2px; line-height: 1.2;">
-          JSV STRETCH FILM COSTING SYSTEM &amp; MES <span class="badge bg-info text-dark ms-1" style="font-size: 10.5px;">V8.34 PRODUCTION</span>
+        <div class="font-prompt fw-bold brand-title-text" style="font-size: 15.5px; letter-spacing: 0.2px; line-height: 1.2;">
+          JSV STRETCH FILM COSTING SYSTEM &amp; MES <span class="badge bg-info text-dark ms-1 header-ver-badge" style="font-size: 10.5px;">V8.34 PRODUCTION</span>
         </div>
-        <div style="font-size: 11.5px; color: #94a3b8;">
+        <div class="brand-subtitle" style="font-size: 11.5px; color: #94a3b8;">
           บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (JSV INTER PRODUCTS CO., LTD.) — ระบบบัญชีต้นทุนจริงตามใบสั่งผลิต &amp; ตัดสต็อก FIFO
         </div>
       </div>
     </div>
 
-    <div class="d-flex align-items-center gap-2">
+    <div class="d-flex align-items-center gap-2 header-actions">
       <span id="connStatusBadge" class="badge bg-success d-flex align-items-center gap-1 px-2 py-1" style="font-size: 11.5px;">
         <i class="fa-solid fa-circle-check"></i> <span id="connStatusText">พร้อมใช้งาน (Hybrid Sync)</span>
       </span>
@@ -1269,14 +1399,16 @@
         <span class="badge bg-primary ms-1" id="activeUserRoleText">Admin</span>
       </div>
       <button class="btn btn-sm btn-outline-danger py-1" onclick="handleStaffLogout()" title="ออกจากระบบ">
-        <i class="fa-solid fa-arrow-right-from-bracket"></i> ออกจากระบบ
+        <i class="fa-solid fa-arrow-right-from-bracket"></i> <span class="header-btn-label">ออกจากระบบ</span>
       </button>
 
-      <button class="btn btn-sm btn-outline-info" onclick="syncWithBackendServer(true)" title="ดึงและซิงค์ข้อมูลล่าสุดจาก Google Sheets">
-        <i class="fa-solid fa-rotate"></i> ซิงค์ข้อมูล
+      <button class="btn btn-sm btn-outline-info" onclick="syncWithBackendServer(true)" title="ดึงและซิงค์ข้อมูลล่าสุด">
+        <i class="fa-solid fa-rotate"></i> <span class="header-btn-label">ซิงค์ข้อมูล</span>
       </button>
     </div>
   </header>
+
+  <div id="mobileSidebarBackdrop" class="mobile-sidebar-backdrop no-print" onclick="toggleMobileSidebar(false)"></div>
 
   <!-- ====================================================================
    * LEFT FIXED SIDEBAR (.app-sidebar)
@@ -1298,7 +1430,7 @@
     <div class="sidebar-section-label"><i class="fa-solid fa-industry me-1"></i> วัตถุดิบ &amp; การผลิต</div>
     <button class="nav-menu-btn" id="nav-btn-menu2" onclick="openImportMenuWithType('STTRN5_RESIN')">
       <i class="fa-solid fa-file-import"></i>
-      <span>1. รับเข้า/เบิกเม็ด (FIFO)</span>
+      <span>1. รับเข้า/เบิกเม็ด &amp; Express</span>
       <span class="badge rounded-pill bg-warning text-dark ms-auto d-none" id="costSpikeSidebarBadge" title="รายการราคาทุนกระโดดรอตรวจสอบ">0</span>
     </button>
     <button class="nav-menu-btn" id="nav-btn-menu3" onclick="switchMenuView('menu3')">
@@ -1312,36 +1444,28 @@
 
     <!-- หมวดที่ 3: ต้นทุน & ตัดขาย (COGS) -->
     <div class="sidebar-section-label"><i class="fa-solid fa-calculator me-1"></i> ต้นทุน &amp; ตัดขาย (COGS)</div>
-    <button class="nav-menu-btn" id="nav-btn-menu2-sales" onclick="openImportMenuWithType('773_SALES')">
-      <i class="fa-solid fa-file-invoice-dollar"></i>
-      <span>4. นำเข้าบิลขาย 773</span>
-    </button>
-    <button class="nav-menu-btn" id="nav-btn-menu2-pkg" onclick="openImportMenuWithType('STTRN5_PKG')">
-      <i class="fa-solid fa-box-open"></i>
-      <span>5. เบิกแกน-กล่อง-จุก</span>
-    </button>
     <button class="nav-menu-btn" id="nav-btn-menu6" onclick="switchMenuView('menu6'); switchMenu6SubTab('costing');">
       <i class="fa-solid fa-calculator"></i>
-      <span>6. ต้นทุน JOB &amp; ตัดขาย</span>
+      <span>4. ต้นทุน JOB &amp; ตัดขาย</span>
     </button>
     <button class="nav-menu-btn" id="nav-btn-menu7" onclick="switchMenuView('menu7')">
       <i class="fa-solid fa-clipboard-check"></i>
-      <span>7. ตรวจบิลขาย &amp; กำไร</span>
+      <span>5. ตรวจบิลขาย &amp; กำไร</span>
     </button>
 
     <!-- หมวดที่ 4: คลัง รายงาน & ระบบ -->
     <div class="sidebar-section-label"><i class="fa-solid fa-boxes-stacked me-1"></i> คลัง รายงาน &amp; ระบบ</div>
     <button class="nav-menu-btn" id="nav-btn-menu8" onclick="switchMenuView('menu8')">
       <i class="fa-solid fa-boxes-stacked"></i>
-      <span>8. สต็อกคงเหลือ &amp; Aging</span>
+      <span>6. สต็อกคงเหลือ &amp; Aging</span>
     </button>
     <button class="nav-menu-btn" id="nav-btn-menu9" onclick="switchMenuView('menu9')">
       <i class="fa-solid fa-print"></i>
-      <span>9. รายงานต้นทุน (20 ชุด)</span>
+      <span>7. รายงานต้นทุน (20 ชุด)</span>
     </button>
     <button class="nav-menu-btn" id="nav-btn-menu10" onclick="switchMenuView('menu10')">
       <i class="fa-solid fa-gears"></i>
-      <span>10. ตั้งค่าระบบ &amp; สิทธิ์</span>
+      <span>8. ตั้งค่า &amp; ข้อมูลหลัก</span>
     </button>
 
     <div class="px-3 mt-4">
@@ -3596,8 +3720,13 @@
         </div>
       </div>
 
-      <!-- Security & User Management Card (Manager / Admin) -->
-      <div class="section-card">
+      <!-- Unified Portal User Management Notice -->
+      <div class="alert alert-info py-2 px-3 small mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <span><i class="fa-solid fa-shield-halved me-1"></i> การจัดการผู้ใช้งาน สิทธิ์เข้าถึงโมดูล และรหัสผ่าน รวมศูนย์อยู่ที่ <strong>Portal Admin (⚙️ จัดการผู้ใช้กลาง)</strong> แล้ว</span>
+      </div>
+
+      <!-- Security & User Management Card (Hidden — superseded by Unified Portal Auth; kept in DOM for legacy JS safety) -->
+      <div class="section-card d-none" aria-hidden="true">
         <div class="section-card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
           <h6 class="section-card-title mb-0"><i class="fa-solid fa-user-shield text-danger me-2"></i> ระบบความปลอดภัย: จัดการผู้ใช้งาน สิทธิ์การเข้าถึง และรหัสผ่าน (<code>users</code>)</h6>
           <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -4038,9 +4167,9 @@
    * ==================================================================== -->
   <footer class="app-footer no-print">
     <div>
-      <strong>JSV INTER PRODUCTS CO., LTD.</strong> | Stretch Film Costing System &amp; Shop Floor MES V3.4 (Production Clean State)
+      <strong>JSV INTER PRODUCTS CO., LTD.</strong> <span class="footer-secondary-info">| Stretch Film Costing System &amp; Shop Floor MES V3.4 (Production Clean State)</span>
     </div>
-    <div class="d-flex align-items-center gap-3">
+    <div class="d-flex align-items-center gap-3 footer-secondary-info">
       <span>Sheet ID: <code class="text-info">1UTkvwpHbTRWFxiQbF4YZsTPmkQFf56r11lc2YQ8ihAU</code></span>
       <span id="footerLastSyncText">ซิงค์ล่าสุด: -</span>
     </div>
@@ -6772,12 +6901,21 @@
       }
     }
 
+    function toggleMobileSidebar(forceOpen) {
+      if (typeof forceOpen === 'boolean') {
+        document.body.classList.toggle('sidebar-open', forceOpen);
+      } else {
+        document.body.classList.toggle('sidebar-open');
+      }
+    }
+
 function switchMenuView(menuKey) {
       if (menuKey === 'menu5') menuKey = 'menu6';
       if (menuKey === 'menu7') {
         menuKey = 'menu6';
         setTimeout(function() { switchMenu6SubTab('cogs'); }, 10);
       }
+      document.body.classList.remove('sidebar-open');
       document.querySelectorAll('.view-section').forEach(function(sec) {
         sec.classList.remove('active');
       });
