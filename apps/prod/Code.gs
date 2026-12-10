@@ -3037,10 +3037,10 @@ function createSO_(user, payload, requestId) {
         creditPctAfter = Number(((projectedExposure / creditProf.CreditLimit) * 100).toFixed(1));
       }
       const isBadDebt = /ประวัติเสีย|ไม่ชำระ/.test(String(cust.CustomerType || ''));
-      if (Number(creditProf.OverdueAmount || 0) > 0) {
+      if (Number(creditProf.OverdueOver15Amount || 0) > 0) {
         needsCreditOverride = true;
         creditCheckStatus = 'OVERDUE';
-        creditWarnParts.push('มียอดเกินกำหนดใน Express ฿' + Number(creditProf.OverdueAmount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        creditWarnParts.push('มียอดเกินกำหนด > 15 วันใน Express ฿' + Number(creditProf.OverdueOver15Amount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
       }
       if (payTermUpper === 'CREDIT' && creditProf.CreditLimit > 0 && creditPctAfter > 95) {
         needsCreditOverride = true;
@@ -13279,20 +13279,22 @@ function buildCustomerARMap_() {
         else if (daysOver <= 30) {
           bucket.overdue1_30 = Number((bucket.overdue1_30 + item.BalanceAmount).toFixed(2));
           bucket.overdue = Number((bucket.overdue + item.BalanceAmount).toFixed(2));
+          if (daysOver > 15) bucket.overdueOver15 = Number(((bucket.overdueOver15 || 0) + item.BalanceAmount).toFixed(2));
         } else {
           bucket.overdue31Plus = Number((bucket.overdue31Plus + item.BalanceAmount).toFixed(2));
           bucket.overdue = Number((bucket.overdue + item.BalanceAmount).toFixed(2));
+          bucket.overdueOver15 = Number(((bucket.overdueOver15 || 0) + item.BalanceAmount).toFixed(2));
         }
         bucket.invoices.push(item);
       };
       const cid = String(inv.CustomerID || '').trim();
       const exp = String(inv.ExpressCode || inv.CUSCOD || '').trim();
       if (cid) {
-        if (!map[cid]) map[cid] = { outstanding: 0, overdue: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
+        if (!map[cid]) map[cid] = { outstanding: 0, overdue: 0, overdueOver15: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
         addBucket(map[cid]);
       }
       if (exp) {
-        if (!byExpressCode[exp]) byExpressCode[exp] = { outstanding: 0, overdue: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
+        if (!byExpressCode[exp]) byExpressCode[exp] = { outstanding: 0, overdue: 0, overdueOver15: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
         addBucket(byExpressCode[exp]);
       }
     });
@@ -13377,6 +13379,7 @@ function computeCustomerCreditProfile_(cust, creditCtx) {
   const arFromMap = (creditCtx && creditCtx.arMap && (creditCtx.arMap.byCustId[cid] || (expCode && creditCtx.arMap.byExpressCode[expCode]))) || null;
   const arOutstanding = Number((arFromMap ? arFromMap.outstanding : Number(cust.AROutstanding || 0)).toFixed(2));
   const overdueAmount = Number((arFromMap ? arFromMap.overdue : Number(cust.OverdueAmount || 0)).toFixed(2));
+  const overdueOver15 = Number((arFromMap ? (arFromMap.overdueOver15 || 0) : 0).toFixed(2));
   const notDueAmount = Number((arFromMap ? arFromMap.notDue : Math.max(0, arOutstanding - overdueAmount)).toFixed(2));
   const overdue1_30 = Number((arFromMap ? arFromMap.overdue1_30 : overdueAmount).toFixed(2));
   const overdue31Plus = Number((arFromMap ? arFromMap.overdue31Plus : 0).toFixed(2));
@@ -13397,12 +13400,12 @@ function computeCustomerCreditProfile_(cust, creditCtx) {
     creditMode = isCashCust ? 'CASH' : 'NO_LIMIT';
     creditPct = 0;
     creditRemaining = 0;
-    creditStatus = overdueAmount > 0 ? 'RED' : (isCashCust ? 'CASH' : 'NO_LIMIT');
+    creditStatus = overdueOver15 > 0 ? 'RED' : (overdueAmount > 0 ? 'ORANGE' : (isCashCust ? 'CASH' : 'NO_LIMIT'));
   } else {
     creditPct = Number(((totalExposure / creditLimit) * 100).toFixed(1));
     creditRemaining = Number((creditLimit - totalExposure).toFixed(2));
-    if (overdueAmount > 0 || creditPct > 95) creditStatus = 'RED';
-    else if (creditPct > 70) creditStatus = 'ORANGE';
+    if (overdueOver15 > 0 || creditPct > 95) creditStatus = 'RED';
+    else if (overdueAmount > 0 || creditPct > 70) creditStatus = 'ORANGE';
     else creditStatus = 'GREEN';
   }
 
@@ -13453,6 +13456,7 @@ function computeCustomerCreditProfile_(cust, creditCtx) {
     ActivityReason: activityReason,
     AROutstanding: arOutstanding,
     OverdueAmount: overdueAmount,
+    OverdueOver15Amount: overdueOver15,
     NotDueAmount: notDueAmount,
     Overdue1_30Amount: overdue1_30,
     Overdue31PlusAmount: overdue31Plus,

@@ -5646,8 +5646,8 @@ ${openSo > 0 || overdue > 0 ? `<div class="text-muted mt-1" style="font-size:11p
 let barBg = '#16a34a';
 let txtCls = 'text-success';
 let badgeTxt = 'ปกติ';
-if (st === 'RED') { barBg = '#dc2626'; txtCls = 'text-danger'; badgeTxt = overdue > 0 ? 'เกินกำหนดชำระ' : 'เกินวงเงิน'; }
-else if (st === 'ORANGE') { barBg = '#ea580c'; txtCls = 'text-warning-emphasis'; badgeTxt = 'ใกล้เต็มวงเงิน'; }
+if (st === 'RED') { barBg = '#dc2626'; txtCls = 'text-danger'; badgeTxt = overdue > 0 ? 'เกินกำหนด >15 วัน' : 'เกินวงเงิน'; }
+else if (st === 'ORANGE') { barBg = '#ea580c'; txtCls = 'text-warning-emphasis'; badgeTxt = (overdue > 0 && pct <= 70) ? 'เกินกำหนด 1–15 วัน' : 'ใกล้เต็มวงเงิน'; }
 
 const fillW = Math.min(100, Math.max(pct > 0 ? 4 : 0, pct));
 return `<div>
@@ -16264,10 +16264,10 @@ const docParts = [
 '.no-print { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; }',
 '.tpl-btn { padding: 5px 12px; border: 1px solid #94a3b8; background: #fff; color: #334155; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; }',
 '.tpl-btn.active { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }',
-'body.tpl-modern .qt-hdr { background: linear-gradient(135deg,#0f172a,#1e3a8a) !important; color: #fff !important; padding: 14px 16px !important; border-radius: 10px; border-bottom: none !important; }',
-'body.tpl-modern .qt-hdr div { color: #e2e8f0 !important; }',
-'body.tpl-modern .qt-hdr .qt-co-th { color: #fff !important; }',
-'body.tpl-modern .qt-hdr .qt-co-en { color: #93c5fd !important; }',
+'body.tpl-modern .qt-hdr { background: linear-gradient(90deg,#ffffff 0%,#ffffff 34%,#f8fafc 70%,#eff6ff 100%) !important; color: #0f172a !important; padding: 14px 18px !important; border-radius: 10px; border: 1px solid #dbeafe !important; border-top: 6px solid #1e3a8a !important; border-bottom: 2px solid #bfdbfe !important; box-shadow: 0 2px 8px rgba(30,58,138,0.06); }',
+'body.tpl-modern .qt-hdr div { color: #334155 !important; }',
+'body.tpl-modern .qt-hdr .qt-co-th { color: #0f172a !important; font-size: 18px !important; }',
+'body.tpl-modern .qt-hdr .qt-co-en { color: #1d4ed8 !important; letter-spacing: 0.5px !important; }',
 'body.tpl-modern .doc-title { background: #eff6ff; color: #1e3a8a; border-left: 5px solid #1d4ed8; text-align: left; padding: 6px 12px; border-radius: 6px; }',
 'body.tpl-modern .info-box { border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; }',
 'body.tpl-modern table.items { border-color: #cbd5e1; }',
