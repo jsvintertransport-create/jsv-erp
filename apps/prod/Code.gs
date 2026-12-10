@@ -5923,44 +5923,74 @@ function createSampleRequest_(user, payload, requestId) {
       }
     }
 
-    // 1. Strict Approved Quote Gate (Server-side enforcement)
+    // 1. Approved Quote Gate OR No-Quote Sample Mode (goes to Approval Center for Manager review)
+    const noQuoteMode = Boolean(payload.noQuoteMode);
     const quoteId = String(payload.quoteId || '').trim();
     const quoteItemId = String(payload.quoteItemId || '').trim();
-    if (!quoteId || !quoteItemId) {
-      throwAppError_('QUOTE_REQUIRED', 'ต้องอ้างอิงใบเสนอราคา (SO) และรายการสินค้าที่ผ่านอนุมัติแล้วก่อนส่งคำขอตัวอย่าง');
-    }
     let quote = null;
     let qLine = null;
-    const qtRow = readSheetObjects_('Quotations', true).find(q => String(q.QuoteID) === quoteId || String(q.QuoteNumber) === quoteId);
-    if (qtRow) {
-      quote = Object.assign({}, qtRow, { SOID: qtRow.QuoteID, SONumber: qtRow.QuoteNumber });
-      if (String(user.RoleCode || '').toUpperCase() === 'SALES') {
-        const ownsQt = matchesSalesOwner_(qtRow.SalesUsername, user) || matchesSalesOwner_(qtRow.CreatedBy, user) || matchesSalesOwner_(qtRow.SalesFullName, user);
-        if (!ownsQt) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ขอตัวอย่างจากใบเสนอราคาของพนักงานขายท่านอื่น');
-      }
-      if (String(qtRow.ApprovalStatus || '').toUpperCase() !== 'APPROVED') {
-        throwAppError_('QUOTE_NOT_APPROVED', 'ใบเสนอราคา ' + qtRow.QuoteNumber + ' ยังไม่ผ่านการอนุมัติ (สถานะปัจจุบัน: ' + qtRow.ApprovalStatus + ') กรุณารอ ผจก.ฝ่ายขายอนุมัติก่อน');
-      }
-      const qtItem = readSheetObjects_('QuotationItems', true).find(l => String(l.QuoteItemID) === quoteItemId && String(l.QuoteID) === String(qtRow.QuoteID));
-      if (!qtItem) throwAppError_('QUOTE_ITEM_NOT_FOUND', 'ไม่พบรายการสินค้าในใบเสนอราคาที่อ้างอิง');
-      qLine = Object.assign({}, qtItem, {
-        SOItemID: qtItem.QuoteItemID,
-        SOID: qtItem.QuoteID,
-        Specification: qtItem.ItemName,
-        PackagingUnit: qtItem.Unit || 'ม้วน'
-      });
+    if (noQuoteMode || (!quoteId && String(payload.customerName || '').trim() && String(payload.itemName || '').trim())) {
+      const manualCustName = String(payload.customerName || '').trim();
+      const manualItemName = String(payload.itemName || '').trim();
+      if (!manualCustName) throwAppError_('INVALID_INPUT', 'กรุณาระบุชื่อลูกค้าสำหรับคำขอตัวอย่าง');
+      if (!manualItemName) throwAppError_('INVALID_INPUT', 'กรุณาระบุชื่อสินค้า / สเปกตัวอย่าง');
+      const allCusts = readSheetObjects_('Customers', true);
+      const matchedCust = allCusts.find(c =>
+        (payload.customerId && String(c.CustomerID) === String(payload.customerId)) ||
+        String(c.CustomerName || '').trim().toLowerCase() === manualCustName.toLowerCase()
+      );
+      quote = {
+        SOID: 'NO-QUOTE',
+        SONumber: 'NO-QUOTE (ยังไม่มีใบเสนอราคา)',
+        CustomerID: matchedCust ? String(matchedCust.CustomerID) : 'CUST-PROSPECT',
+        CustomerCode: matchedCust ? String(matchedCust.ExpressCode || matchedCust.CustomerCode || '') : '',
+        CustomerName: matchedCust ? String(matchedCust.CustomerName) : manualCustName
+      };
+      qLine = {
+        SOItemID: 'MANUAL-SAMPLE',
+        ItemCode: String(payload.itemCode || 'SAMPLE-NEW').trim() || 'SAMPLE-NEW',
+        ItemName: manualItemName,
+        Specification: String(payload.specification || manualItemName).trim(),
+        Quantity: Number(payload.expectedOrderQty || 1) || 1,
+        NetFilmWeightKg: Number(payload.filmWeightPerRollKg || 0) || 0,
+        CoreWeightKg: Number(payload.coreWeightPerRollKg || 0) || 0,
+        PackagingUnit: String(payload.expectedOrderUnit || 'ม้วน').trim()
+      };
     } else {
-      quote = readSheetObjects_('SalesOrders', true).find(o => String(o.SOID) === quoteId || String(o.SONumber) === quoteId);
-      if (!quote) throwAppError_('QUOTE_NOT_FOUND', 'ไม่พบใบเสนอราคา / SO ที่อ้างอิง: ' + quoteId);
-      if (String(user.RoleCode || '').toUpperCase() === 'SALES') {
-        const ownsQuote = matchesSalesOwner_(quote.SalesUsername, user) || matchesSalesOwner_(quote.CreatedBy, user) || matchesSalesOwner_(quote.SalesCode, user);
-        if (!ownsQuote) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ขอตัวอย่างจากใบเสนอราคาของพนักงานขายท่านอื่น');
+      if (!quoteId || !quoteItemId) {
+        throwAppError_('QUOTE_REQUIRED', 'ต้องอ้างอิงใบเสนอราคา (SO) หรือเลือกโหมดสร้างตัวอย่างแบบยังไม่มีใบเสนอราคา');
       }
-      if (String(quote.ApprovalStatus || '').toUpperCase() !== 'APPROVED') {
-        throwAppError_('QUOTE_NOT_APPROVED', 'ใบเสนอราคา ' + quote.SONumber + ' ยังไม่ผ่านการอนุมัติ (สถานะปัจจุบัน: ' + quote.ApprovalStatus + ') กรุณาไปที่ใบเสนอราคาเพื่อดำเนินการอนุมัติก่อน', { quoteId: quote.SOID, quoteNumber: quote.SONumber, approvalStatus: quote.ApprovalStatus });
+      const qtRow = readSheetObjects_('Quotations', true).find(q => String(q.QuoteID) === quoteId || String(q.QuoteNumber) === quoteId);
+      if (qtRow) {
+        quote = Object.assign({}, qtRow, { SOID: qtRow.QuoteID, SONumber: qtRow.QuoteNumber });
+        if (String(user.RoleCode || '').toUpperCase() === 'SALES') {
+          const ownsQt = matchesSalesOwner_(qtRow.SalesUsername, user) || matchesSalesOwner_(qtRow.CreatedBy, user) || matchesSalesOwner_(qtRow.SalesFullName, user);
+          if (!ownsQt) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ขอตัวอย่างจากใบเสนอราคาของพนักงานขายท่านอื่น');
+        }
+        if (String(qtRow.ApprovalStatus || '').toUpperCase() !== 'APPROVED') {
+          throwAppError_('QUOTE_NOT_APPROVED', 'ใบเสนอราคา ' + qtRow.QuoteNumber + ' ยังไม่ผ่านการอนุมัติ (สถานะปัจจุบัน: ' + qtRow.ApprovalStatus + ') กรุณารอ ผจก.ฝ่ายขายอนุมัติก่อน');
+        }
+        const qtItem = readSheetObjects_('QuotationItems', true).find(l => String(l.QuoteItemID) === quoteItemId && String(l.QuoteID) === String(qtRow.QuoteID));
+        if (!qtItem) throwAppError_('QUOTE_ITEM_NOT_FOUND', 'ไม่พบรายการสินค้าในใบเสนอราคาที่อ้างอิง');
+        qLine = Object.assign({}, qtItem, {
+          SOItemID: qtItem.QuoteItemID,
+          SOID: qtItem.QuoteID,
+          Specification: qtItem.ItemName,
+          PackagingUnit: qtItem.Unit || 'ม้วน'
+        });
+      } else {
+        quote = readSheetObjects_('SalesOrders', true).find(o => String(o.SOID) === quoteId || String(o.SONumber) === quoteId);
+        if (!quote) throwAppError_('QUOTE_NOT_FOUND', 'ไม่พบใบเสนอราคา / SO ที่อ้างอิง: ' + quoteId);
+        if (String(user.RoleCode || '').toUpperCase() === 'SALES') {
+          const ownsQuote = matchesSalesOwner_(quote.SalesUsername, user) || matchesSalesOwner_(quote.CreatedBy, user) || matchesSalesOwner_(quote.SalesCode, user);
+          if (!ownsQuote) throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ขอตัวอย่างจากใบเสนอราคาของพนักงานขายท่านอื่น');
+        }
+        if (String(quote.ApprovalStatus || '').toUpperCase() !== 'APPROVED') {
+          throwAppError_('QUOTE_NOT_APPROVED', 'ใบเสนอราคา ' + quote.SONumber + ' ยังไม่ผ่านการอนุมัติ (สถานะปัจจุบัน: ' + quote.ApprovalStatus + ') กรุณาไปที่ใบเสนอราคาเพื่อดำเนินการอนุมัติก่อน', { quoteId: quote.SOID, quoteNumber: quote.SONumber, approvalStatus: quote.ApprovalStatus });
+        }
+        qLine = readSheetObjects_('SalesOrderItems', true).find(l => String(l.SOItemID) === quoteItemId && String(l.SOID) === String(quote.SOID));
+        if (!qLine) throwAppError_('QUOTE_ITEM_NOT_FOUND', 'ไม่พบรายการสินค้าในใบเสนอราคาที่อ้างอิง');
       }
-      qLine = readSheetObjects_('SalesOrderItems', true).find(l => String(l.SOItemID) === quoteItemId && String(l.SOID) === String(quote.SOID));
-      if (!qLine) throwAppError_('QUOTE_ITEM_NOT_FOUND', 'ไม่พบรายการสินค้าในใบเสนอราคาที่อ้างอิง');
     }
 
     // 2. Validate sample qty, expected order qty, offered price/kg, and per-roll weights (single shared formula)

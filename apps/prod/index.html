@@ -2558,21 +2558,21 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 <div class="col-6 col-lg-3">
+<div class="kpi-card border-left-success kpi-clickable" id="aprCardSmp" onclick="filterApprovalCenter('SAMPLE')">
+<div class="d-flex justify-content-between align-items-center">
+<div><div class="small text-muted">ขอผลิตตัวอย่าง</div><div class="kpi-val text-success" id="aprKpiSmp">0</div></div>
+<div class="jsv-kpi-icon kpi-icon-green"><i class="bi bi-gift-fill"></i></div>
+</div>
+<div class="small text-muted">ทั้งแบบมี/ไม่มีใบเสนอราคา</div>
+</div>
+</div>
+<div class="col-6 col-lg-3">
 <div class="kpi-card border-left-danger kpi-clickable" id="aprCardJob" onclick="filterApprovalCenter('JOB_REOPEN')">
 <div class="d-flex justify-content-between align-items-center">
 <div><div class="small text-muted">เปิด JOB ซ้ำ</div><div class="kpi-val text-danger" id="aprKpiJob">0</div></div>
 <div class="jsv-kpi-icon kpi-icon-red"><i class="bi bi-arrow-counterclockwise"></i></div>
 </div>
 <div class="small text-muted">งานผลิตที่ขอเปิดใหม่</div>
-</div>
-</div>
-<div class="col-6 col-lg-3">
-<div class="kpi-card border-left-success kpi-clickable" id="aprCardSmp" onclick="filterApprovalCenter('SAMPLE')">
-<div class="d-flex justify-content-between align-items-center">
-<div><div class="small text-muted">ขอผลิตตัวอย่าง</div><div class="kpi-val text-success" id="aprKpiSmp">0</div></div>
-<div class="jsv-kpi-icon kpi-icon-green"><i class="bi bi-gift-fill"></i></div>
-</div>
-<div class="small text-muted">อ้างอิงใบเสนอราคาผ่านแล้ว</div>
 </div>
 </div>
 </div>
@@ -2588,9 +2588,9 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="QUOTATION" onclick="filterApprovalCenter('QUOTATION')">ใบเสนอราคา <span class="badge bg-secondary ms-1" id="aprCntQt">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="SO_PRICE" onclick="filterApprovalCenter('SO_PRICE')">อนุมัติราคา SO <span class="badge bg-secondary ms-1" id="aprCntSo">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-danger" data-filter="SO_CREDIT" onclick="filterApprovalCenter('SO_CREDIT')">ปลดล็อกวงเงิน <span class="badge bg-danger ms-1" id="aprCntSoCred">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-success" data-filter="SAMPLE" onclick="filterApprovalCenter('SAMPLE')">ขอผลิตตัวอย่าง <span class="badge bg-success ms-1" id="aprCntSmp">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="JOB_REOPEN" onclick="filterApprovalCenter('JOB_REOPEN')">เปิด JOB ซ้ำ <span class="badge bg-secondary ms-1" id="aprCntJob">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="BACKDATED_REWIND" onclick="filterApprovalCenter('BACKDATED_REWIND')">กรอม้วนย้อนหลัง <span class="badge bg-secondary ms-1" id="aprCntRew">0</span></button>
-<button type="button" class="btn btn-sm btn-outline-secondary" data-filter="SAMPLE" onclick="filterApprovalCenter('SAMPLE')">ขอผลิตตัวอย่าง <span class="badge bg-secondary ms-1" id="aprCntSmp">0</span></button>
 </div>
 <div class="small text-muted mb-2"><i class="bi bi-hand-index-thumb me-1"></i>คลิกเลขเอกสารหรือแตะแถวเพื่อเปิดดูรายละเอียดราคา เหตุผล สเปก และรายการสินค้า</div>
 <div class="table-responsive">
@@ -3656,9 +3656,20 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <button type="button" class="btn btn-sm btn-dark py-0 ms-2" onclick="switchView('sales')">เปิดหน้าใบเสนอราคา</button>
 </div>
 <form id="sampleForm" onsubmit="submitSample(event)" class="row g-2">
-<div class="col-md-5"><label class="form-label small fw-semibold mb-1">ใบเสนอราคา / SO ที่อนุมัติแล้ว *</label><select id="smpQuote" class="form-select form-select-sm" onchange="onSampleQuoteChange()" required></select></div>
-<div class="col-md-7"><label class="form-label small fw-semibold mb-1">รายการสินค้าในใบเสนอราคา *</label><select id="smpQuoteItem" class="form-select form-select-sm" onchange="onSampleQuoteItemChange()" required></select></div>
-<div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1">ลูกค้า (ดึงจากใบเสนอราคา)</label><input type="text" id="smpCustomerDisplay" class="form-control form-control-sm bg-light" readonly></div>
+<div class="col-12 mb-1">
+<div class="btn-group btn-group-sm w-100" role="group">
+<input type="radio" class="btn-check" name="smpModeRadio" id="smpModeQuote" value="QUOTE" checked onchange="toggleSampleMode_('QUOTE')">
+<label class="btn btn-outline-primary fw-semibold" for="smpModeQuote"><i class="bi bi-file-earmark-check me-1"></i>อ้างอิงใบเสนอราคา / SO ที่อนุมัติแล้ว</label>
+<input type="radio" class="btn-check" name="smpModeRadio" id="smpModeNoQuote" value="NO_QUOTE" onchange="toggleSampleMode_('NO_QUOTE')">
+<label class="btn btn-outline-success fw-semibold" for="smpModeNoQuote"><i class="bi bi-plus-circle me-1"></i>ยังไม่มีใบเสนอราคา (ส่งศูนย์อนุมัติให้หัวหน้าพิจารณา)</label>
+</div>
+</div>
+<div class="col-md-5 smp-quote-fields"><label class="form-label small fw-semibold mb-1">ใบเสนอราคา / SO ที่อนุมัติแล้ว *</label><select id="smpQuote" class="form-select form-select-sm" onchange="onSampleQuoteChange()" required></select></div>
+<div class="col-md-7 smp-quote-fields"><label class="form-label small fw-semibold mb-1">รายการสินค้าในใบเสนอราคา *</label><select id="smpQuoteItem" class="form-select form-select-sm" onchange="onSampleQuoteItemChange()" required></select></div>
+<div class="col-md-5 smp-manual-fields d-none"><label class="form-label small fw-semibold mb-1 text-success">ชื่อลูกค้า *</label><input type="text" id="smpManualCustomer" list="smpCustomerDatalist" class="form-control form-control-sm" placeholder="พิมพ์หรือเลือกชื่อลูกค้า..."><datalist id="smpCustomerDatalist"></datalist></div>
+<div class="col-md-7 smp-manual-fields d-none"><label class="form-label small fw-semibold mb-1 text-success">ชื่อสินค้า / สเปกตัวอย่าง *</label><input type="text" id="smpManualItemName" class="form-control form-control-sm" placeholder="เช่น ฟิล์มยืด HandRoll 15MC x 50CM x 300M"></div>
+<div class="col-6 col-md-3 smp-quote-fields"><label class="form-label small fw-semibold mb-1">ลูกค้า (ดึงจากใบเสนอราคา)</label><input type="text" id="smpCustomerDisplay" class="form-control form-control-sm bg-light" readonly></div>
+<div class="col-6 col-md-3 smp-manual-fields d-none"><label class="form-label small fw-semibold mb-1">รหัสสินค้า (ถ้ามี)</label><input type="text" id="smpManualItemCode" class="form-control form-control-sm" placeholder="เช่น SAMPLE-NEW"></div>
 <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1">ราคาที่เสนอลูกค้า (บาท/กก.) *</label><input type="number" step="0.01" id="smpPricePerKg" class="form-control form-control-sm" min="0.01" required></div>
 <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1">สูตรฟิล์ม *</label><input type="text" id="smpFormula" class="form-control form-control-sm" value="STANDARD" required></div>
 <div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1">วันที่ต้องการตัวอย่าง *</label><input type="date" id="smpReqDate" class="form-control form-control-sm" required></div>
@@ -9732,7 +9743,9 @@ const pCartonTxt = String(p.cartonText || p.CartonsText || '');
 const pRemRolls = Number(p.remRolls || 0);
 const pFull = p.isFull !== undefined ? Boolean(p.isFull) : true;
 const pTrf = String(p.transferNo || p.TransferNo || trfTag || '').trim();
-const qrPayload = pTrf ? `${j.JOBNumber}|PLT-${pNo}/${pTot}|${pTrf}` : `${j.JOBNumber}|PLT-${pNo}/${pTot}`;
+const soRef = String(j.SONumber || '').trim();
+const qrBase = soRef ? `${j.JOBNumber}|${soRef}|PLT-${pNo}/${pTot}` : `${j.JOBNumber}|PLT-${pNo}/${pTot}`;
+const qrPayload = pTrf ? `${qrBase}|${pTrf}` : qrBase;
 const qrHtml = tpl.showQr !== false ? buildQrSvgHtml_(qrPayload, isA5 ? 3 : 4) : '';
 const netTotalWt = (pRolls * displayUnitNet).toFixed(2);
 const remBadge = pRemRolls > 0 ? `<div style="padding:5px 10px;background:#FEF2F2;border:2px solid #DC2626;color:#991B1B;border-radius:6px;font-weight:800;font-size:${fs}px;text-align:center;">⚠ มีม้วนเศษ ${pRemRolls} ม้วน</div>` : '';
@@ -9803,15 +9816,15 @@ const tpl = getPrintTpl_('PALLET');
 const targetQty = Math.max(1, Number(j.TargetQuantity || 1));
 const rpc = Math.max(1, Number(j.RollsPerCarton || (j.TargetCartons > 0 ? Math.round(targetQty / j.TargetCartons) : 6) || 6));
 const wtPerRoll = Number(j.GrossWeightKg || 0) || (Number(j.NetFilmWeightKg || 0) + Number(j.CoreWeightKg || 0));
-const defaultPerPallet = targetQty <= 120 ? targetQty : (rpc * 20);
-const specialNoteInit = String(j.ProductionNote || j.ProductionRemark || '').trim();
-
 const existingTags = (tagState && Array.isArray(tagState.tags)) ? tagState.tags : [];
 const issuedCount = Number((tagState && tagState.issuedCount) || existingTags.length || 0);
 const nextPalletNo = Math.max(1, Number((tagState && tagState.nextPalletNo) || (issuedCount + 1)));
 const taggedRolls = Number((tagState && tagState.taggedRolls) || 0);
 const readyRollsTotal = Number((tagState && tagState.readyRollsTotal) || 0);
 const remainJobRolls = Math.max(0, targetQty - taggedRolls);
+const rememberedPerPallet = existingTags.length > 0 ? Math.max(1, Number(existingTags[0].RollsQty || 0)) : 0;
+const defaultPerPallet = rememberedPerPallet > 0 ? rememberedPerPallet : (targetQty <= 120 ? targetQty : (rpc * 20));
+const specialNoteInit = String(j.ProductionNote || j.ProductionRemark || '').trim();
 const initRoundRolls = remainJobRolls > 0 ? Math.min(defaultPerPallet, remainJobRolls) : defaultPerPallet;
 
 const calcSequentialPallets = (roundRolls, perPallet) => {
@@ -9886,9 +9899,12 @@ title: `ออกใบติดพาเลท & ส่งมอบคลัง
 width: 680,
 html: `<div class="text-start small row g-2">
 <div class="col-12 p-2 rounded bg-light border"><strong>${esc(formatSkuItemUI(j.Barcode, j.ItemCode))}</strong> — ${esc(j.ItemName || j.Specification || '')} | ลูกค้า: <strong>${esc(j.CustomerName || '-')}</strong> | เป้า JOB <strong>${targetQty.toLocaleString('th-TH')} ม้วน</strong> (${rpc} ม้วน/ลัง)</div>
-<div class="col-12 p-2 rounded ${readyRollsTotal > 0 ? 'bg-success bg-opacity-10 border border-success-subtle' : 'bg-warning bg-opacity-10 border border-warning-subtle'} d-flex flex-wrap justify-content-between align-items-center gap-1" style="font-size:12px;">
-<span><strong>สถานะพาเลท:</strong> ออกแล้ว <strong>${issuedCount}</strong> เลท (${taggedRolls.toLocaleString('th-TH')} ม้วน) · ค้าง <strong>${remainJobRolls.toLocaleString('th-TH')}</strong> ม้วน · รอบนี้เริ่ม <strong>PALLET #${nextPalletNo}</strong></span>
+<div class="col-12 p-2 rounded ${issuedCount > 0 ? 'bg-primary bg-opacity-10 border border-primary' : 'bg-light border'} d-flex flex-wrap justify-content-between align-items-center gap-2" style="font-size:12.5px;">
+<span class="fw-bold ${issuedCount > 0 ? 'text-primary' : 'text-dark'}">${issuedCount > 0 ? `<i class="bi bi-lock-fill me-1"></i>พิมพ์เลท #1${issuedCount > 1 ? '–#' + issuedCount : ''} แล้ว (ล็อกแล้ว) · รอบนี้กำลังพิมพ์ <span class="badge bg-primary fs-6 align-middle ms-1">PALLET #${nextPalletNo}</span>` : `<i class="bi bi-printer me-1"></i>รอบนี้เริ่มพิมพ์ <span class="badge bg-primary align-middle ms-1">PALLET #1</span>`}</span>
 <span class="badge ${readyRollsTotal > 0 ? 'bg-success' : 'bg-warning text-dark'}">FG LOT พร้อมส่งคลัง IMS: ${readyRollsTotal.toLocaleString('th-TH')} ม้วน</span>
+</div>
+<div class="col-12 px-2 py-1 rounded bg-light border d-flex flex-wrap justify-content-between align-items-center gap-1" style="font-size:11.5px;">
+<span>ออกแล้ว <strong>${issuedCount}</strong> เลท (${taggedRolls.toLocaleString('th-TH')} ม้วน) · ค้าง <strong>${remainJobRolls.toLocaleString('th-TH')}</strong> ม้วน${rememberedPerPallet > 0 ? ` · จำค่ามาตรฐาน <strong>${rememberedPerPallet} ม้วน/เลท</strong>` : ''}</span>
 </div>
 <div class="col-5"><label class="form-label fw-bold mb-1">จำนวนม้วนที่จะออกรอบนี้ *</label><input type="number" id="mpTotalRolls" class="form-control form-control-sm fw-bold" min="1" value="${initRoundRolls}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
 <div class="col-4"><label class="form-label fw-bold mb-1">ม้วนต่อ 1 พาเลทมาตรฐาน *</label><input type="number" id="mpPerPallet" class="form-control form-control-sm fw-bold" min="1" value="${defaultPerPallet}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
@@ -12413,15 +12429,39 @@ const total = Number((gross * qty).toFixed(3));
 if (document.getElementById('smpGrossKg')) document.getElementById('smpGrossKg').value = gross > 0 ? gross.toFixed(3) : '';
 if (document.getElementById('smpTotalWeightKg')) document.getElementById('smpTotalWeightKg').value = total > 0 ? total.toFixed(3) : '';
 }
+function toggleSampleMode_(mode) {
+const isManual = mode === 'NO_QUOTE';
+document.querySelectorAll('.smp-quote-fields').forEach(el => el.classList.toggle('d-none', isManual));
+document.querySelectorAll('.smp-manual-fields').forEach(el => el.classList.toggle('d-none', !isManual));
+const qSel = document.getElementById('smpQuote');
+const qiSel = document.getElementById('smpQuoteItem');
+const mCust = document.getElementById('smpManualCustomer');
+const mItem = document.getElementById('smpManualItemName');
+if (qSel) qSel.required = !isManual;
+if (qiSel) qiSel.required = !isManual;
+if (mCust) mCust.required = isManual;
+if (mItem) mItem.required = isManual;
+const alertEl = document.getElementById('smpNoQuoteAlert');
+if (alertEl && isManual) alertEl.classList.add('d-none');
+if (isManual) {
+  const dl = document.getElementById('smpCustomerDatalist');
+  if (dl && !dl.options.length) {
+    const custs = (_MY_CUST_ALL && _MY_CUST_ALL.length) ? _MY_CUST_ALL : ((BOOTSTRAP && BOOTSTRAP.customers) || []);
+    dl.innerHTML = custs.filter(c => !c.IsInactive).map(c => `<option value="${esc(c.CustomerName)}"></option>`).join('');
+  }
+}
+}
+
 async function submitSample(e) {
 e.preventDefault();
-await JSV_ASYNC_SAVE.run({
-key: 'createSampleRequest',
-action: 'createSampleRequest',
-btnId: 'btnSubmitSample',
-payload: {
-quoteId: document.getElementById('smpQuote').value,
-quoteItemId: document.getElementById('smpQuoteItem').value,
+const isNoQuote = Boolean(document.getElementById('smpModeNoQuote')?.checked);
+const payload = {
+noQuoteMode: isNoQuote,
+quoteId: isNoQuote ? '' : document.getElementById('smpQuote').value,
+quoteItemId: isNoQuote ? '' : document.getElementById('smpQuoteItem').value,
+customerName: isNoQuote ? String(document.getElementById('smpManualCustomer')?.value || '').trim() : '',
+itemName: isNoQuote ? String(document.getElementById('smpManualItemName')?.value || '').trim() : '',
+itemCode: isNoQuote ? String(document.getElementById('smpManualItemCode')?.value || '').trim() : '',
 offeredPricePerKg: Number(document.getElementById('smpPricePerKg').value),
 filmWeightPerRollKg: Number(document.getElementById('smpFilmKg').value),
 coreWeightPerRollKg: Number(document.getElementById('smpCoreKg').value),
@@ -12432,7 +12472,12 @@ expectedOrderQty: Number(document.getElementById('smpExpectedQty').value),
 expectedOrderUnit: document.getElementById('smpExpectedUnit').value.trim() || 'ม้วน',
 requiredDate: document.getElementById('smpReqDate').value,
 purpose: document.getElementById('smpPurpose').value.trim()
-},
+};
+await JSV_ASYNC_SAVE.run({
+key: 'createSampleRequest',
+action: 'createSampleRequest',
+btnId: 'btnSubmitSample',
+payload: payload,
 successTitle: 'ส่งคำขออนุมัติตัวอย่างแล้ว',
 getDocNo: (r) => (r && r.sampleRequestNumber) || '',
 onSuccess: (_r, { sameView }) => {
@@ -16195,17 +16240,34 @@ const docParts = [
 '.sig-img { max-height: 44px; max-width: 150px; width: auto; height: auto; object-fit: contain; display: block; margin: 0 auto; }',
 '.sig-name-fallback { font-style: italic; font-weight: 700; font-size: 15px; color: #1e293b; letter-spacing: 0.3px; }',
 '.iso-foot { text-align: right; font-size: 11px; color: #475569; margin-top: 10px; }',
-'.no-print { text-align: right; margin-bottom: 10px; }',
-'@media print { .no-print { display: none; } body { padding: 0; max-width: none; } }',
-'<' + '/style><' + '/head><' + 'body>',
-'<div class="no-print"><button onclick="window.print()" style="padding:7px 18px;background:#1d4ed8;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;">พิมพ์ / บันทึกเป็น PDF (A4)</button></div>',
+'.no-print { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; }',
+'.tpl-btn { padding: 5px 12px; border: 1px solid #94a3b8; background: #fff; color: #334155; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; }',
+'.tpl-btn.active { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }',
+'body.tpl-modern .qt-hdr { background: linear-gradient(135deg,#0f172a,#1e3a8a) !important; color: #fff !important; padding: 14px 16px !important; border-radius: 10px; border-bottom: none !important; }',
+'body.tpl-modern .qt-hdr div { color: #e2e8f0 !important; }',
+'body.tpl-modern .qt-hdr .qt-co-th { color: #fff !important; }',
+'body.tpl-modern .qt-hdr .qt-co-en { color: #93c5fd !important; }',
+'body.tpl-modern .doc-title { background: #eff6ff; color: #1e3a8a; border-left: 5px solid #1d4ed8; text-align: left; padding: 6px 12px; border-radius: 6px; }',
+'body.tpl-modern .info-box { border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; }',
+'body.tpl-modern table.items { border-color: #cbd5e1; }',
+'body.tpl-modern table.items th { background: #1e3a8a; color: #fff; border-color: #1e3a8a; }',
+'body.tpl-modern .tot-row.grand { background: #1e3a8a; color: #fff; }',
+'body.tpl-modern .baht-bar { background: #eff6ff; color: #1e3a8a; border-color: #cbd5e1; }',
+'body.tpl-industrial .qt-hdr { border-bottom: 3px double #000 !important; }',
+'body.tpl-industrial .doc-title { border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 4px 0; font-size: 16px; }',
+'body.tpl-industrial .info-box, body.tpl-industrial table.items, body.tpl-industrial table.items th, body.tpl-industrial table.items td, body.tpl-industrial .remarks-box, body.tpl-industrial .totals-box, body.tpl-industrial .baht-bar { border-color: #000 !important; border-radius: 0 !important; }',
+'body.tpl-industrial table.items th, body.tpl-industrial .tot-row.grand, body.tpl-industrial .baht-bar { background: #e5e7eb !important; color: #000 !important; }',
+'@media print { .no-print { display: none !important; } body { padding: 0; max-width: none; } }',
+'<' + '/style><' + '/head><' + 'body class="tpl-classic">',
+'<div class="no-print"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong style="font-size:12px;color:#0f172a;">เลือกรูปแบบใบเสนอราคา:</strong><button type="button" class="tpl-btn active" id="btnTplClassic" onclick="setQtTpl(\'tpl-classic\')">แบบที่ 1 · มาตรฐานองค์กร</button><button type="button" class="tpl-btn" id="btnTplModern" onclick="setQtTpl(\'tpl-modern\')">แบบที่ 2 · โมเดิร์นผู้บริหาร</button><button type="button" class="tpl-btn" id="btnTplInd" onclick="setQtTpl(\'tpl-industrial\')">แบบที่ 3 · สเปกโรงงาน (ขาว-ดำคมชัด)</button></div><button onclick="window.print()" style="padding:7px 18px;background:#1d4ed8;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;">พิมพ์ / บันทึกเป็น PDF (A4)</button></div>',
+'<' + 'script>function setQtTpl(t){document.body.className=t;try{localStorage.setItem("jsv_qt_tpl",t);}catch(e){}document.querySelectorAll(".tpl-btn").forEach(function(b){b.classList.remove("active");});var m={"tpl-classic":"btnTplClassic","tpl-modern":"btnTplModern","tpl-industrial":"btnTplInd"};var el=document.getElementById(m[t]);if(el)el.classList.add("active");}try{var sv=localStorage.getItem("jsv_qt_tpl");if(sv&&/^tpl-(classic|modern|industrial)$/.test(sv))setQtTpl(sv);}catch(e){}<' + '/script>',
 '<div class="a4-sheet">',
 '<div class="doc-body-grow">',
-'<div style="display:flex;align-items:center;gap:16px;border-bottom:2.5px solid #1e3a8a;padding-bottom:10px;margin-bottom:10px;">',
+'<div class="qt-hdr" style="display:flex;align-items:center;gap:16px;border-bottom:2.5px solid #1e3a8a;padding-bottom:10px;margin-bottom:10px;">',
 '<div style="flex-shrink:0;">' + logoHtml + '</div>',
 '<div style="flex:1;">',
-'<div style="color:#0f172a;font-size:17px;font-weight:700;line-height:1.25;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (สำนักงานใหญ่)</div>',
-'<div style="color:#1e3a8a;font-size:12.5px;font-weight:700;letter-spacing:0.3px;">JSV INTERPRODUCTS COMPANY LIMITED (HEAD OFFICE)</div>',
+'<div class="qt-co-th" style="color:#0f172a;font-size:17px;font-weight:700;line-height:1.25;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (สำนักงานใหญ่)</div>',
+'<div class="qt-co-en" style="color:#1e3a8a;font-size:12.5px;font-weight:700;letter-spacing:0.3px;">JSV INTERPRODUCTS COMPANY LIMITED (HEAD OFFICE)</div>',
 '<div style="font-size:12.5px;color:#334155;margin-top:2px;">2/9 หมู่ 3 ตำบลมาบไผ่ อำเภอบ้านบึง จังหวัดชลบุรี 20170</div>',
 '<div style="font-size:12px;color:#334155;">โทรศัพท์ : 038-206168 &nbsp;|&nbsp; อีเมล : ' + esc(salesEmailDisplay) + ' &nbsp;|&nbsp; เลขประจำตัวผู้เสียภาษี : 0 2055 63027 78 1</div>',
 '</div></div>',
