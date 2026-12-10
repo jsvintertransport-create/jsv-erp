@@ -56,7 +56,7 @@ function resolveBridgeTarget(sourceApp, url, payloadStr) {
   if (act.includes('IMS_RESIN_REQUEST_STATUS') || act.includes('IMS_RECEIPT_CALLBACK')) {
     return 'prod';
   }
-  if (act.includes('COSTING') || act.includes('CHECKIMSEVENT') || act.includes('PROD_BATCH') || act.includes('MATERIAL_ISSUE') || act.includes('INGEST')) {
+  if (act.includes('COSTING') || act.includes('CHECKIMSEVENT') || act.includes('PROD_BATCH') || act.includes('MATERIAL_ISSUE') || act.includes('INGEST') || act.includes('SALESKPIBRIDGE') || act.includes('SALES_KPI')) {
     return 'cost';
   }
   if (sourceApp === 'prod' && u.includes('script.google.com')) {

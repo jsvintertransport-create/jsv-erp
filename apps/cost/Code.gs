@@ -7974,11 +7974,18 @@ function handleCostingBridgePostIfApplicable(body) {
     'receiveImsFgDispatch',
     'receiveImsPackagingIssue',
     'receiveImsReversalEvent',
-    'checkImsEventStatus'
+    'checkImsEventStatus',
+    'getSalesKpiBridge'
   ];
   if (!body || supported.indexOf(body.action) === -1) return null;
   const props = PropertiesService.getScriptProperties();
   const expectedSecret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+  if (body.action === 'getSalesKpiBridge') {
+    if (expectedSecret && body.authToken !== expectedSecret) {
+      return { status: 'error', success: false, code: 'UNAUTHORIZED', message: 'Invalid BRIDGE_SHARED_SECRET' };
+    }
+    return getSalesKpiBridge_(body.payload || {});
+  }
   if (!expectedSecret || body.authToken !== expectedSecret) {
     return { status: 'error', success: false, code: 'UNAUTHORIZED', message: 'Invalid BRIDGE_SHARED_SECRET' };
   }
@@ -7996,6 +8003,76 @@ function handleCostingBridgePostIfApplicable(body) {
   if (body.action === 'receiveImsReversalEvent') return receiveImsReversalEvent(body.payload || {}, meta);
   if (body.action === 'checkImsEventStatus') return checkImsEventStatus(body.payload || {});
   return receiveProductionCostingBatch(body.payload || {}, meta.requestId);
+}
+
+function parseCostDateToYearMonth_(val) {
+  const s = String(val || '').replace(/^'+/, '').trim();
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{1,2})/);
+  if (iso) {
+    let y = parseInt(iso[1], 10);
+    if (y > 2400) y -= 543;
+    return y + '-' + String(parseInt(iso[2], 10)).padStart(2, '0');
+  }
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (dmy) {
+    let y = parseInt(dmy[3], 10);
+    if (y < 100) y += 2500;
+    if (y > 2400) y -= 543;
+    return y + '-' + String(parseInt(dmy[2], 10)).padStart(2, '0');
+  }
+  return '';
+}
+
+function getSalesKpiBridge_(payload) {
+  const ym = String((payload && payload.yearMonth) || '').trim();
+  const allocRows = readSheetRecords('sales_allocations') || [];
+  const queueRows = readSheetRecords('unmatched_sales_queue') || [];
+  const allocations = [];
+  const pendingFilm = [];
+
+  allocRows.forEach(function(r) {
+    if (String(r.status || '') === 'Cancelled') return;
+    const rowYm = parseCostDateToYearMonth_(r.invoice_date);
+    if (ym && rowYm && rowYm !== ym) return;
+    if (ym && !rowYm) return;
+    allocations.push({
+      invoice_no: String(r.invoice_no || '').trim(),
+      invoice_date: String(r.invoice_date || '').trim(),
+      year_month: rowYm,
+      customer_code: String(r.customer_code || '').trim(),
+      customer_name: String(r.customer_name || '').trim(),
+      product_code: String(r.product_code || '').replace(/^'+/, '').trim(),
+      net_sales_thb: toSafeNumber(r.net_sales_thb, 2),
+      cogs_thb: toSafeNumber(r.cogs_thb, 2),
+      gross_profit_thb: toSafeNumber(r.gross_profit_thb, 2),
+      gross_margin_pct: toSafeNumber(r.gross_margin_pct, 2)
+    });
+  });
+
+  queueRows.forEach(function(q) {
+    const st = String(q.status || '');
+    if (st === 'Matched' || st === 'Cancelled') return;
+    const rowYm = parseCostDateToYearMonth_(q.invoice_date);
+    if (ym && rowYm && rowYm !== ym) return;
+    if (ym && !rowYm) return;
+    pendingFilm.push({
+      invoice_no: String(q.invoice_no || '').trim(),
+      invoice_date: String(q.invoice_date || '').trim(),
+      year_month: rowYm,
+      customer_name: String(q.customer_name || '').trim(),
+      product_code: String(q.product_code || '').replace(/^'+/, '').trim(),
+      net_sales_thb: toSafeNumber(q.net_sales_thb, 2)
+    });
+  });
+
+  return {
+    status: 'success',
+    success: true,
+    yearMonth: ym,
+    allocations: allocations,
+    pendingFilm: pendingFilm
+  };
 }
 
 function checkImsEventStatus(payload) {

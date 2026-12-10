@@ -943,6 +943,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_SUP" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <div class="nav-group-label grp-sales">SALES &amp; CRM</div>
 <a class="nav-link" data-view="sales_dash" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_dash')"><i class="bi bi-graph-up-arrow"></i><span class="nav-label">แดชบอร์ดฝ่ายขาย</span></a>
+<a class="nav-link" data-view="sales_targets" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_targets')"><i class="bi bi-bullseye"></i><span class="nav-label">เป้าขาย &amp; KPI ฝ่ายขาย</span></a>
 <a class="nav-link" data-view="price_list" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('price_list')"><i class="bi bi-tags-fill"></i><span class="nav-label">ราคาขายอัพเดท</span></a>
 <a class="nav-link" data-view="quotations" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('quotations')"><i class="bi bi-file-earmark-text-fill"></i><span class="nav-label">ใบเสนอราคา</span></a>
 <a class="nav-link" data-view="sales" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales')"><i class="bi bi-cart-check"></i><span class="nav-label">รับคำสั่งซื้อ (SO)</span> <span id="sbBadge-sales" class="badge rounded-pill bg-warning text-dark ms-auto sb-badge d-none">0</span></a>
@@ -1213,6 +1214,190 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 </section>
+<!-- [VIEW: SALES TARGET & KPI DASHBOARD (MANAGER-SET TARGETS + FILM/TRADING + GP% + WIN RATE)] -->
+<section id="view-sales_targets" class="view-section d-none">
+<div class="card-jsv p-3 mb-3" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 60%,#1d4ed8 100%);color:#fff;border:none;">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+<div>
+<div class="d-flex align-items-center gap-2 mb-1">
+<span class="badge bg-warning text-dark fw-bold px-2 py-1"><i class="bi bi-bullseye me-1"></i>SALES TARGET &amp; KPI</span>
+<span id="stRoleBadge" class="badge bg-light text-dark fw-semibold px-2 py-1">-</span>
+</div>
+<h5 class="fw-bold mb-1">เป้าหมายยอดขาย &amp; KPI ฝ่ายขายรายเดือน</h5>
+<div class="small" style="opacity:0.85;" id="stDataSourceLabel">กำลังโหลดข้อมูลจาก Express AR + ต้นทุนฟิล์ม (Costing) + QT/SO...</div>
+</div>
+<div class="d-flex flex-wrap align-items-center gap-2">
+<div class="input-group input-group-sm" style="width:auto;">
+<button type="button" class="btn btn-light fw-bold" onclick="shiftSalesTargetMonth(-1)" title="เดือนก่อนหน้า"><i class="bi bi-chevron-left"></i></button>
+<input type="month" id="stMonthPicker" class="form-control fw-bold text-center" style="min-width:145px;" onchange="loadSalesTargetDashboard(this.value)">
+<button type="button" class="btn btn-light fw-bold" onclick="shiftSalesTargetMonth(1)" title="เดือนถัดไป"><i class="bi bi-chevron-right"></i></button>
+</div>
+<div id="stManagerActions" class="d-none d-flex flex-wrap gap-2">
+<button type="button" class="btn btn-sm btn-outline-light fw-semibold" onclick="copySalesTargetsPrevMonth()"><i class="bi bi-files me-1"></i>คัดลอกเป้าเดือนก่อน</button>
+<button type="button" class="btn btn-sm btn-warning text-dark fw-bold shadow-sm" onclick="openSalesTargetModal('')"><i class="bi bi-plus-circle-fill me-1"></i>ตั้งเป้าฝ่ายขาย</button>
+</div>
+<button type="button" class="btn btn-sm btn-light fw-semibold" onclick="loadSalesTargetDashboard()"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช</button>
+</div>
+</div>
+</div>
+
+<!-- 4 EXECUTIVE KPI CARDS -->
+<div class="row g-3 mb-3">
+<div class="col-md-6 col-xl-3">
+<div class="card-jsv p-3 h-100">
+<div class="d-flex justify-content-between align-items-start mb-1">
+<div class="small fw-semibold text-muted"><i class="bi bi-cash-coin text-primary me-1"></i>ยอดขายรวมเทียบเป้า</div>
+<span id="stSumTotalPctBadge" class="badge bg-secondary">0%</span>
+</div>
+<div class="fs-4 fw-bold text-primary" id="stSumTotalActual">฿0</div>
+<div class="small text-muted mb-2">เป้าเดือนนี้: <b id="stSumTotalTarget">฿0</b></div>
+<div class="progress" style="height:10px;border-radius:99px;">
+<div id="stSumTotalBar" class="progress-bar bg-primary" style="width:0%"></div>
+</div>
+<div class="d-flex justify-content-between small text-muted mt-2">
+<span id="stSumRepsText">ตั้งเป้าแล้ว 0/0 คน</span>
+<span id="stSumRemainDaysText">-</span>
+</div>
+</div>
+</div>
+
+<div class="col-md-6 col-xl-3">
+<div class="card-jsv p-3 h-100">
+<div class="small fw-semibold text-muted mb-2"><i class="bi bi-bar-chart-steps text-info me-1"></i>แยกกลุ่ม: ฟิล์มยืด vs Trading</div>
+<div class="mb-2">
+<div class="d-flex justify-content-between small mb-1">
+<span class="fw-semibold text-dark">🏭 ฟิล์มยืดผลิตเอง</span>
+<span class="fw-bold text-primary" id="stSumFilmPct">0%</span>
+</div>
+<div class="progress mb-1" style="height:8px;border-radius:99px;">
+<div id="stSumFilmBar" class="progress-bar bg-primary" style="width:0%"></div>
+</div>
+<div class="small text-muted" id="stSumFilmText">฿0 / ฿0</div>
+</div>
+<div>
+<div class="d-flex justify-content-between small mb-1">
+<span class="fw-semibold text-dark">📦 สินค้า Trading</span>
+<span class="fw-bold text-success" id="stSumTradingPct">0%</span>
+</div>
+<div class="progress mb-1" style="height:8px;border-radius:99px;">
+<div id="stSumTradingBar" class="progress-bar bg-success" style="width:0%"></div>
+</div>
+<div class="small text-muted" id="stSumTradingText">฿0 / ฿0</div>
+</div>
+</div>
+</div>
+
+<div class="col-md-6 col-xl-3">
+<div class="card-jsv p-3 h-100">
+<div class="d-flex justify-content-between align-items-start mb-1">
+<div class="small fw-semibold text-muted"><i class="bi bi-percent text-success me-1"></i>กำไรขั้นต้นเฉลี่ย (GP%)</div>
+<span id="stSumGpBadge" class="badge bg-light text-dark border">เป้า 0%</span>
+</div>
+<div class="fs-4 fw-bold text-success" id="stSumGpActual">-</div>
+<div class="small text-muted mb-2">กำไรขั้นต้นสะสม: <b id="stSumGpProfit">฿0</b></div>
+<div class="small text-muted" id="stSumGpNote">คำนวณจากบิลฟิล์มที่จับคู่ต้นทุนแล้วในระบบ Costing</div>
+</div>
+</div>
+
+<div class="col-md-6 col-xl-3">
+<div class="card-jsv p-3 h-100">
+<div class="d-flex justify-content-between align-items-start mb-1">
+<div class="small fw-semibold text-muted"><i class="bi bi-trophy-fill text-warning me-1"></i>Win Rate (QT → SO)</div>
+<span id="stSumWinBadge" class="badge bg-warning text-dark">0/0 QT</span>
+</div>
+<div class="fs-4 fw-bold text-dark" id="stSumWinActual">-</div>
+<div class="small text-muted mb-2">อัตราปิดใบเสนอราคาเป็นคำสั่งซื้อจริง</div>
+<div class="progress" style="height:8px;border-radius:99px;">
+<div id="stSumWinBar" class="progress-bar bg-warning" style="width:0%"></div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- PER-SALESPERSON KPI TABLE -->
+<div class="card-jsv p-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div>
+<h6 class="fw-bold mb-0"><i class="bi bi-people-fill text-primary me-2"></i>ตารางติดตามเป้าหมาย &amp; KPI รายพนักงานขาย</h6>
+<div class="small text-muted">สีแถบความคืบหน้า: <span class="text-success fw-semibold">เขียว ≥ 100%</span> · <span class="text-warning fw-semibold">ส้ม 70–99%</span> · <span class="text-danger fw-semibold">แดง &lt; 70%</span></div>
+</div>
+<input type="text" id="stRepSearch" class="form-control form-control-sm" style="width:240px;" placeholder="ค้นหาชื่อ / รหัสพนักงานขาย..." oninput="renderSalesTargetTableRows_()">
+</div>
+<div class="table-responsive">
+<table class="table table-hover align-middle small mb-0">
+<thead class="table-light">
+<tr>
+<th style="min-width:170px;">พนักงานขาย</th>
+<th style="min-width:190px;">ยอดรวมเทียบเป้า (%)</th>
+<th style="min-width:175px;">🏭 ฟิล์มยืดผลิตเอง</th>
+<th style="min-width:175px;">📦 สินค้า Trading</th>
+<th class="text-center" style="min-width:110px;">GP% จริง / เป้า</th>
+<th class="text-center" style="min-width:115px;">Win Rate (QT→SO)</th>
+<th class="text-end" style="min-width:130px;">เป้าคงเหลือ / วัน</th>
+<th class="text-end st-mgr-col" style="min-width:110px;">จัดการเป้า</th>
+</tr>
+</thead>
+<tbody id="stTableBody">
+<tr><td colspan="8" class="text-center text-muted py-4">กำลังโหลดข้อมูลเป้าขาย...</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<!-- MODAL: MANAGER SET/EDIT SALES TARGET -->
+<div class="modal fade" id="modalSalesTargetForm" tabindex="-1" aria-hidden="true">
+<div class="modal-dialog modal-dialog-centered">
+<div class="modal-content border-0 shadow-lg">
+<div class="modal-header bg-primary text-white">
+<h6 class="modal-title fw-bold"><i class="bi bi-bullseye me-2"></i>ตั้งเป้าขายรายเดือน (สำหรับผู้จัดการ)</h6>
+<button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+</div>
+<div class="modal-body">
+<div class="row g-2">
+<div class="col-md-5">
+<label class="form-label small fw-bold">เดือนเป้าหมาย *</label>
+<input type="month" id="stFormMonth" class="form-control form-control-sm fw-bold">
+</div>
+<div class="col-md-7">
+<label class="form-label small fw-bold">พนักงานขาย *</label>
+<select id="stFormSalesSelect" class="form-select form-select-sm fw-semibold"></select>
+</div>
+<div class="col-md-6">
+<label class="form-label small fw-bold text-primary">🏭 เป้าฟิล์มยืดผลิตเอง (บาท) *</label>
+<input type="number" id="stFormFilmTarget" class="form-control form-control-sm text-end fw-bold" min="0" step="1000" placeholder="0" oninput="recalcSalesTargetModalTotal()">
+</div>
+<div class="col-md-6">
+<label class="form-label small fw-bold text-success">📦 เป้าสินค้า Trading (บาท)</label>
+<input type="number" id="stFormTradingTarget" class="form-control form-control-sm text-end fw-bold" min="0" step="1000" placeholder="0" oninput="recalcSalesTargetModalTotal()">
+</div>
+<div class="col-12">
+<div class="p-2 rounded bg-light border d-flex justify-content-between align-items-center">
+<span class="small fw-bold text-muted">เป้ายอดขายรวมต่อเดือน</span>
+<span class="fs-6 fw-bold text-primary" id="stFormTotalPreview">฿0</span>
+</div>
+</div>
+<div class="col-md-6">
+<label class="form-label small fw-bold">เป้ากำไรขั้นต้นขั้นต่ำ GP (%)</label>
+<input type="number" id="stFormGpTarget" class="form-control form-control-sm text-end" min="0" max="100" step="0.5" placeholder="เช่น 20">
+</div>
+<div class="col-md-6">
+<label class="form-label small fw-bold">เป้า Win Rate (QT→SO %)</label>
+<input type="number" id="stFormWinTarget" class="form-control form-control-sm text-end" min="0" max="100" step="1" placeholder="เช่น 40">
+</div>
+<div class="col-12">
+<label class="form-label small fw-bold">หมายเหตุ / แนวทางกระตุ้นยอด</label>
+<input type="text" id="stFormNotes" class="form-control form-control-sm" placeholder="เช่น เน้นขยายฐานลูกค้ากลุ่ม B + Cross-sell สายรัด">
+</div>
+</div>
+</div>
+<div class="modal-footer bg-light">
+<button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+<button type="button" class="btn btn-sm btn-primary fw-bold px-3" id="btnSaveSalesTarget" onclick="submitSalesTargetForm()"><i class="bi bi-check-circle-fill me-1"></i>บันทึกเป้าหมาย</button>
+</div>
+</div>
+</div>
+</div>
 <!-- [VIEW: MY CUSTOMERS (TERRITORY-SCOPED + PAGINATED + 1-CLICK CREATE SO)] -->
 <section id="view-my_customers" class="view-section d-none">
 <div class="card-jsv p-3">
@@ -4464,6 +4649,7 @@ const curVer = _LAST_DATA_VERSION || 'init';
 const isFresh = _VIEW_LOADED_VER[viewName] === curVer;
 if (viewName === 'dashboard' && !isFresh) loadDashboard();
 if (viewName === 'sales_dash' && !isFresh) loadSalesDashboard();
+if (viewName === 'sales_targets') loadSalesTargetDashboard();
 if (viewName === 'my_customers' && (!isFresh || !_MY_CUST_ALL)) loadMyCustomers(1);
 if (viewName === 'my_items' && (!isFresh || !_MY_ITEMS_ALL)) loadMyItems(1);
 if (viewName === 'sales') {
@@ -16255,6 +16441,325 @@ _QT_ALL_CACHE = null;
 if (CURRENT_VIEW === 'quotations') loadQuotations(1, true);
 }
 });
+}
+</script>
+<script>
+// ============================================================================
+// SALES TARGET & KPI DASHBOARD CONTROLLER
+// ============================================================================
+let _ST_DATA = null;
+let _ST_CURRENT_MONTH = '';
+let _ST_CAN_MANAGE = false;
+
+function getDefaultSalesTargetMonth_() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+
+function fmtStBaht_(n) {
+  return '฿' + Math.round(Number(n || 0)).toLocaleString('th-TH');
+}
+
+function getStProgressColor_(pct) {
+  const v = Number(pct || 0);
+  if (v >= 100) return 'bg-success';
+  if (v >= 70) return 'bg-warning';
+  return 'bg-danger';
+}
+
+function shiftSalesTargetMonth(delta) {
+  const picker = document.getElementById('stMonthPicker');
+  const cur = (picker && picker.value) || _ST_CURRENT_MONTH || getDefaultSalesTargetMonth_();
+  const parts = cur.split('-');
+  const dt = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1 + Number(delta || 0), 1);
+  const nextYm = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
+  if (picker) picker.value = nextYm;
+  loadSalesTargetDashboard(nextYm);
+}
+
+async function loadSalesTargetDashboard(forceYm) {
+  const picker = document.getElementById('stMonthPicker');
+  const ym = forceYm || (picker && picker.value) || _ST_CURRENT_MONTH || getDefaultSalesTargetMonth_();
+  _ST_CURRENT_MONTH = ym;
+  if (picker) picker.value = ym;
+
+  const tb = document.getElementById('stTableBody');
+  if (tb) tb.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังคำนวณเป้าขายและ KPI เดือน ' + esc(ym) + '...</td></tr>';
+
+  try {
+    const res = await callApi('getSalesTargetDashboard', { yearMonth: ym });
+    _ST_DATA = res || {};
+    _ST_CAN_MANAGE = Boolean(res && res.canManage);
+    renderSalesTargetDashboard_(res || {});
+  } catch (err) {
+    if (tb) tb.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">โหลดข้อมูลเป้าขายไม่สำเร็จ: ' + esc(err && err.message ? err.message : String(err)) + '</td></tr>';
+  }
+}
+
+function renderSalesTargetDashboard_(res) {
+  const sum = res.summary || {};
+  const canManage = Boolean(res.canManage);
+
+  const mgrWrap = document.getElementById('stManagerActions');
+  if (mgrWrap) mgrWrap.classList.toggle('d-none', !canManage);
+  document.querySelectorAll('.st-mgr-col').forEach(el => el.classList.toggle('d-none', !canManage));
+
+  const roleBadge = document.getElementById('stRoleBadge');
+  if (roleBadge) {
+    roleBadge.textContent = canManage ? 'สิทธิ์ผู้จัดการ (ตั้งเป้าได้)' : 'สิทธิ์ฝ่ายขาย (ดูเป้าของฉัน)';
+  }
+  const srcEl = document.getElementById('stDataSourceLabel');
+  if (srcEl) {
+    srcEl.textContent = 'แหล่งข้อมูลจริง: ' + (res.dataSourceLabel || '-') + (res.costBridgeConnected ? ' · เชื่อมต่อระบบต้นทุนแล้ว' : '');
+  }
+
+  // Card 1: Total
+  const totalPct = Number(sum.totalPct || 0);
+  const totalBarCls = getStProgressColor_(totalPct);
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('stSumTotalActual', fmtStBaht_(sum.totalActualThb));
+  setTxt('stSumTotalTarget', fmtStBaht_(sum.totalTargetThb));
+  setTxt('stSumRepsText', 'ตั้งเป้าแล้ว ' + (sum.repsWithTarget || 0) + '/' + (sum.repsTotal || 0) + ' คน');
+  setTxt('stSumRemainDaysText', sum.remainingDays > 0 ? ('เหลือ ' + sum.remainingDays + ' วัน') : 'ปิดเดือนแล้ว');
+  const totBadge = document.getElementById('stSumTotalPctBadge');
+  if (totBadge) {
+    totBadge.textContent = totalPct.toFixed(1) + '%';
+    totBadge.className = 'badge ' + totalBarCls;
+  }
+  const totBar = document.getElementById('stSumTotalBar');
+  if (totBar) {
+    totBar.style.width = Math.min(100, Math.max(0, totalPct)) + '%';
+    totBar.className = 'progress-bar ' + totalBarCls;
+  }
+
+  // Card 2: Film vs Trading
+  const filmPct = Number(sum.filmPct || 0);
+  const tradPct = Number(sum.tradingPct || 0);
+  setTxt('stSumFilmPct', filmPct.toFixed(1) + '%');
+  setTxt('stSumFilmText', fmtStBaht_(sum.filmActualThb) + ' / ' + fmtStBaht_(sum.filmTargetThb));
+  const fBar = document.getElementById('stSumFilmBar');
+  if (fBar) fBar.style.width = Math.min(100, Math.max(0, filmPct)) + '%';
+
+  setTxt('stSumTradingPct', tradPct.toFixed(1) + '%');
+  setTxt('stSumTradingText', fmtStBaht_(sum.tradingActualThb) + ' / ' + fmtStBaht_(sum.tradingTargetThb));
+  const tBar = document.getElementById('stSumTradingBar');
+  if (tBar) tBar.style.width = Math.min(100, Math.max(0, tradPct)) + '%';
+
+  // Card 3: GP%
+  const gpActual = sum.gpActualPct;
+  const gpTarget = Number(sum.gpTargetPct || 0);
+  setTxt('stSumGpActual', gpActual !== null && gpActual !== undefined ? (Number(gpActual).toFixed(2) + '%') : 'รอจับคู่ต้นทุน');
+  setTxt('stSumGpProfit', fmtStBaht_(sum.gpProfitThb));
+  const gpBadge = document.getElementById('stSumGpBadge');
+  if (gpBadge) {
+    gpBadge.textContent = gpTarget > 0 ? ('เป้า ≥ ' + gpTarget.toFixed(1) + '%') : 'ยังไม่ตั้งเป้า GP';
+    if (gpActual !== null && gpTarget > 0) {
+      gpBadge.className = 'badge ' + (gpActual >= gpTarget ? 'bg-success' : 'bg-danger');
+    } else {
+      gpBadge.className = 'badge bg-light text-dark border';
+    }
+  }
+
+  // Card 4: Win Rate
+  const winActual = sum.winRateActualPct;
+  setTxt('stSumWinActual', winActual !== null && winActual !== undefined ? (Number(winActual).toFixed(1) + '%') : '-');
+  setTxt('stSumWinBadge', (sum.qtWonCount || 0) + '/' + (sum.qtTotalCount || 0) + ' QT');
+  const wBar = document.getElementById('stSumWinBar');
+  if (wBar) wBar.style.width = Math.min(100, Math.max(0, Number(winActual || 0))) + '%';
+
+  renderSalesTargetTableRows_();
+}
+
+function renderSalesTargetTableRows_() {
+  const tb = document.getElementById('stTableBody');
+  if (!tb || !_ST_DATA) return;
+  const canManage = Boolean(_ST_DATA.canManage);
+  const q = String((document.getElementById('stRepSearch') && document.getElementById('stRepSearch').value) || '').trim().toLowerCase();
+  const rows = (_ST_DATA.rows || []).filter(r => {
+    if (!q) return true;
+    return String(r.salesName || '').toLowerCase().includes(q)
+      || String(r.salesCode || '').toLowerCase().includes(q)
+      || String(r.salesUsername || '').toLowerCase().includes(q);
+  });
+
+  if (!rows.length) {
+    tb.innerHTML = '<tr><td colspan="' + (canManage ? 8 : 7) + '" class="text-center text-muted py-4">ไม่พบข้อมูลพนักงานขายในเดือนนี้</td></tr>';
+    return;
+  }
+
+  tb.innerHTML = rows.map(r => {
+    const totCls = getStProgressColor_(r.totalPct);
+    const filmCls = getStProgressColor_(r.filmPct);
+    const tradCls = getStProgressColor_(r.tradingPct);
+    const gpStr = r.gpActualPct !== null && r.gpActualPct !== undefined
+      ? ('<span class="fw-bold ' + (r.gpTargetPct > 0 && r.gpActualPct < r.gpTargetPct ? 'text-danger' : 'text-success') + '">' + Number(r.gpActualPct).toFixed(2) + '%</span>')
+      : '<span class="text-muted">-</span>';
+    const gpSub = r.gpTargetPct > 0 ? ('<div class="text-muted" style="font-size:0.75rem;">เป้า ' + r.gpTargetPct + '% (' + r.gpMatchedCount + ' บิล)</div>') : ('<div class="text-muted" style="font-size:0.75rem;">' + r.gpMatchedCount + ' บิล</div>');
+
+    const winStr = r.winRateActualPct !== null && r.winRateActualPct !== undefined
+      ? ('<span class="fw-bold ' + (r.winRateTargetPct > 0 && r.winRateActualPct < r.winRateTargetPct ? 'text-warning' : 'text-primary') + '">' + Number(r.winRateActualPct).toFixed(1) + '%</span>')
+      : '<span class="text-muted">-</span>';
+    const winSub = '<div class="text-muted" style="font-size:0.75rem;">' + r.qtWonCount + '/' + r.qtTotalCount + ' QT' + (r.winRateTargetPct > 0 ? (' · เป้า ' + r.winRateTargetPct + '%') : '') + '</div>';
+
+    const gapHtml = r.totalTargetThb > 0
+      ? (r.remainingGapThb > 0
+        ? ('<div class="fw-bold text-danger">' + fmtStBaht_(r.remainingGapThb) + '</div>' + (r.dailyPaceNeededThb > 0 ? ('<div class="text-muted" style="font-size:0.75rem;">เฉลี่ย ' + fmtStBaht_(r.dailyPaceNeededThb) + '/วัน</div>') : ''))
+        : '<span class="badge bg-success"><i class="bi bi-check-lg me-1"></i>ทะลุเป้าแล้ว!</span>')
+      : '<span class="text-muted">ยังไม่ตั้งเป้า</span>';
+
+    const mgrCell = canManage
+      ? `<td class="text-end st-mgr-col">
+          <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" onclick="openSalesTargetModal('${esc(r.salesKey)}')" title="ตั้ง/แก้ไขเป้า"><i class="bi bi-pencil-square me-1"></i>${r.hasTarget ? 'แก้เป้า' : 'ตั้งเป้า'}</button>
+          ${r.hasTarget ? `<button type="button" class="btn btn-xs btn-outline-danger py-0 px-1 ms-1" onclick="deleteSalesTargetRow('${esc(r.targetId)}','${esc(r.salesName)}')" title="ลบเป้า"><i class="bi bi-trash"></i></button>` : ''}
+        </td>`
+      : '';
+
+    return `<tr>
+      <td>
+        <div class="fw-bold text-dark">${esc(r.salesName)}</div>
+        <div class="text-muted" style="font-size:0.75rem;">${r.salesCode ? ('รหัส ' + esc(r.salesCode) + ' · ') : ''}ลูกค้า ${r.customerCount} ราย (เปิดบิล ${r.activeCustomerCount})</div>
+        ${r.notes ? `<div class="text-info" style="font-size:0.73rem;"><i class="bi bi-sticky me-1"></i>${esc(r.notes)}</div>` : ''}
+      </td>
+      <td>
+        <div class="d-flex justify-content-between mb-1">
+          <span class="fw-bold">${fmtStBaht_(r.totalActualThb)}</span>
+          <span class="badge ${totCls}">${r.totalTargetThb > 0 ? (r.totalPct.toFixed(1) + '%') : 'ไม่ตั้งเป้า'}</span>
+        </div>
+        <div class="progress mb-1" style="height:7px;border-radius:99px;"><div class="progress-bar ${totCls}" style="width:${Math.min(100, r.totalPct)}%"></div></div>
+        <div class="text-muted" style="font-size:0.75rem;">เป้า: ${fmtStBaht_(r.totalTargetThb)}</div>
+      </td>
+      <td>
+        <div class="d-flex justify-content-between mb-1">
+          <span class="fw-semibold text-primary">${fmtStBaht_(r.filmActualThb)}</span>
+          <span class="fw-bold" style="font-size:0.75rem;">${r.filmTargetThb > 0 ? (r.filmPct.toFixed(0) + '%') : '-'}</span>
+        </div>
+        <div class="progress mb-1" style="height:6px;border-radius:99px;"><div class="progress-bar ${filmCls}" style="width:${Math.min(100, r.filmPct)}%"></div></div>
+        <div class="text-muted" style="font-size:0.75rem;">เป้า: ${fmtStBaht_(r.filmTargetThb)}</div>
+      </td>
+      <td>
+        <div class="d-flex justify-content-between mb-1">
+          <span class="fw-semibold text-success">${fmtStBaht_(r.tradingActualThb)}</span>
+          <span class="fw-bold" style="font-size:0.75rem;">${r.tradingTargetThb > 0 ? (r.tradingPct.toFixed(0) + '%') : '-'}</span>
+        </div>
+        <div class="progress mb-1" style="height:6px;border-radius:99px;"><div class="progress-bar ${tradCls}" style="width:${Math.min(100, r.tradingPct)}%"></div></div>
+        <div class="text-muted" style="font-size:0.75rem;">เป้า: ${fmtStBaht_(r.tradingTargetThb)}</div>
+      </td>
+      <td class="text-center">${gpStr}${gpSub}</td>
+      <td class="text-center">${winStr}${winSub}</td>
+      <td class="text-end">${gapHtml}</td>
+      ${mgrCell}
+    </tr>`;
+  }).join('');
+}
+
+function recalcSalesTargetModalTotal() {
+  const f = Number(document.getElementById('stFormFilmTarget')?.value || 0) || 0;
+  const t = Number(document.getElementById('stFormTradingTarget')?.value || 0) || 0;
+  const el = document.getElementById('stFormTotalPreview');
+  if (el) el.textContent = fmtStBaht_(f + t);
+}
+
+function openSalesTargetModal(salesKey) {
+  if (!_ST_CAN_MANAGE) {
+    return Swal.fire('ไม่มีสิทธิ์ตั้งเป้า', 'เฉพาะผู้จัดการฝ่ายขาย / ผู้บริหาร / Admin เท่านั้นที่ตั้งเป้าขายได้', 'warning');
+  }
+  const roster = (_ST_DATA && _ST_DATA.salesRoster) || [];
+  const rows = (_ST_DATA && _ST_DATA.rows) || [];
+  const sel = document.getElementById('stFormSalesSelect');
+  if (sel) {
+    sel.innerHTML = roster.map(r => `<option value="${esc(r.salesKey)}">${esc(r.salesName)}${r.salesCode ? (' (' + esc(r.salesCode) + ')') : ''}</option>`).join('');
+    if (salesKey) sel.value = salesKey;
+  }
+  const ymEl = document.getElementById('stFormMonth');
+  if (ymEl) ymEl.value = _ST_CURRENT_MONTH || getDefaultSalesTargetMonth_();
+
+  const existing = rows.find(r => r.salesKey === (salesKey || (sel && sel.value)));
+  document.getElementById('stFormFilmTarget').value = existing && existing.hasTarget ? existing.filmTargetThb : '';
+  document.getElementById('stFormTradingTarget').value = existing && existing.hasTarget ? existing.tradingTargetThb : '';
+  document.getElementById('stFormGpTarget').value = existing && existing.hasTarget ? existing.gpTargetPct : 20;
+  document.getElementById('stFormWinTarget').value = existing && existing.hasTarget ? existing.winRateTargetPct : 40;
+  document.getElementById('stFormNotes').value = existing && existing.notes ? existing.notes : '';
+  recalcSalesTargetModalTotal();
+
+  const modalEl = document.getElementById('modalSalesTargetForm');
+  if (modalEl) {
+    if (modalEl.parentNode !== document.body) document.body.appendChild(modalEl);
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+}
+
+async function submitSalesTargetForm() {
+  if (!_ST_CAN_MANAGE) return;
+  const ym = String(document.getElementById('stFormMonth')?.value || '').trim();
+  const salesKey = String(document.getElementById('stFormSalesSelect')?.value || '').trim();
+  if (!ym || !salesKey) {
+    return Swal.fire('ข้อมูลไม่ครบ', 'กรุณาเลือกเดือนเป้าหมายและพนักงานขาย', 'warning');
+  }
+  const roster = (_ST_DATA && _ST_DATA.salesRoster) || [];
+  const rep = roster.find(r => r.salesKey === salesKey) || {};
+  const payload = {
+    yearMonth: ym,
+    salesKey: salesKey,
+    salesUsername: rep.salesUsername || '',
+    salesCode: rep.salesCode || '',
+    salesName: rep.salesName || salesKey,
+    filmTargetThb: Number(document.getElementById('stFormFilmTarget')?.value || 0) || 0,
+    tradingTargetThb: Number(document.getElementById('stFormTradingTarget')?.value || 0) || 0,
+    gpTargetPct: Number(document.getElementById('stFormGpTarget')?.value || 0) || 0,
+    winRateTargetPct: Number(document.getElementById('stFormWinTarget')?.value || 0) || 0,
+    notes: String(document.getElementById('stFormNotes')?.value || '').trim()
+  };
+
+  const btn = document.getElementById('btnSaveSalesTarget');
+  if (btn) btn.disabled = true;
+  try {
+    await callApi('saveSalesTarget', payload);
+    const modalEl = document.getElementById('modalSalesTargetForm');
+    if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    Swal.fire({ icon: 'success', title: 'บันทึกเป้าขายเรียบร้อย', timer: 1400, showConfirmButton: false });
+    loadSalesTargetDashboard(ym);
+  } catch (err) {
+    Swal.fire('บันทึกไม่สำเร็จ', (err && err.message) ? err.message : String(err), 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteSalesTargetRow(targetId, salesName) {
+  if (!_ST_CAN_MANAGE || !targetId) return;
+  const cf = await Swal.fire({
+    icon: 'warning',
+    title: 'ยืนยันลบเป้าขาย?',
+    text: 'ต้องการลบเป้าขายของ ' + salesName + ' ในเดือน ' + _ST_CURRENT_MONTH + ' ใช่หรือไม่?',
+    showCancelButton: true,
+    confirmButtonText: 'ลบเป้าหมาย',
+    cancelButtonText: 'ยกเลิก',
+    confirmButtonColor: '#dc2626'
+  });
+  if (!cf.isConfirmed) return;
+  try {
+    await callApi('deleteSalesTarget', { targetId: targetId });
+    Swal.fire({ icon: 'success', title: 'ลบเป้าขายแล้ว', timer: 1200, showConfirmButton: false });
+    loadSalesTargetDashboard(_ST_CURRENT_MONTH);
+  } catch (err) {
+    Swal.fire('ลบไม่สำเร็จ', (err && err.message) ? err.message : String(err), 'error');
+  }
+}
+
+async function copySalesTargetsPrevMonth() {
+  if (!_ST_CAN_MANAGE) return;
+  const ym = _ST_CURRENT_MONTH || getDefaultSalesTargetMonth_();
+  try {
+    const res = await callApi('copySalesTargetsFromPrevMonth', { yearMonth: ym });
+    if (res && res.copiedCount > 0) {
+      Swal.fire('คัดลอกเป้าสำเร็จ', 'คัดลอกเป้าจากเดือน ' + res.prevYearMonth + ' มายัง ' + ym + ' จำนวน ' + res.copiedCount + ' คน', 'success');
+      loadSalesTargetDashboard(ym);
+    } else {
+      Swal.fire('ไม่มีรายการคัดลอก', (res && res.message) || 'ทุกคนในเดือนนี้มีเป้าอยู่แล้ว หรือเดือนก่อนยังไม่มีเป้า', 'info');
+    }
+  } catch (err) {
+    Swal.fire('คัดลอกไม่สำเร็จ', (err && err.message) ? err.message : String(err), 'error');
+  }
 }
 </script>
 </body>

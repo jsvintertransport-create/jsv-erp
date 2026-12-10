@@ -379,6 +379,22 @@ function apiCall(action, payload, sessionToken) {
         requirePermission_(user, 'SALES_ORDER', 'EDIT');
         data = deleteQuotation_(user, payload || {});
         break;
+      case 'getSalesTargetDashboard':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        data = getSalesTargetDashboard_(user, payload || {});
+        break;
+      case 'saveSalesTarget':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        data = saveSalesTarget_(user, payload || {});
+        break;
+      case 'deleteSalesTarget':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        data = deleteSalesTarget_(user, payload || {});
+        break;
+      case 'copySalesTargetsFromPrevMonth':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        data = copySalesTargetsFromPrevMonth_(user, payload || {});
+        break;
       case 'getSalesOrders':
         requirePermission_(user, 'SALES_ORDER', 'VIEW');
         data = readOrComputeViewCache_('SO', user, payload || {}, 120, function() {
@@ -13770,6 +13786,676 @@ function syncExpressARInvoicesBatch_(items, sourceTag) {
     invalidateProdCacheVersion_();
     writeAudit_(actor, 'SYSTEM', 'AR_SYNC', 'SYNC_EXPRESS_AR', 'ExpressARInvoices', actor, '', 'ซิงก์บิลลูกหนี้ Express ' + list.length + ' ใบ (อัปเดต ' + updatedCount + ', เพิ่มใหม่ ' + insertedCount + ')');
     return { totalParsed: list.length, insertedCount: insertedCount, updatedCount: updatedCount };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// [ZONE: SALES TARGET & KPI DASHBOARD (MANAGER-SET TARGETS + EXPRESS/COSTING KPI)]
+// ============================================================================
+const SALES_TARGET_HEADERS_ = [
+  'TargetID', 'YearMonth', 'SalesKey', 'SalesUsername', 'SalesCode', 'SalesName',
+  'FilmTargetThb', 'TradingTargetThb', 'TotalTargetThb', 'GpTargetPct', 'WinRateTargetPct',
+  'Notes', 'CreatedBy', 'CreatedAt', 'UpdatedBy', 'UpdatedAt'
+];
+
+function ensureSalesTargetsSheet_() {
+  const ss = getDb_();
+  let ws = ss.getSheetByName('SalesTargets');
+  if (!ws) {
+    ws = ss.insertSheet('SalesTargets');
+    ws.appendRow(SALES_TARGET_HEADERS_);
+    ws.setFrozenRows(1);
+  } else {
+    ensureSheetColumns_('SalesTargets', SALES_TARGET_HEADERS_);
+  }
+  return ws;
+}
+
+function parseAnyDateToYearMonth_(val) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    let y = val.getFullYear();
+    if (y > 2400) y -= 543;
+    return y + '-' + String(val.getMonth() + 1).padStart(2, '0');
+  }
+  const s = String(val || '').replace(/^'+/, '').trim();
+  if (!s) return '';
+  const iso = s.match(/^(\d{4})-(\d{1,2})/);
+  if (iso) {
+    let y = parseInt(iso[1], 10);
+    if (y > 2400) y -= 543;
+    return y + '-' + String(parseInt(iso[2], 10)).padStart(2, '0');
+  }
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (dmy) {
+    let y = parseInt(dmy[3], 10);
+    if (y < 100) y += 2500;
+    if (y > 2400) y -= 543;
+    return y + '-' + String(parseInt(dmy[2], 10)).padStart(2, '0');
+  }
+  return '';
+}
+
+function normalizeTargetCustName_(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/บริษัท|จำกัด|\(มหาชน\)|ห้างหุ้นส่วนจำกัด|หจก\.?|บจก\.?|co\.?,?\s*ltd\.?|ltd\.?/gi, '')
+    .replace(/[\s\.\-\(\)\/]+/g, '')
+    .trim();
+}
+
+function fetchCostingSalesKpiBridge_(yearMonth) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL;
+    if (!costingUrl) return { ok: false, allocations: [], pendingFilm: [] };
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const resp = UrlFetchApp.fetch(costingUrl, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({
+        action: 'getSalesKpiBridge',
+        authToken: secret,
+        sourceSystem: 'JSV_PRODUCTION',
+        payload: { yearMonth: yearMonth }
+      }),
+      muteHttpExceptions: true
+    });
+    const code = resp.getResponseCode();
+    if (code >= 200 && code < 300) {
+      const parsed = JSON.parse(resp.getContentText() || '{}');
+      if (parsed && parsed.success) {
+        return {
+          ok: true,
+          allocations: Array.isArray(parsed.allocations) ? parsed.allocations : [],
+          pendingFilm: Array.isArray(parsed.pendingFilm) ? parsed.pendingFilm : []
+        };
+      }
+    }
+  } catch (e) {}
+  return { ok: false, allocations: [], pendingFilm: [] };
+}
+
+function buildSalesRosterAndCustomerMap_() {
+  const users = readSheetObjects_('Users');
+  const customers = readSheetObjects_('Customers');
+  const assigns = readSheetObjects_('CustomerAssignments');
+  const targets = (getDb_().getSheetByName('SalesTargets')) ? readSheetObjects_('SalesTargets') : [];
+
+  const rosterByKey = {};
+  const aliasToKey = {};
+
+  function regAlias(alias, key) {
+    const a = String(alias || '').trim().toLowerCase();
+    if (a && a !== '-' && !aliasToKey[a]) aliasToKey[a] = key;
+  }
+
+  function upsertRep(info) {
+    const uname = String(info.username || '').trim();
+    const scode = String(info.salesCode || '').trim();
+    const sname = String(info.salesName || '').trim();
+    const rawKey = (uname || scode || sname).toLowerCase();
+    if (!rawKey || rawKey === '-') return null;
+
+    let existingKey = aliasToKey[uname.toLowerCase()] || aliasToKey[scode.toLowerCase()] || aliasToKey[sname.toLowerCase()] || null;
+    if (!existingKey) {
+      existingKey = rawKey;
+      rosterByKey[existingKey] = {
+        salesKey: existingKey,
+        salesUsername: uname,
+        salesCode: scode,
+        salesName: sname || uname || scode,
+        roleCode: String(info.roleCode || 'SALES').toUpperCase(),
+        customerCount: 0
+      };
+    } else {
+      const rep = rosterByKey[existingKey];
+      if (!rep.salesUsername && uname) rep.salesUsername = uname;
+      if (!rep.salesCode && scode) rep.salesCode = scode;
+      if ((!rep.salesName || rep.salesName === rep.salesCode || rep.salesName === rep.salesUsername) && sname) rep.salesName = sname;
+    }
+    regAlias(uname, existingKey);
+    regAlias(scode, existingKey);
+    regAlias(sname, existingKey);
+    if (scode && /^\d{1,4}$/.test(scode)) {
+      regAlias(scode.padStart(3, '0'), existingKey);
+      regAlias(String(parseInt(scode, 10)), existingKey);
+    }
+    return existingKey;
+  }
+
+  users.forEach(function(u) {
+    const role = String(u.RoleCode || '').trim().toUpperCase();
+    const active = u.IsActive !== false && String(u.Status || 'ACTIVE').toUpperCase() !== 'INACTIVE';
+    if (!active) return;
+    if (role === 'SALES' || role === 'SALES_MGR') {
+      upsertRep({
+        username: u.Username || '',
+        salesCode: u.SalesCode || '',
+        salesName: u.FullName || u.DisplayName || u.Username || '',
+        roleCode: role
+      });
+    }
+  });
+
+  const custIdToKey = {};
+  const expCodeToKey = {};
+  const custNameToKey = {};
+
+  assigns.forEach(function(a) {
+    if (a.IsActive === false) return;
+    const key = upsertRep({
+      username: a.SalesUsername || '',
+      salesCode: a.SalesCode || '',
+      salesName: a.SalesName || a.SalesOwner || ''
+    });
+    if (key && a.CustomerID) custIdToKey[String(a.CustomerID)] = key;
+  });
+
+  customers.forEach(function(c) {
+    if (c.IsActive === false || String(c.Status || 'ACTIVE').toUpperCase() === 'INACTIVE') return;
+    const cid = String(c.CustomerID || '').trim();
+    let key = custIdToKey[cid] || null;
+    if (!key) {
+      const ownerUname = String(c.AssignedSalesUsername || '').trim();
+      const ownerCode = String(c.SalesCode || c.OwnerCode || '').trim();
+      const ownerName = String(c.SalesName || c.SalesOwner || c.SourceSalesOwner || '').trim();
+      if (ownerUname || ownerCode || ownerName) {
+        key = upsertRep({ username: ownerUname, salesCode: ownerCode, salesName: ownerName });
+      }
+    }
+    if (key) {
+      if (cid) custIdToKey[cid] = key;
+      const rawEc = String(c.ExpressCode || '').trim();
+      if (rawEc) {
+        expCodeToKey[rawEc] = key;
+        if (/^\d{1,4}$/.test(rawEc)) expCodeToKey[rawEc.padStart(4, '0')] = key;
+      }
+      const normName = normalizeTargetCustName_(c.CustomerName);
+      if (normName) custNameToKey[normName] = key;
+      if (rosterByKey[key]) rosterByKey[key].customerCount++;
+    }
+  });
+
+  targets.forEach(function(t) {
+    upsertRep({
+      username: t.SalesUsername || '',
+      salesCode: t.SalesCode || '',
+      salesName: t.SalesName || t.SalesKey || ''
+    });
+  });
+
+  return { rosterByKey: rosterByKey, aliasToKey: aliasToKey, custIdToKey: custIdToKey, expCodeToKey: expCodeToKey, custNameToKey: custNameToKey };
+}
+
+function resolveUserSalesKey_(user, aliasToKey) {
+  const candidates = [user.Username, user.SalesCode, user.FullName, user.DisplayName];
+  for (let i = 0; i < candidates.length; i++) {
+    const a = String(candidates[i] || '').trim().toLowerCase();
+    if (a && aliasToKey[a]) return aliasToKey[a];
+  }
+  return String(user.Username || user.SalesCode || '').trim().toLowerCase();
+}
+
+function getSalesTargetDashboard_(user, params) {
+  ensureSalesTargetsSheet_();
+  const role = String((user && user.RoleCode) || '').trim().toUpperCase();
+  const canManage = ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].indexOf(role) !== -1;
+
+  const now = new Date();
+  const defaultYm = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  const yearMonth = /^\d{4}-\d{2}$/.test(String((params && params.yearMonth) || '').trim())
+    ? String(params.yearMonth).trim()
+    : defaultYm;
+
+  const ctx = buildSalesRosterAndCustomerMap_();
+  const rosterByKey = ctx.rosterByKey;
+  const aliasToKey = ctx.aliasToKey;
+
+  const targetRows = readSheetObjects_('SalesTargets').filter(function(t) {
+    return String(t.YearMonth || '').trim() === yearMonth;
+  });
+  const targetByKey = {};
+  targetRows.forEach(function(t) {
+    const k = aliasToKey[String(t.SalesUsername || '').trim().toLowerCase()]
+      || aliasToKey[String(t.SalesCode || '').trim().toLowerCase()]
+      || aliasToKey[String(t.SalesKey || '').trim().toLowerCase()]
+      || String(t.SalesKey || '').trim().toLowerCase();
+    if (k) targetByKey[k] = t;
+  });
+
+  // Metrics bucket per salesKey
+  const metrics = {};
+  function getBucket(key) {
+    const k = key || '__unassigned__';
+    if (!metrics[k]) {
+      metrics[k] = {
+        expressTotalThb: 0,
+        expressInvoiceCount: 0,
+        costFilmThb: 0,
+        gpMatchedSalesThb: 0,
+        gpProfitThb: 0,
+        gpMatchedCount: 0,
+        soApprovedThb: 0,
+        soApprovedCount: 0,
+        qtTotalCount: 0,
+        qtWonCount: 0,
+        qtValueThb: 0,
+        activeCustomers: {}
+      };
+    }
+    return metrics[k];
+  }
+
+  function resolveCustSalesKey(custId, expCode, custName) {
+    if (custId && ctx.custIdToKey[String(custId).trim()]) return ctx.custIdToKey[String(custId).trim()];
+    const ec = String(expCode || '').trim();
+    if (ec) {
+      if (ctx.expCodeToKey[ec]) return ctx.expCodeToKey[ec];
+      if (/^\d{1,4}$/.test(ec) && ctx.expCodeToKey[ec.padStart(4, '0')]) return ctx.expCodeToKey[ec.padStart(4, '0')];
+    }
+    const nn = normalizeTargetCustName_(custName);
+    if (nn && ctx.custNameToKey[nn]) return ctx.custNameToKey[nn];
+    return '__unassigned__';
+  }
+
+  // 1) Express AR Invoices (Total actual billed sales)
+  const ss = getDb_();
+  let hasExpressAr = false;
+  if (ss && ss.getSheetByName('ExpressARInvoices')) {
+    const arRows = readSheetObjects_('ExpressARInvoices');
+    arRows.forEach(function(inv) {
+      const st = String(inv.Status || '').trim().toUpperCase();
+      if (st === 'VOID' || st === 'CANCELLED') return;
+      const ym = parseAnyDateToYearMonth_(inv.InvoiceDate || inv.DOCDAT);
+      if (ym !== yearMonth) return;
+      const amt = Number(inv.TotalAmount || 0) || 0;
+      if (amt <= 0) return;
+      hasExpressAr = true;
+      const sk = resolveCustSalesKey(inv.CustomerID, inv.ExpressCode, inv.CustomerName);
+      const b = getBucket(sk);
+      b.expressTotalThb += amt;
+      b.expressInvoiceCount++;
+      const cKey = String(inv.ExpressCode || inv.CustomerID || '').trim();
+      if (cKey) b.activeCustomers[cKey] = true;
+    });
+  }
+
+  // 2) Costing Bridge (Film Actual Sales + Real GP%)
+  const costBridge = fetchCostingSalesKpiBridge_(yearMonth);
+  const seenCostInv = {};
+  (costBridge.allocations || []).forEach(function(a) {
+    const sk = resolveCustSalesKey('', a.customer_code, a.customer_name);
+    const b = getBucket(sk);
+    const salesVal = Number(a.net_sales_thb || 0) || 0;
+    const gpVal = Number(a.gross_profit_thb || 0) || 0;
+    b.costFilmThb += salesVal;
+    if (salesVal > 0) {
+      b.gpMatchedSalesThb += salesVal;
+      b.gpProfitThb += gpVal;
+      b.gpMatchedCount++;
+    }
+    if (a.invoice_no) seenCostInv[String(a.invoice_no).trim().toUpperCase()] = true;
+    if (a.customer_code || a.customer_name) b.activeCustomers[String(a.customer_code || normalizeTargetCustName_(a.customer_name))] = true;
+  });
+  (costBridge.pendingFilm || []).forEach(function(p) {
+    const sk = resolveCustSalesKey('', '', p.customer_name);
+    const b = getBucket(sk);
+    const salesVal = Number(p.net_sales_thb || 0) || 0;
+    b.costFilmThb += salesVal;
+    if (p.customer_name) b.activeCustomers[normalizeTargetCustName_(p.customer_name)] = true;
+  });
+
+  // 3) MES Approved SalesOrders (Film pipeline / fallback when Express AR hasn't billed yet)
+  const soRows = readSheetObjects_('SalesOrders');
+  soRows.forEach(function(o) {
+    if (String(o.ApprovalStatus || '').toUpperCase() !== 'APPROVED') return;
+    const st = String(o.Status || '').toUpperCase();
+    if (st === 'CANCELLED' || st === 'VOID') return;
+    const ym = parseAnyDateToYearMonth_(o.OrderDate || o.CreatedAt);
+    if (ym !== yearMonth) return;
+    let sk = aliasToKey[String(o.SalesUsername || o.CreatedBy || '').trim().toLowerCase()]
+      || aliasToKey[String(o.SalesCode || '').trim().toLowerCase()]
+      || resolveCustSalesKey(o.CustomerID, o.ExpressCode || o.CustomerCode, o.CustomerName);
+    const b = getBucket(sk);
+    const amt = Number(o.TotalAmount || 0) || 0;
+    b.soApprovedThb += amt;
+    b.soApprovedCount++;
+    if (o.CustomerID || o.CustomerName) b.activeCustomers[String(o.CustomerID || normalizeTargetCustName_(o.CustomerName))] = true;
+  });
+
+  // 4) Quotations -> Win Rate %
+  if (ss && ss.getSheetByName('Quotations')) {
+    const qtRows = readSheetObjects_('Quotations');
+    qtRows.forEach(function(q) {
+      const st = String(q.Status || '').toUpperCase();
+      if (st === 'CANCELLED' || st === 'DELETED' || st === 'VOID') return;
+      const ym = parseAnyDateToYearMonth_(q.QuoteDate || q.CreatedAt);
+      if (ym !== yearMonth) return;
+      let sk = aliasToKey[String(q.SalesUsername || q.CreatedBy || '').trim().toLowerCase()]
+        || aliasToKey[String(q.SalesFullName || '').trim().toLowerCase()]
+        || resolveCustSalesKey(q.CustomerID, q.CustomerCode, q.CustomerName);
+      const b = getBucket(sk);
+      b.qtTotalCount++;
+      b.qtValueThb += Number(q.GrandTotal || q.AfterDiscount || q.Subtotal || 0) || 0;
+      const isWon = Boolean(String(q.ConvertedSOID || '').trim())
+        || Boolean(String(q.CustomerAcceptedAt || '').trim())
+        || String(q.WorkflowStage || '').toUpperCase() === 'CONVERTED'
+        || String(q.ApprovalStatus || '').toUpperCase() === 'APPROVED';
+      if (isWon) b.qtWonCount++;
+    });
+  }
+
+  // Remaining days in month for daily pace calculation
+  const ymParts = yearMonth.split('-');
+  const yr = parseInt(ymParts[0], 10);
+  const mo = parseInt(ymParts[1], 10);
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const isCurrentMonth = (yr === now.getFullYear() && mo === (now.getMonth() + 1));
+  const remainingDays = isCurrentMonth ? Math.max(1, daysInMonth - now.getDate() + 1) : (new Date(yr, mo - 1, 1) > now ? daysInMonth : 0);
+
+  const myKey = resolveUserSalesKey_(user, aliasToKey);
+  const keysToShow = Object.keys(rosterByKey).filter(function(k) {
+    if (canManage) return true;
+    return k === myKey;
+  });
+  if (!canManage && keysToShow.length === 0 && myKey) {
+    rosterByKey[myKey] = {
+      salesKey: myKey,
+      salesUsername: user.Username || '',
+      salesCode: user.SalesCode || '',
+      salesName: user.FullName || user.Username || myKey,
+      roleCode: role,
+      customerCount: 0
+    };
+    keysToShow.push(myKey);
+  }
+
+  const rows = keysToShow.map(function(k) {
+    const rep = rosterByKey[k];
+    const t = targetByKey[k] || null;
+    const b = metrics[k] || getBucket(k);
+
+    const filmTarget = t ? (Number(t.FilmTargetThb || 0) || 0) : 0;
+    const tradingTarget = t ? (Number(t.TradingTargetThb || 0) || 0) : 0;
+    const totalTarget = t ? (Number(t.TotalTargetThb || (filmTarget + tradingTarget)) || 0) : 0;
+    const gpTargetPct = t ? (Number(t.GpTargetPct || 0) || 0) : 0;
+    const winRateTargetPct = t ? (Number(t.WinRateTargetPct || 0) || 0) : 0;
+
+    // Film actual prefers Costing (Express STCRD stretch film); fallback to MES Approved SO when Costing has 0
+    const filmActual = b.costFilmThb > 0 ? b.costFilmThb : b.soApprovedThb;
+    const totalActual = b.expressTotalThb > 0 ? Math.max(b.expressTotalThb, filmActual) : filmActual;
+    const tradingActual = b.expressTotalThb > 0 ? Math.max(0, b.expressTotalThb - b.costFilmThb) : 0;
+
+    const totalPct = totalTarget > 0 ? Number(((totalActual / totalTarget) * 100).toFixed(1)) : 0;
+    const filmPct = filmTarget > 0 ? Number(((filmActual / filmTarget) * 100).toFixed(1)) : 0;
+    const tradingPct = tradingTarget > 0 ? Number(((tradingActual / tradingTarget) * 100).toFixed(1)) : 0;
+    const gpActualPct = b.gpMatchedSalesThb > 0 ? Number(((b.gpProfitThb / b.gpMatchedSalesThb) * 100).toFixed(2)) : null;
+    const winRateActualPct = b.qtTotalCount > 0 ? Number(((b.qtWonCount / b.qtTotalCount) * 100).toFixed(1)) : null;
+    const remainingGapThb = Math.max(0, Number((totalTarget - totalActual).toFixed(2)));
+    const dailyPaceNeededThb = (remainingDays > 0 && remainingGapThb > 0) ? Number((remainingGapThb / remainingDays).toFixed(2)) : 0;
+
+    return {
+      targetId: t ? String(t.TargetID || '') : '',
+      hasTarget: Boolean(t),
+      salesKey: k,
+      salesUsername: rep.salesUsername || '',
+      salesCode: rep.salesCode || '',
+      salesName: rep.salesName || rep.salesUsername || k,
+      customerCount: rep.customerCount || 0,
+      activeCustomerCount: Object.keys(b.activeCustomers || {}).length,
+      filmTargetThb: Number(filmTarget.toFixed(2)),
+      tradingTargetThb: Number(tradingTarget.toFixed(2)),
+      totalTargetThb: Number(totalTarget.toFixed(2)),
+      gpTargetPct: gpTargetPct,
+      winRateTargetPct: winRateTargetPct,
+      notes: t ? String(t.Notes || '') : '',
+      updatedBy: t ? String(t.UpdatedBy || '') : '',
+      updatedAt: t ? String(t.UpdatedAt || '') : '',
+      filmActualThb: Number(filmActual.toFixed(2)),
+      tradingActualThb: Number(tradingActual.toFixed(2)),
+      totalActualThb: Number(totalActual.toFixed(2)),
+      soApprovedThb: Number(b.soApprovedThb.toFixed(2)),
+      soApprovedCount: b.soApprovedCount,
+      expressInvoiceCount: b.expressInvoiceCount,
+      totalPct: totalPct,
+      filmPct: filmPct,
+      tradingPct: tradingPct,
+      gpActualPct: gpActualPct,
+      gpProfitThb: Number(b.gpProfitThb.toFixed(2)),
+      gpMatchedCount: b.gpMatchedCount,
+      qtTotalCount: b.qtTotalCount,
+      qtWonCount: b.qtWonCount,
+      winRateActualPct: winRateActualPct,
+      remainingGapThb: remainingGapThb,
+      dailyPaceNeededThb: dailyPaceNeededThb
+    };
+  });
+
+  rows.sort(function(a, b) {
+    if (b.totalTargetThb !== a.totalTargetThb) return b.totalTargetThb - a.totalTargetThb;
+    if (b.totalActualThb !== a.totalActualThb) return b.totalActualThb - a.totalActualThb;
+    return String(a.salesName || '').localeCompare(String(b.salesName || ''));
+  });
+
+  // Team/Scoped Summary
+  const sum = {
+    filmTargetThb: 0, tradingTargetThb: 0, totalTargetThb: 0,
+    filmActualThb: 0, tradingActualThb: 0, totalActualThb: 0,
+    gpProfitThb: 0, gpMatchedSalesThb: 0, gpTargetWeightedNum: 0, gpTargetWeightDen: 0,
+    qtTotalCount: 0, qtWonCount: 0,
+    repsWithTarget: 0, repsTotal: rows.length, remainingDays: remainingDays
+  };
+  rows.forEach(function(r) {
+    sum.filmTargetThb += r.filmTargetThb;
+    sum.tradingTargetThb += r.tradingTargetThb;
+    sum.totalTargetThb += r.totalTargetThb;
+    sum.filmActualThb += r.filmActualThb;
+    sum.tradingActualThb += r.tradingActualThb;
+    sum.totalActualThb += r.totalActualThb;
+    sum.gpProfitThb += r.gpProfitThb;
+    if (r.gpActualPct !== null && r.gpActualPct !== 0 && r.gpProfitThb !== 0) {
+      sum.gpMatchedSalesThb += (r.gpProfitThb / (r.gpActualPct / 100));
+    }
+    if (r.gpTargetPct > 0) {
+      const w = r.totalTargetThb > 0 ? r.totalTargetThb : 1;
+      sum.gpTargetWeightedNum += r.gpTargetPct * w;
+      sum.gpTargetWeightDen += w;
+    }
+    sum.qtTotalCount += r.qtTotalCount;
+    sum.qtWonCount += r.qtWonCount;
+    if (r.hasTarget) sum.repsWithTarget++;
+  });
+
+  const summary = {
+    filmTargetThb: Number(sum.filmTargetThb.toFixed(2)),
+    tradingTargetThb: Number(sum.tradingTargetThb.toFixed(2)),
+    totalTargetThb: Number(sum.totalTargetThb.toFixed(2)),
+    filmActualThb: Number(sum.filmActualThb.toFixed(2)),
+    tradingActualThb: Number(sum.tradingActualThb.toFixed(2)),
+    totalActualThb: Number(sum.totalActualThb.toFixed(2)),
+    totalPct: sum.totalTargetThb > 0 ? Number(((sum.totalActualThb / sum.totalTargetThb) * 100).toFixed(1)) : 0,
+    filmPct: sum.filmTargetThb > 0 ? Number(((sum.filmActualThb / sum.filmTargetThb) * 100).toFixed(1)) : 0,
+    tradingPct: sum.tradingTargetThb > 0 ? Number(((sum.tradingActualThb / sum.tradingTargetThb) * 100).toFixed(1)) : 0,
+    gpActualPct: sum.gpMatchedSalesThb > 0 ? Number(((sum.gpProfitThb / sum.gpMatchedSalesThb) * 100).toFixed(2)) : null,
+    gpTargetPct: sum.gpTargetWeightDen > 0 ? Number((sum.gpTargetWeightedNum / sum.gpTargetWeightDen).toFixed(1)) : 0,
+    gpProfitThb: Number(sum.gpProfitThb.toFixed(2)),
+    qtTotalCount: sum.qtTotalCount,
+    qtWonCount: sum.qtWonCount,
+    winRateActualPct: sum.qtTotalCount > 0 ? Number(((sum.qtWonCount / sum.qtTotalCount) * 100).toFixed(1)) : null,
+    repsWithTarget: sum.repsWithTarget,
+    repsTotal: sum.repsTotal,
+    remainingDays: sum.remainingDays
+  };
+
+  const salesRoster = Object.keys(rosterByKey).map(function(k) {
+    return rosterByKey[k];
+  }).sort(function(a, b) {
+    return String(a.salesName || '').localeCompare(String(b.salesName || ''));
+  });
+
+  const dataSourceLabel = (hasExpressAr || costBridge.ok)
+    ? 'Express AR + ต้นทุนฟิล์ม (Costing) + QT/SO'
+    : 'ใบสั่งขาย (SO) + ใบเสนอราคา (QT)';
+
+  return {
+    yearMonth: yearMonth,
+    canManage: canManage,
+    costBridgeConnected: Boolean(costBridge.ok),
+    hasExpressAr: hasExpressAr,
+    dataSourceLabel: dataSourceLabel,
+    summary: summary,
+    rows: rows,
+    salesRoster: canManage ? salesRoster : []
+  };
+}
+
+function saveSalesTarget_(user, payload) {
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  ensureSalesTargetsSheet_();
+  const ym = String((payload && payload.yearMonth) || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(ym)) {
+    throwAppError_('INVALID_INPUT', 'กรุณาระบุเดือนเป้าหมายในรูปแบบ YYYY-MM');
+  }
+  const salesKey = String((payload && (payload.salesKey || payload.salesUsername || payload.salesCode || payload.salesName)) || '').trim().toLowerCase();
+  if (!salesKey) {
+    throwAppError_('INVALID_INPUT', 'กรุณาเลือกพนักงานขาย');
+  }
+
+  const filmTarget = Math.max(0, Number(payload.filmTargetThb || 0) || 0);
+  const tradingTarget = Math.max(0, Number(payload.tradingTargetThb || 0) || 0);
+  const totalTarget = Number((filmTarget + tradingTarget).toFixed(2));
+  const gpTarget = Math.max(0, Math.min(100, Number(payload.gpTargetPct || 0) || 0));
+  const winRateTarget = Math.max(0, Math.min(100, Number(payload.winRateTargetPct || 0) || 0));
+  const notes = String(payload.notes || '').trim().slice(0, 300);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const existing = readSheetObjects_('SalesTargets', true);
+    const now = nowIso_();
+    const actor = String(user.Username || user.FullName || 'MANAGER');
+    const found = existing.find(function(r) {
+      return String(r.YearMonth || '').trim() === ym && String(r.SalesKey || '').trim().toLowerCase() === salesKey;
+    });
+
+    const rec = {
+      TargetID: found ? String(found.TargetID) : ('STG-' + ym.replace('-', '') + '-' + generateUuid_('').slice(-6).toUpperCase()),
+      YearMonth: ym,
+      SalesKey: salesKey,
+      SalesUsername: String(payload.salesUsername || (found && found.SalesUsername) || '').trim(),
+      SalesCode: String(payload.salesCode || (found && found.SalesCode) || '').trim(),
+      SalesName: String(payload.salesName || (found && found.SalesName) || salesKey).trim(),
+      FilmTargetThb: Number(filmTarget.toFixed(2)),
+      TradingTargetThb: Number(tradingTarget.toFixed(2)),
+      TotalTargetThb: totalTarget,
+      GpTargetPct: Number(gpTarget.toFixed(2)),
+      WinRateTargetPct: Number(winRateTarget.toFixed(1)),
+      Notes: notes,
+      CreatedBy: found ? String(found.CreatedBy || actor) : actor,
+      CreatedAt: found ? String(found.CreatedAt || now) : now,
+      UpdatedBy: actor,
+      UpdatedAt: now
+    };
+
+    if (found) {
+      updateRowObjectByKey_('SalesTargets', 'TargetID', found.TargetID, rec);
+    } else {
+      appendRowObject_('SalesTargets', rec);
+    }
+
+    invalidateSheetCache_('SalesTargets');
+    invalidateProdCacheVersion_();
+    writeAudit_(actor, user.RoleCode, 'SALES_TARGET', found ? 'UPDATE_SALES_TARGET' : 'CREATE_SALES_TARGET', 'SalesTargets', rec.TargetID, '',
+      'ตั้งเป้า ' + rec.SalesName + ' (' + ym + ') ฟิล์ม ฿' + filmTarget.toLocaleString() + ' + Trading ฿' + tradingTarget.toLocaleString() + ' | GP ' + gpTarget + '%');
+    return { saved: true, target: rec };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteSalesTarget_(user, payload) {
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  ensureSalesTargetsSheet_();
+  const targetId = String((payload && payload.targetId) || '').trim();
+  if (!targetId) throwAppError_('INVALID_INPUT', 'ไม่พบรหัสเป้าหมายที่ต้องการลบ');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = getDb_();
+    const ws = ss.getSheetByName('SalesTargets');
+    const all = readSheetObjects_('SalesTargets', true);
+    const found = all.find(function(r) { return String(r.TargetID || '') === targetId; });
+    if (!found) throwAppError_('NOT_FOUND', 'ไม่พบเป้าหมาย ' + targetId);
+    if (ws && found._rowIndex && found._rowIndex >= 2 && typeof ws.deleteRow === 'function') {
+      ws.deleteRow(found._rowIndex);
+    }
+    invalidateSheetCache_('SalesTargets');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'SALES_TARGET', 'DELETE_SALES_TARGET', 'SalesTargets', targetId, '',
+      'ลบเป้าขาย ' + (found.SalesName || found.SalesKey) + ' เดือน ' + found.YearMonth);
+    return { deleted: true, targetId: targetId };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function copySalesTargetsFromPrevMonth_(user, payload) {
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  ensureSalesTargetsSheet_();
+  const ym = String((payload && payload.yearMonth) || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(ym)) throwAppError_('INVALID_INPUT', 'รูปแบบเดือนไม่ถูกต้อง');
+  const parts = ym.split('-');
+  const prevDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 2, 1);
+  const prevYm = prevDate.getFullYear() + '-' + String(prevDate.getMonth() + 1).padStart(2, '0');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const all = readSheetObjects_('SalesTargets', true);
+    const prevRows = all.filter(function(r) { return String(r.YearMonth || '').trim() === prevYm; });
+    if (!prevRows.length) {
+      return { copiedCount: 0, prevYearMonth: prevYm, message: 'ไม่พบเป้าขายของเดือนก่อนหน้า (' + prevYm + ')' };
+    }
+    const curKeys = {};
+    all.forEach(function(r) {
+      if (String(r.YearMonth || '').trim() === ym) curKeys[String(r.SalesKey || '').trim().toLowerCase()] = true;
+    });
+    const now = nowIso_();
+    const actor = String(user.Username || 'MANAGER');
+    let copiedCount = 0;
+    prevRows.forEach(function(p) {
+      const sk = String(p.SalesKey || '').trim().toLowerCase();
+      if (!sk || curKeys[sk]) return;
+      appendRowObject_('SalesTargets', {
+        TargetID: 'STG-' + ym.replace('-', '') + '-' + generateUuid_('').slice(-6).toUpperCase(),
+        YearMonth: ym,
+        SalesKey: sk,
+        SalesUsername: p.SalesUsername || '',
+        SalesCode: p.SalesCode || '',
+        SalesName: p.SalesName || sk,
+        FilmTargetThb: Number(p.FilmTargetThb || 0) || 0,
+        TradingTargetThb: Number(p.TradingTargetThb || 0) || 0,
+        TotalTargetThb: Number(p.TotalTargetThb || 0) || 0,
+        GpTargetPct: Number(p.GpTargetPct || 0) || 0,
+        WinRateTargetPct: Number(p.WinRateTargetPct || 0) || 0,
+        Notes: p.Notes || ('คัดลอกจาก ' + prevYm),
+        CreatedBy: actor,
+        CreatedAt: now,
+        UpdatedBy: actor,
+        UpdatedAt: now
+      });
+      copiedCount++;
+    });
+    if (copiedCount > 0) {
+      invalidateSheetCache_('SalesTargets');
+      invalidateProdCacheVersion_();
+      writeAudit_(actor, user.RoleCode, 'SALES_TARGET', 'COPY_PREV_MONTH', 'SalesTargets', ym, '',
+        'คัดลอกเป้าขายจาก ' + prevYm + ' มายัง ' + ym + ' จำนวน ' + copiedCount + ' คน');
+    }
+    return { copiedCount: copiedCount, prevYearMonth: prevYm };
   } finally {
     lock.releaseLock();
   }
