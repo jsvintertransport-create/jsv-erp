@@ -16,34 +16,63 @@
  *   node express-bridge/sync_cost_sttrn_artrn_readonly.js
  */
 const fs = require('fs');
+const path = require('path');
 const { readDbfWithCopyBeforeRead, normalizeDbfDate, postSignedSyncJson } = require('./dbf_reader_safe');
 
-const STTRN_PATH = process.env.EXPRESS_STTRN_PATH || '';
-const STCRD_PATH = process.env.EXPRESS_STCRD_PATH || '';
-const ARTRN_PATH = process.env.EXPRESS_ARTRN_PATH || '';
+const DATA_DIR = process.env.EXPRESS_DATA_DIR || '';
+const STTRN_PATH = process.env.EXPRESS_STTRN_PATH || (DATA_DIR ? path.join(DATA_DIR, 'STTRN.DBF') : '');
+const STCRD_PATH = process.env.EXPRESS_STCRD_PATH || (DATA_DIR ? path.join(DATA_DIR, 'STCRD.DBF') : '');
+const ARTRN_PATH = process.env.EXPRESS_ARTRN_PATH || (DATA_DIR ? path.join(DATA_DIR, 'ARTRN.DBF') : '');
+const ARMAS_PATH = process.env.EXPRESS_ARMAS_PATH || (DATA_DIR ? path.join(DATA_DIR, 'ARMAS.DBF') : '');
 const JSV_CLOUD_URL = (process.env.JSV_CLOUD_URL || '').replace(/\/+$/, '');
 const SYNC_API_KEY = process.env.SYNC_API_KEY || '';
 const DRY_RUN = process.argv.includes('--dry-run');
 const BATCH_SIZE = 80;
 
 function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
-  const sourcePath = (sttrnPath && fs.existsSync(sttrnPath))
-    ? sttrnPath
-    : ((stcrdPath && fs.existsSync(stcrdPath)) ? stcrdPath : '');
-  if (!sourcePath) return [];
+  const hdrByDoc = {};
+  let trnRecords = [];
+  if (sttrnPath && fs.existsSync(sttrnPath)) {
+    const trnDbf = readDbfWithCopyBeforeRead(sttrnPath);
+    trnRecords = trnDbf.records || [];
+    for (const h of trnRecords) {
+      if (h._deleted) continue;
+      const docNo = String(h.DOCNUM || h.PDNO || '').trim();
+      if (!docNo) continue;
+      hdrByDoc[docNo.toUpperCase()] = h;
+    }
+  }
 
-  const dbf = readDbfWithCopyBeforeRead(sourcePath);
+  // Express I stores PD headers in STTRN.DBF and line items in STCRD.DBF; fallback to STTRN lines when STCRD has no PD lines
+  let lineRecords = [];
+  if (stcrdPath && fs.existsSync(stcrdPath)) {
+    lineRecords = (readDbfWithCopyBeforeRead(stcrdPath).records || []).filter(r => !r._deleted && r.STKCOD);
+  }
+  const hasPdInCrd = lineRecords.some(r => {
+    const d = String(r.DOCNUM || '').trim();
+    const t = String(r.TRNTYP || r.POSOPR || '').trim().toUpperCase();
+    return /^PD/i.test(d) || t === 'PD' || t === 'IS' || t === '6';
+  });
+  if (!hasPdInCrd && trnRecords.length > 0) {
+    lineRecords = trnRecords;
+  }
+  if (!lineRecords.length) return [];
+
   const cutoffMs = Date.now() - (90 * 86400000);
   const items = [];
 
-  for (const r of dbf.records) {
+  for (const r of lineRecords) {
     if (r._deleted) continue;
     const docNo = String(r.DOCNUM || r.PDNO || '').trim();
     const docType = String(r.TRNTYP || r.POSOPR || '').trim().toUpperCase();
-    const isInternalIssue = /^PD/i.test(docNo) || docType === 'PD' || docType === 'IS' || docType === '2';
+    const isInternalIssue = /^PD/i.test(docNo) || docType === 'PD' || docType === 'IS' || docType === '6';
     if (!docNo || !isInternalIssue) continue;
 
-    const docDate = normalizeDbfDate(r.DOCDAT);
+    const hdr = hdrByDoc[docNo.toUpperCase()] || {};
+    const docStat = String(hdr.DOCSTAT || '').trim().toUpperCase();
+    if (docStat === 'C' || docStat === 'X') continue;
+
+    const docDate = normalizeDbfDate(r.DOCDAT || hdr.DOCDAT);
     if (docDate) {
       const ms = Date.parse(docDate);
       if (!isNaN(ms) && ms < cutoffMs) continue;
@@ -55,7 +84,7 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
 
     const unitCost = Number(String(r.UNITPR ?? r.AVGCOS ?? '0').replace(/[^\d.-]/g, '')) || 0;
     const totalCost = Number(String(r.TRNVAL ?? r.NETAMT ?? (qty * unitCost)).replace(/[^\d.-]/g, '')) || 0;
-    const remark = String(r.REMARK || r.YOUREF || r.JOBNO || '').trim();
+    const remark = String(hdr.REMARK || r.REMARK || r.YOUREF || r.JOBCOD || r.JOBNO || '').trim();
     const jobMatch = remark.match(/\b((?:JOB|SO)[0-9A-Z\-]+)\b/i);
 
     items.push({
@@ -74,8 +103,21 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
   return items;
 }
 
-function extractSalesInvoicesSummary(artrnPath, stcrdPath) {
+function extractSalesInvoicesSummary(artrnPath, stcrdPath, armasPath) {
   if (!artrnPath || !fs.existsSync(artrnPath)) return [];
+  const custNameMap = {};
+  if (armasPath && fs.existsSync(armasPath)) {
+    try {
+      const cusDbf = readDbfWithCopyBeforeRead(armasPath);
+      for (const c of cusDbf.records) {
+        if (c._deleted) continue;
+        const code = String(c.CUSCOD || '').trim();
+        const name = [c.PRENAM, c.CUSNAM].filter(Boolean).join(' ').trim() || String(c.CUSNAM || '').trim();
+        if (code && name) custNameMap[code] = name;
+      }
+    } catch {}
+  }
+
   const arDbf = readDbfWithCopyBeforeRead(artrnPath);
   const cutoffMs = Date.now() - (90 * 86400000);
   const headerByInv = {};
@@ -96,13 +138,14 @@ function extractSalesInvoicesSummary(artrnPath, stcrdPath) {
       if (!isNaN(ms) && ms < cutoffMs) continue;
     }
 
+    const cusCode = String(h.CUSCOD || '').trim();
     const youRef = String(h.YOUREF || h.REMARK || '').trim();
     const jobMatch = youRef.match(/\b((?:JOB|SO)[0-9A-Z\-]+)\b/i);
     headerByInv[docNum.toUpperCase()] = {
       invoiceNo: docNum,
       invoiceDate: docDate || new Date().toISOString().slice(0, 10),
-      customerCode: String(h.CUSCOD || '').trim(),
-      customerName: String(h.CUSNAM || '').trim(),
+      customerCode: cusCode,
+      customerName: String(h.CUSNAM || custNameMap[cusCode] || '').trim(),
       netAmt: Number(String(h.NETAMT ?? h.AMOUNT ?? '0').replace(/[^\d.-]/g, '')) || 0,
       suggestedJobNo: jobMatch ? jobMatch[1].toUpperCase() : '-'
     };
@@ -161,7 +204,7 @@ function extractSalesInvoicesSummary(artrnPath, stcrdPath) {
 
 (async () => {
   const materialIssues = extractInternalMaterialIssues(STTRN_PATH, STCRD_PATH);
-  const salesLines = extractSalesInvoicesSummary(ARTRN_PATH, STCRD_PATH);
+  const salesLines = extractSalesInvoicesSummary(ARTRN_PATH, STCRD_PATH, ARMAS_PATH);
   console.log(`[Express-Costing] Parsed materialIssues=${materialIssues.length}, salesLines=${salesLines.length}`);
 
   if (DRY_RUN) {

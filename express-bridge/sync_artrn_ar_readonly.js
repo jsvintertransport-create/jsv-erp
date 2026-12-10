@@ -11,9 +11,11 @@
  *   node express-bridge/sync_artrn_ar_readonly.js --dry-run
  *   node express-bridge/sync_artrn_ar_readonly.js
  */
+const path = require('path');
 const { readDbfWithCopyBeforeRead, normalizeDbfDate, postSignedSyncJson } = require('./dbf_reader_safe');
 
-const ARTRN_PATH = process.env.EXPRESS_ARTRN_PATH || 'C:\\ExpressI\\DATA\\ARTRN.DBF';
+const DATA_DIR = process.env.EXPRESS_DATA_DIR || 'C:\\ExpressI\\DATA';
+const ARTRN_PATH = process.env.EXPRESS_ARTRN_PATH || path.join(DATA_DIR, 'ARTRN.DBF');
 const JSV_CLOUD_URL = (process.env.JSV_CLOUD_URL || '').replace(/\/+$/, '');
 const SYNC_API_KEY = process.env.SYNC_API_KEY || '';
 const DRY_RUN = process.argv.includes('--dry-run');

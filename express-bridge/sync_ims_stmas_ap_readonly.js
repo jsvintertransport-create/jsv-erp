@@ -14,10 +14,12 @@
  *   node express-bridge/sync_ims_stmas_ap_readonly.js
  */
 const fs = require('fs');
+const path = require('path');
 const { readDbfWithCopyBeforeRead, normalizeDbfDate, postSignedSyncJson } = require('./dbf_reader_safe');
 
-const STMAS_PATH = process.env.EXPRESS_STMAS_PATH || '';
-const STCRD_PATH = process.env.EXPRESS_STCRD_PATH || '';
+const DATA_DIR = process.env.EXPRESS_DATA_DIR || '';
+const STMAS_PATH = process.env.EXPRESS_STMAS_PATH || (DATA_DIR ? path.join(DATA_DIR, 'STMAS.DBF') : '');
+const STCRD_PATH = process.env.EXPRESS_STCRD_PATH || (DATA_DIR ? path.join(DATA_DIR, 'STCRD.DBF') : '');
 const JSV_CLOUD_URL = (process.env.JSV_CLOUD_URL || '').replace(/\/+$/, '');
 const SYNC_API_KEY = process.env.SYNC_API_KEY || '';
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -32,10 +34,14 @@ function extractExpressStock(stmasPath) {
     const sku = String(r.STKCOD || '').trim();
     if (!sku) continue;
     const qty = Number(String(r.TOTBAL ?? r.ONHAND ?? r.BALQTY ?? '0').replace(/[^\d.-]/g, '')) || 0;
-    const avgCost = Number(String(r.AVGCOS ?? r.UNITPR ?? r.STDCOST ?? '0').replace(/[^\d.-]/g, '')) || 0;
+    const totVal = Number(String(r.TOTVAL ?? '0').replace(/[^\d.-]/g, '')) || 0;
+    const rawUnitPr = Number(String(r.AVGCOS ?? r.UNITPR ?? r.STNPR ?? r.STDCOST ?? '0').replace(/[^\d.-]/g, '')) || 0;
+    const avgCost = (qty > 0 && totVal > 0) ? (totVal / qty) : rawUnitPr;
     const wh = String(r.LOCCOD || r.WH || 'WH-01').trim() || 'WH-01';
     items.push({
       express_sku: sku,
+      name: String(r.STKDES || '').trim(),
+      unit: String(r.QUCOD || r.PQUCOD || '').trim(),
       warehouse_code: wh,
       qty: Number(qty.toFixed(4)),
       avg_cost: Number(avgCost.toFixed(4))
@@ -53,7 +59,7 @@ function extractExpressAPReceipts(stcrdPath) {
     if (r._deleted) continue;
     const docNum = String(r.DOCNUM || '').trim();
     const docGroup = String(r.POSOPR || r.RECTYP || '').trim().toUpperCase();
-    const isPurchaseReceipt = /^(RR|RE|PU|RC)/i.test(docNum) || ['1', 'RR', 'RE', 'PU'].includes(docGroup);
+    const isPurchaseReceipt = /^(RR|RE|PU|RC)/i.test(docNum) || ['0', '1', 'RR', 'RE', 'PU'].includes(docGroup);
     if (!docNum || !isPurchaseReceipt) continue;
 
     const recDate = normalizeDbfDate(r.DOCDAT);
@@ -63,12 +69,15 @@ function extractExpressAPReceipts(stcrdPath) {
     }
 
     const sku = String(r.STKCOD || '').trim();
-    const qty = Number(String(r.TRNQTY || r.QTY || '0').replace(/[^\d.-]/g, '')) || 0;
+    const qty = Number(String(r.TRNQTY ?? r.QTY ?? '0').replace(/[^\d.-]/g, '')) || 0;
     if (!sku || qty <= 0) continue;
 
-    const unitCost = Number(String(r.UNITPR || '0').replace(/[^\d.-]/g, '')) || 0;
-    const totalAmt = Number(String(r.TRNVAL || r.NETAMT || (qty * unitCost)).replace(/[^\d.-]/g, '')) || 0;
-    const poNo = String(r.PONUM || r.RDOCNUM || r.YOUREF || '').trim();
+    const unitCost = Number(String(r.UNITPR ?? '0').replace(/[^\d.-]/g, '')) || 0;
+    const totalAmt = Number(String(r.TRNVAL ?? r.NETVAL ?? r.NETAMT ?? (qty * unitCost)).replace(/[^\d.-]/g, '')) || 0;
+    // Express STCRD stores reference PO as e.g. "PO6900559 1" in RDOCNUM
+    const rawRef = String(r.PONUM || r.RDOCNUM || r.YOUREF || '').trim();
+    const poMatch = rawRef.match(/^([A-Z0-9\-/]+)/i);
+    const poNo = poMatch ? poMatch[1] : rawRef;
 
     items.push({
       receiptNo: docNum,

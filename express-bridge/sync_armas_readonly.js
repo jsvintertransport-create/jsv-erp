@@ -11,9 +11,11 @@
  *   node express-bridge/sync_armas_readonly.js --dry-run
  *   node express-bridge/sync_armas_readonly.js
  */
+const path = require('path');
 const { readDbfWithCopyBeforeRead, postSignedSyncJson } = require('./dbf_reader_safe');
 
-const ARMAS_PATH = process.env.EXPRESS_ARMAS_PATH || 'C:\\ExpressI\\DATA\\ARMAS.DBF';
+const DATA_DIR = process.env.EXPRESS_DATA_DIR || 'C:\\ExpressI\\DATA';
+const ARMAS_PATH = process.env.EXPRESS_ARMAS_PATH || path.join(DATA_DIR, 'ARMAS.DBF');
 const JSV_CLOUD_URL = (process.env.JSV_CLOUD_URL || '').replace(/\/+$/, '');
 const SYNC_API_KEY = process.env.SYNC_API_KEY || '';
 const DRY_RUN = process.argv.includes('--dry-run');

@@ -102,7 +102,21 @@ function parseDbfBufferValidated(buf) {
     const isDeleted = buf[recStart] === 0x2A;
     const row = { _deleted: isDeleted };
     for (const f of fields) {
-      row[f.name] = decodeTis620(buf, recStart + f.offset, f.length);
+      const fStart = recStart + f.offset;
+      if (f.type === 'B' && f.length === 8 && fStart + 8 <= buf.length) {
+        const val = buf.readDoubleLE(fStart);
+        row[f.name] = Number.isFinite(val) ? Number(val.toFixed(6)) : 0;
+      } else if (f.type === 'I' && f.length === 4 && fStart + 4 <= buf.length) {
+        row[f.name] = buf.readInt32LE(fStart);
+      } else if (f.type === 'Y' && f.length === 8 && fStart + 8 <= buf.length) {
+        const val = Number(buf.readBigInt64LE(fStart)) / 10000;
+        row[f.name] = Number.isFinite(val) ? Number(val.toFixed(4)) : 0;
+      } else if (f.type === 'L') {
+        const ch = String.fromCharCode(buf[fStart]).toUpperCase();
+        row[f.name] = ch === 'T' || ch === 'Y';
+      } else {
+        row[f.name] = decodeTis620(buf, fStart, f.length);
+      }
     }
     records.push(row);
   }

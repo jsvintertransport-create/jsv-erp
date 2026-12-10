@@ -15,11 +15,17 @@
  *   node express-bridge/sync_ims_poprn_readonly.js
  */
 const fs = require('fs');
+const path = require('path');
 const { readDbfWithCopyBeforeRead, normalizeDbfDate, postSignedSyncJson } = require('./dbf_reader_safe');
 
-const POPRN_PATH = process.env.EXPRESS_POPRN_PATH || 'C:\\ExpressI\\DATA\\POPRN.DBF';
-const POPRIT_PATH = process.env.EXPRESS_POPRIT_PATH || 'C:\\ExpressI\\DATA\\POPRIT.DBF';
-const APMAS_PATH = process.env.EXPRESS_APMAS_PATH || '';
+const DATA_DIR = process.env.EXPRESS_DATA_DIR || 'C:\\ExpressI\\DATA';
+const POPRN_PATH = process.env.EXPRESS_POPRN_PATH || process.env.EXPRESS_POPR_PATH || (
+  fs.existsSync(path.join(DATA_DIR, 'POPR.DBF')) ? path.join(DATA_DIR, 'POPR.DBF') : path.join(DATA_DIR, 'POPRN.DBF')
+);
+const POPRIT_PATH = process.env.EXPRESS_POPRIT_PATH || path.join(DATA_DIR, 'POPRIT.DBF');
+const APMAS_PATH = process.env.EXPRESS_APMAS_PATH || (
+  fs.existsSync(path.join(DATA_DIR, 'apmas.DBF')) ? path.join(DATA_DIR, 'apmas.DBF') : path.join(DATA_DIR, 'APMAS.DBF')
+);
 const JSV_CLOUD_URL = (process.env.JSV_CLOUD_URL || '').replace(/\/+$/, '');
 const SYNC_API_KEY = process.env.SYNC_API_KEY || '';
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -42,12 +48,14 @@ function extractExpressPOs(hdrPath, itemPath, supPath) {
     } catch {}
   }
 
+  const cutoffMs = Date.now() - (90 * 86400000);
   const linesByPo = {};
   for (const l of itemDbf.records) {
     if (l._deleted) continue;
     const poNo = String(l.PONUM || '').trim();
     const sku = String(l.STKCOD || '').trim();
-    const qty = Number(String(l.ORDQTY || l.QTY || '0').replace(/[^\d.-]/g, '')) || 0;
+    const qty = Number(String(l.ORDQTY ?? l.QTY ?? '0').replace(/[^\d.-]/g, '')) || 0;
+    const remQty = Number(String(l.REMQTY ?? qty).replace(/[^\d.-]/g, '')) || 0;
     if (!poNo || !sku || qty <= 0) continue;
     if (!linesByPo[poNo]) linesByPo[poNo] = [];
     linesByPo[poNo].push({
@@ -55,8 +63,10 @@ function extractExpressPOs(hdrPath, itemPath, supPath) {
       sku: sku,
       name: String(l.STKDES || '').trim(),
       qty: qty,
+      remQty: remQty,
       unit: String(l.TQUCOD || l.QUOCOD || l.UNIT || '').trim() || 'ชิ้น',
-      unitPrice: Number(String(l.UNITPR || '0').replace(/[^\d.-]/g, '')) || 0
+      unitPrice: Number(String(l.UNITPR ?? '0').replace(/[^\d.-]/g, '')) || 0,
+      locCod: String(l.LOCCOD || '').trim()
     });
   }
 
@@ -70,8 +80,10 @@ function extractExpressPOs(hdrPath, itemPath, supPath) {
     if (docStat === 'C' || docStat === 'X') continue;
     const lines = linesByPo[poNo] || [];
     if (lines.length === 0) continue;
-    const supCode = String(h.SUPCOD || '').trim();
     const poDate = normalizeDbfDate(h.PODAT || h.DOCDAT) || new Date().toISOString().slice(0, 10);
+    const poMs = Date.parse(poDate);
+    if (!isNaN(poMs) && poMs < cutoffMs) continue;
+    const supCode = String(h.SUPCOD || '').trim();
     const expDate = normalizeDbfDate(h.RCVDAT || h.DLVDAT) || poDate;
 
     poList.push({
@@ -80,8 +92,8 @@ function extractExpressPOs(hdrPath, itemPath, supPath) {
       expectedDate: expDate,
       supplierCode: supCode,
       supplierName: String(h.SUPNAM || supMap[supCode] || '').trim(),
-      warehouseId: String(h.DEPCOD || h.LOCCOD || '').trim(),
-      items: lines
+      warehouseId: String(h.DEPCOD || h.LOCCOD || lines[0]?.locCod || '').trim(),
+      items: lines.map(({ remQty: _r, locCod: _l, ...clean }) => clean)
     });
   }
   return poList;
@@ -105,11 +117,11 @@ function extractExpressPOs(hdrPath, itemPath, supPath) {
       items: batch
     });
     if (res.imsSync) {
-      created += Number(res.imsSync.createdCount || 0);
-      deferred += Number(res.imsSync.deferredCount || 0);
-      skipped += Number(res.imsSync.skippedCount || 0);
+      created += Number(res.imsSync.imported ?? res.imsSync.createdCount ?? 0);
+      deferred += Number(res.imsSync.deferred ?? res.imsSync.deferredCount ?? 0);
+      skipped += Number(res.imsSync.alreadySynced ?? res.imsSync.skippedCount ?? 0);
     }
-    console.log(`[Batch ${Math.floor(i / BATCH_SIZE) + 1}] HMAC=${res.hmacVerified}, Created=${res.imsSync?.createdCount || 0}, DeferredPendingSKU=${res.imsSync?.deferredCount || 0}, Skipped=${res.imsSync?.skippedCount || 0}`);
+    console.log(`[Batch ${Math.floor(i / BATCH_SIZE) + 1}] HMAC=${res.hmacVerified}, Imported=${res.imsSync?.imported ?? 0}, DeferredPendingSKU=${res.imsSync?.deferred ?? 0}, Skipped=${res.imsSync?.alreadySynced ?? 0}`);
   }
   console.log(`[DONE] POs created=${created}, deferredForMapping=${deferred}, skippedExisting=${skipped}`);
 })().catch((err) => {
