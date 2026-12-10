@@ -1226,6 +1226,54 @@ app.post('/api/express-sync/ap-receipts', requireExpressSyncAuth, async (req, re
   }
 });
 
+// Sync STTRN.DBF internal material issues (PD*) into Costing App (with 3-Layer Cost Spike Guardrail)
+app.post('/api/express-sync/material-issues', requireExpressSyncAuth, async (req, res) => {
+  const startMs = Date.now();
+  const ip = getClientIp(req);
+  const hmacVerified = Boolean(req.expressSync && req.expressSync.hmacVerified);
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_STTRN_DBF').trim() || 'EXPRESS_STTRN_DBF';
+    let costSync = null;
+    if (rawItems.length > 0) {
+      const costEngine = getEngine('cost');
+      if (costEngine) {
+        costSync = await costEngine.runFunction('syncExpressMaterialIssuesBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = costSync ? Number(costSync.synced || 0) : 0;
+    await recordSyncAuditLog('/api/express-sync/material-issues', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, costSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/material-issues', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// Sync ARTRN.DBF + STCRD.DBF sales summary (IV* / 773 equivalent) into Costing unmatched_sales_queue
+app.post('/api/express-sync/sales-summary', requireExpressSyncAuth, async (req, res) => {
+  const startMs = Date.now();
+  const ip = getClientIp(req);
+  const hmacVerified = Boolean(req.expressSync && req.expressSync.hmacVerified);
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_ARTRN_DBF').trim() || 'EXPRESS_ARTRN_DBF';
+    let costSync = null;
+    if (rawItems.length > 0) {
+      const costEngine = getEngine('cost');
+      if (costEngine) {
+        costSync = await costEngine.runFunction('syncExpressSalesInvoicesBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = costSync ? Number(costSync.synced || 0) : 0;
+    await recordSyncAuditLog('/api/express-sync/sales-summary', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, costSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/sales-summary', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (_req, res) => {
   try {
     const sqlRes = await query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE')::int AS active_cnt, MAX(updated_at) AS last_updated FROM customers");
@@ -1235,6 +1283,25 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
     const syncLogsRes = await query("SELECT sync_route, source_ip, rows_received, rows_applied, hmac_verified, status, error_message, duration_ms, created_at FROM express_sync_logs ORDER BY log_id DESC LIMIT 10").catch(() => ({ rows: [] }));
     const imsSnapCountRes = await query("SELECT COUNT(*)::int AS cnt FROM express_stock_snapshots").catch(() => ({ rows: [{ cnt: 0 }] }));
     const imsSheetsRes = await query("SELECT sheet_name, rows_json FROM gas_sheets WHERE app_code = 'ims' AND sheet_name IN ('PendingExpressMappings', 'ExpressAPReceipts', 'IncomingHeaders')").catch(() => ({ rows: [] }));
+    const costSheetsRes = await query("SELECT sheet_name, rows_json FROM gas_sheets WHERE app_code = 'cost' AND sheet_name IN ('cost_spike_alerts', 'material_issues', 'unmatched_sales_queue')").catch(() => ({ rows: [] }));
+    let pendingCostSpikesCnt = 0, costMaterialIssuesCnt = 0, costUnmatchedSalesCnt = 0;
+    for (const cr of costSheetsRes.rows) {
+      const rJson = Array.isArray(cr.rows_json) ? cr.rows_json : [];
+      if (rJson.length <= 1) continue;
+      if (cr.sheet_name === 'cost_spike_alerts') {
+        const idxSt = (rJson[0] || []).indexOf('status');
+        for (let i = 1; i < rJson.length; i++) {
+          if (String((rJson[i] || [])[idxSt] || '').toUpperCase() === 'PENDING_REVIEW') pendingCostSpikesCnt++;
+        }
+      } else if (cr.sheet_name === 'material_issues') {
+        costMaterialIssuesCnt = rJson.length - 1;
+      } else if (cr.sheet_name === 'unmatched_sales_queue') {
+        const idxSt = (rJson[0] || []).indexOf('status');
+        for (let i = 1; i < rJson.length; i++) {
+          if (String((rJson[i] || [])[idxSt] || '') !== 'Matched') costUnmatchedSalesCnt++;
+        }
+      }
+    }
     let pendingMappingsCnt = 0, apReceiptsCnt = 0, imsIncomingPosCnt = 0;
     for (const sr of imsSheetsRes.rows) {
       const rJson = Array.isArray(sr.rows_json) ? sr.rows_json : [];
@@ -1300,6 +1367,11 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
         pendingMappings: pendingMappingsCnt,
         apReceipts: apReceiptsCnt,
         incomingPOs: imsIncomingPosCnt
+      },
+      costSync: {
+        pendingCostSpikes: pendingCostSpikesCnt,
+        materialIssues: costMaterialIssuesCnt,
+        unmatchedSales: costUnmatchedSalesCnt
       },
       prod: {
         total: prodTotal,

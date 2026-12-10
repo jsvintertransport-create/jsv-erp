@@ -122,6 +122,11 @@ const DB_SCHEMA = {
   approval_audit_logs: [
     'log_id', 'timestamp', 'module_name', 'record_id', 'action_type', 'previous_status',
     'new_status', 'actor_name', 'actor_role', 'reason_note', 'snapshot_json'
+  ],
+  cost_spike_alerts: [
+    'alert_id', 'detected_at', 'source_doc_no', 'doc_date', 'item_code', 'item_name',
+    'item_category', 'old_unit_cost', 'new_unit_cost', 'pct_change', 'abs_diff_thb',
+    'rule_layer', 'alert_reason', 'status', 'resolved_by', 'resolved_at', 'resolution_note'
   ]
 };
 
@@ -150,7 +155,8 @@ const NUMERIC_FIELDS = [
   'net_film_weight_sold_kg', 'selling_price_per_roll', 'discount_thb', 'net_sales_thb',
   'unit_cost_per_roll_thb', 'cogs_thb', 'gross_profit_thb', 'gross_margin_pct',
   'remaining_rolls_qty', 'net_weight_per_roll_kg', 'remaining_net_weight_kg',
-  'total_inventory_value_thb', 'aging_days', 'core_weight_kg', 'amount_thb'
+  'total_inventory_value_thb', 'aging_days', 'core_weight_kg', 'amount_thb',
+  'old_unit_cost', 'new_unit_cost', 'pct_change', 'abs_diff_thb'
 ];
 
 /**
@@ -237,7 +243,7 @@ function doPost(e) {
  * ใช้ LockService ป้องกันการตัดสต็อก FIFO ชนกันเมื่อมีผู้ใช้งานพร้อมกันหลายคน
  */
 function processClientRequest(action, payload) {
-  const readOnlyActions = ['GET_INITIAL_DATA', 'GET_ESSENTIAL_DATA', 'GET_BACKGROUND_DATA', 'PING_CONNECTION', 'GET_REPORT_DATA', 'GET_BRIDGE_INBOX', 'GET_PROD_COSTING_BATCHES'];
+  const readOnlyActions = ['GET_INITIAL_DATA', 'GET_ESSENTIAL_DATA', 'GET_BACKGROUND_DATA', 'PING_CONNECTION', 'GET_REPORT_DATA', 'GET_BRIDGE_INBOX', 'GET_PROD_COSTING_BATCHES', 'GET_COST_SPIKE_ALERTS'];
   const needsLock = readOnlyActions.indexOf(action) === -1;
   const lock = LockService.getScriptLock();
   let lockAcquired = false;
@@ -392,7 +398,7 @@ function normalizeRecordForSchema(sheetName, rawRecord) {
     }
 
     if (DATE_ONLY_FIELDS.indexOf(col) !== -1 && val !== undefined && val !== null && val !== '') {
-      val = formatDateToThaiBE(val);
+      val = formatDateToThaiBE(String(val).replace(/^'+/, ''));
     } else if (NUMERIC_FIELDS.indexOf(col) !== -1) {
       val = toSafeNumber(val, 4);
     } else if (val === undefined || val === null) {
@@ -401,6 +407,9 @@ function normalizeRecordForSchema(sheetName, rawRecord) {
       val = formatDateToThaiBE(val);
     } else {
       val = String(val);
+      if (val.indexOf("'00-") === 0 || (val.charAt(0) === "'" && /code$/i.test(col))) {
+        val = val.slice(1);
+      }
     }
 
     normalized[col] = val;
@@ -2049,6 +2058,9 @@ function executeActionLogic(action, payload) {
 
       const matIssues = readSheetRecords('material_issues');
       const pkgIssues = readSheetRecords('job_material_issues');
+      ensureCostSpikeAlertsSheet_();
+      const spikeAlerts = readSheetRecords('cost_spike_alerts');
+      const triggeredSpikeAlerts = [];
       let addedResinCount = 0;
       let updatedPkgCount = 0;
 
@@ -2068,11 +2080,20 @@ function executeActionLogic(action, payload) {
           const issuedKg = isBagUnit ? toSafeNumber(item.raw_qty * bagWeight, 4) : toSafeNumber(item.raw_qty, 4);
           const totalCost = item.total_cost_thb > 0 ? item.total_cost_thb : toSafeNumber(item.raw_qty * item.unit_cost_raw, 2);
           const unitCostPerKg = issuedKg > 0 ? toSafeNumber(totalCost / issuedKg, 4) : (master ? toSafeNumber(master.std_unit_cost, 4) : item.unit_cost_raw);
-          // Keep the standard resin register aligned with the cost parsed from the Express issue.
-          // Store cost per kg, matching material_issues.unit_cost_thb and the mixing cost engine.
-          if (master && unitCostPerKg > 0 && toSafeNumber(master.std_unit_cost, 4) !== unitCostPerKg) {
-            master.std_unit_cost = unitCostPerKg;
-            updatedPkgCount++;
+          // Guardrail: validate unit cost via 3-layer cost spike detector before overwriting std_unit_cost
+          if (master) {
+            const guardRes = evaluateAndApplyMasterCostUpdate_(
+              master,
+              unitCostPerKg,
+              item.express_doc_no || parsed.doc_no,
+              formatDateToThaiBE(item.issue_date || parsed.doc_date),
+              spikeAlerts
+            );
+            if (guardRes.applied) {
+              updatedPkgCount++;
+            } else if (guardRes.alert) {
+              triggeredSpikeAlerts.push(guardRes.alert);
+            }
           }
 
           matIssues.push({
@@ -2118,9 +2139,17 @@ function executeActionLogic(action, payload) {
 
           if (master) {
             let changed = false;
-            if (item.unit_cost_raw > 0 && master.std_unit_cost !== item.unit_cost_raw) {
-              master.std_unit_cost = toSafeNumber(item.unit_cost_raw, 4);
+            const guardPkg = evaluateAndApplyMasterCostUpdate_(
+              master,
+              item.unit_cost_raw,
+              item.express_doc_no || parsed.doc_no,
+              formatDateToThaiBE(item.issue_date || parsed.doc_date),
+              spikeAlerts
+            );
+            if (guardPkg.applied) {
               changed = true;
+            } else if (guardPkg.alert) {
+              triggeredSpikeAlerts.push(guardPkg.alert);
             }
             if (item.core_weight_kg && item.core_weight_kg > 0) {
               master.core_weight_kg = toSafeNumber(item.core_weight_kg, 4);
@@ -2188,8 +2217,12 @@ function executeActionLogic(action, payload) {
         writeSheetRecords('master_items', masterItems);
         changedSheets.push('master_items');
       }
+      if (triggeredSpikeAlerts.length > 0) {
+        writeSheetRecords('cost_spike_alerts', spikeAlerts);
+        changedSheets.push('cost_spike_alerts');
+      }
 
-      summaryMsg = 'นำเข้าใบจ่ายภายใน Express (' + parsed.doc_no + ') สำเร็จ: ' + (addedResinCount > 0 ? 'เม็ดพลาสติกเข้าคิว FIFO ' + addedResinCount + ' รายการ, ' : '') + (hasPackaging ? 'บันทึกใบเบิกบรรจุภัณฑ์รอจับคู่ JOB, ' : '') + 'อัปเดตราคาทุนทะเบียนวัตถุดิบ/บรรจุภัณฑ์ ' + updatedPkgCount + ' รายการ';
+      summaryMsg = 'นำเข้าใบจ่ายภายใน Express (' + parsed.doc_no + ') สำเร็จ: ' + (addedResinCount > 0 ? 'เม็ดพลาสติกเข้าคิว FIFO ' + addedResinCount + ' รายการ, ' : '') + (hasPackaging ? 'บันทึกใบเบิกบรรจุภัณฑ์รอจับคู่ JOB, ' : '') + 'อัปเดตราคาทุน ' + updatedPkgCount + ' รายการ' + (triggeredSpikeAlerts.length > 0 ? ' (ระงับรอตรวจสอบราคาทุนกระโดด ' + triggeredSpikeAlerts.length + ' รายการ)' : '');
 
       parsedStats = {
         doc_no: parsed.doc_no,
@@ -2200,7 +2233,8 @@ function executeActionLogic(action, payload) {
         error_rows: errorRows,
         core_weight_kg: coreWeightDetected,
         added_resin_count: addedResinCount,
-        has_packaging: hasPackaging
+        has_packaging: hasPackaging,
+        cost_spike_alerts_count: triggeredSpikeAlerts.length
       };
     } else {
       // รายงานสรุปยอดขายแยกตามลูกค้า V3.4 (773.txt / 773.CSV)
@@ -5048,6 +5082,81 @@ function executeActionLogic(action, payload) {
     const items = readSheetRecords('master_items').filter(function(x) { return x.item_id !== payload.item_id && x.item_code !== payload.item_code; });
     writeSheetRecords('master_items', items);
     return { status: 'success', success: true, message: 'ลบรายการวัตถุดิบ/บรรจุภัณฑ์สำเร็จ', data: { master_items: items } };
+  }
+
+  if (action === 'GET_COST_SPIKE_ALERTS') {
+    ensureCostSpikeAlertsSheet_();
+    const alerts = readSheetRecords('cost_spike_alerts');
+    return {
+      status: 'success',
+      success: true,
+      data: {
+        cost_spike_alerts: alerts,
+        pending_count: alerts.filter(function(a) { return String(a.status || '') === 'PENDING_REVIEW'; }).length
+      }
+    };
+  }
+
+  if (action === 'RESOLVE_COST_SPIKE_ALERT') {
+    ensureCostSpikeAlertsSheet_();
+    const alertId = String(payload.alert_id || '').trim();
+    const decision = String(payload.decision || '').trim().toUpperCase();
+    const note = String(payload.resolution_note || '').trim();
+    if (!alertId || ['APPROVE_NEW_COST', 'KEEP_OLD_COST'].indexOf(decision) === -1) {
+      throw new Error('ข้อมูลคำขอตรวจสอบราคาทุนไม่ถูกต้อง (alert_id / decision)');
+    }
+    const alerts = readSheetRecords('cost_spike_alerts');
+    const targetIdx = alerts.findIndex(function(a) { return String(a.alert_id || '') === alertId; });
+    if (targetIdx === -1) throw new Error('ไม่พบรายการแจ้งเตือนราคาทุน ' + alertId);
+
+    const alertRow = alerts[targetIdx];
+    const prevStatus = String(alertRow.status || 'PENDING_REVIEW');
+    const masterItems = readSheetRecords('master_items');
+    let updatedMaster = false;
+
+    if (decision === 'APPROVE_NEW_COST') {
+      const nextCost = toSafeNumber(alertRow.new_unit_cost, 4);
+      if (nextCost <= 0) throw new Error('ไม่สามารถอนุมัติราคาทุนที่ <= 0 บาทได้ กรุณาแก้ไขใน Master Item ด้วยตนเอง');
+      for (let m = 0; m < masterItems.length; m++) {
+        if (String(masterItems[m].item_code || '').trim() === String(alertRow.item_code || '').trim()) {
+          masterItems[m].std_unit_cost = nextCost;
+          updatedMaster = true;
+          break;
+        }
+      }
+      if (updatedMaster) writeSheetRecords('master_items', masterItems);
+    }
+
+    const nowTs = getThaiNowTimestamp();
+    alertRow.status = decision === 'APPROVE_NEW_COST' ? 'APPROVED_NEW_COST' : 'KEPT_OLD_COST';
+    alertRow.resolved_by = actorName;
+    alertRow.resolved_at = nowTs;
+    alertRow.resolution_note = note || (decision === 'APPROVE_NEW_COST' ? 'อนุมัติใช้ราคาทุนใหม่จาก Express' : 'ยืนยันคงราคาทุนเดิม (ไม่ปรับทับ)');
+    alerts[targetIdx] = alertRow;
+    writeSheetRecords('cost_spike_alerts', alerts);
+
+    appendAuditLog(
+      'COST_SPIKE_GUARDRAIL',
+      alertId,
+      decision,
+      prevStatus,
+      alertRow.status,
+      actorName,
+      actorRole,
+      alertRow.item_code + ': ' + alertRow.old_unit_cost + ' -> ' + alertRow.new_unit_cost + ' (' + alertRow.resolution_note + ')',
+      alertRow
+    );
+
+    const changed = ['cost_spike_alerts', 'approval_audit_logs'];
+    if (updatedMaster) changed.push('master_items');
+    return {
+      status: 'success',
+      success: true,
+      message: decision === 'APPROVE_NEW_COST'
+        ? ('อนุมัติใช้ราคาทุนใหม่ ฿' + toSafeNumber(alertRow.new_unit_cost, 4) + ' สำหรับ ' + alertRow.item_code + ' แล้ว')
+        : ('คงราคาทุนมาตรฐานเดิม ฿' + toSafeNumber(alertRow.old_unit_cost, 4) + ' สำหรับ ' + alertRow.item_code + ' แล้ว'),
+      data: getDatabaseTablesByName(changed)
+    };
   }
 
   if (action === 'SAVE_STANDARD_FORMULA') {
@@ -8748,4 +8857,382 @@ function restoreSalesQueueFromCancelledAllocation_(cancelledSale, queueRecords, 
     status: 'Pending Match'
   });
   return true;
+}
+
+// ============================================================================
+// PHASE D (ROUTE 3): EXPRESS STTRN/ARTRN AUTO SYNC + 3-LAYER COST SPIKE GUARDRAIL
+// ============================================================================
+function ensureCostSpikeAlertsSheet_() {
+  const ss = getSpreadsheet();
+  let sh = ss.getSheetByName('cost_spike_alerts');
+  if (!sh) {
+    sh = ss.insertSheet('cost_spike_alerts');
+    _cachedSheets.cost_spike_alerts = sh;
+  }
+  const headers = DB_SCHEMA.cost_spike_alerts;
+  if (sh.getLastRow() === 0 || sh.getLastColumn() < headers.length) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+  return sh;
+}
+
+function evaluateAndApplyMasterCostUpdate_(master, candidateCost, sourceDocNo, docDateStr, spikeAlertsArr) {
+  if (!master) return { applied: false, blocked: false, alert: null };
+  const oldCost = toSafeNumber(master.std_unit_cost, 4);
+  const newCost = toSafeNumber(candidateCost, 4);
+  if (newCost === oldCost) return { applied: false, blocked: false, alert: null };
+
+  const itemCode = String(master.item_code || '').trim();
+  const itemCat = String(master.item_category || '').toUpperCase().trim() || 'OTHER';
+  const docNo = String(sourceDocNo || '-').trim();
+  const isResinGroup = itemCat === 'RESIN' || itemCat === 'ADDITIVE' || ['00-0160-', '00-0161-', '00-0162-', '00-0478-'].indexOf(itemCode) !== -1;
+
+  let ruleLayer = '';
+  let alertReason = '';
+  const absDiff = toSafeNumber(newCost - oldCost, 4);
+  const pctChange = oldCost > 0 ? toSafeNumber(((newCost - oldCost) / oldCost) * 100, 2) : 0;
+  const absPct = Math.abs(pctChange);
+  const absDiffVal = Math.abs(absDiff);
+
+  // Layer 1: Hard Sanity Check (<= 0 OR > +100% OR < -50%)
+  if (newCost <= 0) {
+    ruleLayer = 'LAYER1_HARD_BLOCK';
+    alertReason = 'ราคาทุนใหม่จาก Express <= 0 (' + newCost + ' บาท) — ระบบระงับการทับราคาเดิมอัตโนมัติ';
+  } else if (oldCost > 0 && (newCost > oldCost * 2.0 || newCost < oldCost * 0.5)) {
+    ruleLayer = 'LAYER1_HARD_BLOCK';
+    alertReason = 'ราคาทุนกระโดดผิดปกติ (' + (pctChange > 0 ? '+' : '') + pctChange.toFixed(1) + '% เกินกรอบ Hard Limit +100% / -50%) — ระบบระงับ 100%';
+  } else if (oldCost > 0) {
+    // Layer 2: Category Threshold
+    if (isResinGroup && absPct > 10 && absDiffVal > 2.0) {
+      ruleLayer = 'LAYER2_SPIKE_ALERT';
+      alertReason = 'กลุ่มเม็ดพลาสติก/สารเติมแต่ง เปลี่ยนเกิน ±10% และ ±2.00 บาท/กก. (' + (pctChange > 0 ? '+' : '') + pctChange.toFixed(1) + '%, ' + (absDiff > 0 ? '+' : '') + absDiff.toFixed(2) + ' บาท)';
+    } else if (!isResinGroup && absPct > 20 && absDiffVal > 1.0) {
+      ruleLayer = 'LAYER2_SPIKE_ALERT';
+      alertReason = 'กลุ่มบรรจุภัณฑ์ (' + itemCat + ') เปลี่ยนเกิน ±20% และ ±1.00 บาท/หน่วย (' + (pctChange > 0 ? '+' : '') + pctChange.toFixed(1) + '%, ' + (absDiff > 0 ? '+' : '') + absDiff.toFixed(2) + ' บาท)';
+    }
+  }
+
+  if (ruleLayer) {
+    const existingPending = (spikeAlertsArr || []).find(function(a) {
+      return String(a.status || '') === 'PENDING_REVIEW' &&
+        String(a.item_code || '').trim() === itemCode &&
+        String(a.source_doc_no || '').trim() === docNo;
+    });
+    if (existingPending) {
+      existingPending.detected_at = getThaiNowTimestamp();
+      existingPending.new_unit_cost = newCost;
+      existingPending.pct_change = pctChange;
+      existingPending.abs_diff_thb = absDiff;
+      existingPending.rule_layer = ruleLayer;
+      existingPending.alert_reason = alertReason;
+      return { applied: false, blocked: true, alert: existingPending };
+    }
+    const newAlert = {
+      alert_id: 'SPK-' + new Date().getTime().toString().slice(-8) + '-' + String((spikeAlertsArr || []).length + 1).padStart(3, '0'),
+      detected_at: getThaiNowTimestamp(),
+      source_doc_no: docNo,
+      doc_date: docDateStr || getThaiTodayDateString(),
+      item_code: itemCode,
+      item_name: String(master.item_name || itemCode),
+      item_category: itemCat,
+      old_unit_cost: oldCost,
+      new_unit_cost: newCost,
+      pct_change: pctChange,
+      abs_diff_thb: absDiff,
+      rule_layer: ruleLayer,
+      alert_reason: alertReason,
+      status: 'PENDING_REVIEW',
+      resolved_by: '',
+      resolved_at: '',
+      resolution_note: ''
+    };
+    if (Array.isArray(spikeAlertsArr)) spikeAlertsArr.push(newAlert);
+    return { applied: false, blocked: true, alert: newAlert };
+  }
+
+  master.std_unit_cost = newCost;
+  return { applied: true, blocked: false, alert: null };
+}
+
+function syncExpressMaterialIssuesBatch_(rows, sourceTag) {
+  const inputRows = Array.isArray(rows) ? rows : [];
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(20000);
+  try {
+    startTransactionContext();
+    ensureCostSpikeAlertsSheet_();
+
+    const masterItems = readSheetRecords('master_items');
+    const masterByCode = buildMasterByCodeMap_(masterItems);
+    const matIssues = readSheetRecords('material_issues');
+    const pkgIssues = readSheetRecords('job_material_issues');
+    const spikeAlerts = readSheetRecords('cost_spike_alerts');
+    const importBatches = readSheetRecords('import_batches');
+
+    const existingIssueKeys = {};
+    matIssues.forEach(function(m) {
+      existingIssueKeys[(String(m.express_doc_no || '').trim().toUpperCase() + '||' + String(m.material_code || '').trim().toUpperCase())] = true;
+    });
+
+    const groupedByDoc = {};
+    inputRows.forEach(function(r) {
+      const docNo = String((r && (r.docNo || r.expressDocNo)) || '').trim();
+      const matCode = String((r && (r.materialCode || r.sku)) || '').trim();
+      if (!docNo || !matCode) return;
+      if (!groupedByDoc[docNo]) {
+        groupedByDoc[docNo] = {
+          docNo: docNo,
+          docDate: formatDateToThaiBE(r.docDate || getThaiTodayDateString()),
+          shiftCode: String(r.shiftCode || 'MORNING').trim() || 'MORNING',
+          remarkJobNo: String(r.remarkJobNo || '-').trim() || '-',
+          items: []
+        };
+      }
+      groupedByDoc[docNo].items.push(r);
+    });
+
+    let addedResin = 0;
+    let updatedPkgDocs = 0;
+    let updatedMasterCosts = 0;
+    let spikeAlertsCreated = 0;
+    let skippedDuplicates = 0;
+
+    Object.keys(groupedByDoc).forEach(function(docNo) {
+      const grp = groupedByDoc[docNo];
+      let coreCode = '-', coreReq = 0, coreIss = 0, coreCost = 0, coreTotal = 0;
+      let boxCode = '-', boxReq = 0, boxIss = 0, boxCost = 0, boxTotal = 0;
+      let plugCode = '-', plugReq = 0, plugIss = 0, plugCost = 0, plugTotal = 0;
+      let hasPackaging = false;
+
+      grp.items.forEach(function(item) {
+        const matCode = String(item.materialCode || item.sku || '').trim();
+        const master = masterByCode[matCode];
+        const unitName = String(item.unitName || item.unit || '').trim();
+        const rawQty = toSafeNumber(item.qty || 0, 4);
+        const unitCostRaw = toSafeNumber(item.unitCostRaw != null ? item.unitCostRaw : item.unitCost, 4);
+        const totalCostThb = toSafeNumber(item.totalCostThb != null ? item.totalCostThb : (rawQty * unitCostRaw), 2);
+        const isResin = (master && (master.item_category === 'RESIN' || master.item_category === 'ADDITIVE')) ||
+          ['00-0160-', '00-0161-', '00-0162-', '00-0478-'].indexOf(matCode) !== -1;
+
+        if (isResin) {
+          const dupKey = docNo.toUpperCase() + '||' + matCode.toUpperCase();
+          if (existingIssueKeys[dupKey]) {
+            skippedDuplicates++;
+            return;
+          }
+          const bagWeight = master ? toSafeNumber(master.bag_weight_kg, 2) : (matCode === '00-0478-' ? 1 : 25);
+          const isBagUnit = unitName.indexOf('ถุง') !== -1 || unitName.indexOf('กระสอบ') !== -1 || unitName.toUpperCase() === 'BAG';
+          const issuedKg = isBagUnit ? toSafeNumber(rawQty * bagWeight, 4) : rawQty;
+          const unitCostPerKg = issuedKg > 0 ? toSafeNumber(totalCostThb / issuedKg, 4) : unitCostRaw;
+
+          if (master) {
+            const gRes = evaluateAndApplyMasterCostUpdate_(master, unitCostPerKg, docNo, grp.docDate, spikeAlerts);
+            if (gRes.applied) updatedMasterCosts++;
+            if (gRes.blocked && gRes.alert) spikeAlertsCreated++;
+          }
+
+          matIssues.push({
+            issue_id: 'ISS-' + docNo + '-' + String(matIssues.length + 1).padStart(3, '0'),
+            express_doc_no: docNo,
+            issue_date: grp.docDate,
+            shift_code: grp.shiftCode,
+            material_code: matCode,
+            material_name: master ? master.item_name : String(item.materialName || matCode),
+            issued_qty_kg: issuedKg,
+            used_mixing_qty_kg: 0,
+            remaining_unmixed_kg: issuedKg,
+            unit_cost_thb: unitCostPerKg,
+            total_cost_thb: totalCostThb,
+            fifo_status: 'Available',
+            status: 'Active',
+            remark_job_no: String(item.remarkJobNo || grp.remarkJobNo || '-')
+          });
+          existingIssueKeys[dupKey] = true;
+          addedResin++;
+        } else {
+          hasPackaging = true;
+          const subCat = master ? String(master.item_category || '').toUpperCase() : '';
+          if (subCat === 'CORE' || matCode.indexOf('0167') !== -1 || matCode.indexOf('0338') !== -1 || matCode.indexOf('0340') !== -1 || unitName.indexOf('แกน') !== -1) {
+            coreCode = matCode; coreReq += rawQty; coreIss += rawQty; coreCost = unitCostRaw; coreTotal += totalCostThb;
+          } else if (subCat === 'BOX' || matCode.indexOf('0173') !== -1 || matCode.indexOf('0178') !== -1 || matCode.indexOf('0218') !== -1 || unitName.indexOf('กล่อง') !== -1) {
+            boxCode = matCode; boxReq += rawQty; boxIss += rawQty; boxCost = unitCostRaw; boxTotal += totalCostThb;
+          } else {
+            plugCode = matCode; plugReq += rawQty; plugIss += rawQty; plugCost = unitCostRaw; plugTotal += totalCostThb;
+          }
+          if (master) {
+            const gPkg = evaluateAndApplyMasterCostUpdate_(master, unitCostRaw, docNo, grp.docDate, spikeAlerts);
+            if (gPkg.applied) updatedMasterCosts++;
+            if (gPkg.blocked && gPkg.alert) spikeAlertsCreated++;
+          }
+        }
+      });
+
+      if (hasPackaging) {
+        const pkgDocId = 'PKG-' + docNo;
+        const existingPkg = pkgIssues.find(function(p) {
+          return p.job_issue_doc_id === pkgDocId || p.express_ref_docs === docNo;
+        });
+        if (existingPkg && String(existingPkg.status || '') !== 'Available') {
+          skippedDuplicates++;
+        } else if (!existingPkg) {
+          pkgIssues.push({
+            job_issue_doc_id: pkgDocId,
+            job_no: grp.remarkJobNo,
+            issue_date: grp.docDate,
+            customer_ref: grp.remarkJobNo,
+            core_code: coreCode, core_req_qty: coreReq, core_issued_qty: coreIss, core_unit_cost: coreCost, core_total_cost: toSafeNumber(coreTotal, 2),
+            box_code: boxCode, box_req_qty: boxReq, box_issued_qty: boxIss, box_unit_cost: boxCost, box_total_cost: toSafeNumber(boxTotal, 2),
+            plug_code: plugCode, plug_req_qty: plugReq, plug_issued_qty: plugIss, plug_unit_cost: plugCost, plug_total_cost: toSafeNumber(plugTotal, 2),
+            total_allocated_pkg_cost: toSafeNumber(coreTotal + boxTotal + plugTotal, 2),
+            over_issue_variance_thb: 0,
+            express_ref_docs: docNo,
+            version: 1,
+            recorded_by: String(sourceTag || 'EXPRESS_STTRN_DBF'),
+            status: 'Available'
+          });
+          updatedPkgDocs++;
+        }
+      }
+    });
+
+    if (addedResin > 0) writeSheetRecords('material_issues', matIssues);
+    if (updatedPkgDocs > 0) writeSheetRecords('job_material_issues', pkgIssues);
+    if (updatedMasterCosts > 0) writeSheetRecords('master_items', masterItems);
+    if (spikeAlertsCreated > 0) writeSheetRecords('cost_spike_alerts', spikeAlerts);
+
+    if (addedResin > 0 || updatedPkgDocs > 0 || spikeAlertsCreated > 0) {
+      importBatches.push({
+        batch_id: 'IMP-DBF-' + new Date().getTime().toString().slice(-6),
+        import_date: getThaiTodayDateString(),
+        source_system: String(sourceTag || 'EXPRESS_STTRN_DBF'),
+        doc_type: 'STTRN_AUTO_SYNC',
+        file_name: 'STTRN.DBF',
+        drive_file_id: '-',
+        drive_file_url: '-',
+        total_rows: inputRows.length,
+        valid_rows: addedResin + updatedPkgDocs,
+        error_rows: 0,
+        imported_by: 'Express Auto Sync',
+        status: 'Completed',
+        file_hash: 'DBF-STTRN-' + new Date().toISOString().slice(0, 10)
+      });
+      writeSheetRecords('import_batches', importBatches);
+    }
+
+    return {
+      success: true,
+      synced: addedResin + updatedPkgDocs,
+      addedResin: addedResin,
+      updatedPkgDocs: updatedPkgDocs,
+      updatedMasterCosts: updatedMasterCosts,
+      spikeAlertsCreated: spikeAlertsCreated,
+      pendingSpikeAlertsTotal: spikeAlerts.filter(function(a) { return String(a.status || '') === 'PENDING_REVIEW'; }).length,
+      skippedDuplicates: skippedDuplicates,
+      timestamp: new Date().toISOString()
+    };
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+    clearTransactionContext();
+  }
+}
+
+function syncExpressSalesInvoicesBatch_(rows, sourceTag) {
+  const inputRows = Array.isArray(rows) ? rows : [];
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(20000);
+  try {
+    startTransactionContext();
+    const queueList = readSheetRecords('unmatched_sales_queue');
+    const allocations = readSheetRecords('sales_allocations');
+    const jobs = readSheetRecords('jobs');
+    const importBatches = readSheetRecords('import_batches');
+
+    const seenKeys = {};
+    queueList.forEach(function(q) {
+      const key = String(q.invoice_no || '').trim().toUpperCase() + '||' + String(q.product_code || '').trim().toUpperCase();
+      seenKeys[key] = true;
+    });
+    allocations.forEach(function(s) {
+      const key = String(s.invoice_no || '').trim().toUpperCase() + '||' + String(s.product_code || '').trim().toUpperCase();
+      seenKeys[key] = true;
+    });
+
+    let queued = 0;
+    let skippedDuplicates = 0;
+
+    inputRows.forEach(function(item, idx) {
+      const invNo = String((item && item.invoiceNo) || '').trim();
+      const prodCode = String((item && (item.itemCode || item.productCode)) || '00-0085-').trim();
+      if (!invNo) return;
+      const key = invNo.toUpperCase() + '||' + prodCode.toUpperCase();
+      if (seenKeys[key]) {
+        skippedDuplicates++;
+        return;
+      }
+
+      const custName = String(item.customerName || 'ลูกค้าทั่วไป').trim();
+      let suggestedJob = String(item.suggestedJobNo || '').trim();
+      if (!suggestedJob || suggestedJob === '-') {
+        for (let j = jobs.length - 1; j >= 0; j--) {
+          if (jobs[j].prod_status !== 'Cancelled' && (jobs[j].product_code === prodCode || jobs[j].customer_name === custName)) {
+            suggestedJob = jobs[j].job_no;
+            break;
+          }
+        }
+      }
+
+      const qRolls = toSafeNumber(item.qtyRolls != null ? item.qtyRolls : item.qty, 2);
+      const qPrice = toSafeNumber(item.unitPrice, 4);
+      const qAmt = toSafeNumber(item.totalAmount != null ? item.totalAmount : (qRolls * qPrice), 2);
+      if (qRolls <= 0 && qAmt <= 0) return;
+
+      queueList.push({
+        queue_id: 'QUE-DBF-' + new Date().getTime().toString().slice(-6) + '-' + String(idx + 1).padStart(3, '0'),
+        invoice_no: invNo,
+        invoice_date: formatDateToThaiBE(item.invoiceDate || getThaiTodayDateString()),
+        customer_name: custName,
+        product_code: prodCode,
+        product_desc: String(item.itemName || 'ฟิล์มยืด').trim(),
+        sold_rolls_qty: qRolls,
+        selling_price_per_roll: qPrice,
+        net_sales_thb: qAmt,
+        suggested_job_no: suggestedJob || '-',
+        reason: suggestedJob ? ('พบเลข JOB/SO (' + suggestedJob + ') รอยืนยันตัดต้นทุน') : 'รอผู้ดูแลเลือกผูก JOB ต้นทุนการผลิต',
+        status: 'Pending Match'
+      });
+      seenKeys[key] = true;
+      queued++;
+    });
+
+    if (queued > 0) {
+      writeSheetRecords('unmatched_sales_queue', queueList);
+      importBatches.push({
+        batch_id: 'IMP-773-' + new Date().getTime().toString().slice(-6),
+        import_date: getThaiTodayDateString(),
+        source_system: String(sourceTag || 'EXPRESS_ARTRN_DBF'),
+        doc_type: '773_SALES_AUTO_SYNC',
+        file_name: 'ARTRN_STCRD.DBF',
+        drive_file_id: '-',
+        drive_file_url: '-',
+        total_rows: inputRows.length,
+        valid_rows: queued,
+        error_rows: 0,
+        imported_by: 'Express Auto Sync',
+        status: 'Completed',
+        file_hash: 'DBF-773-' + new Date().toISOString().slice(0, 10)
+      });
+      writeSheetRecords('import_batches', importBatches);
+    }
+
+    return {
+      success: true,
+      synced: queued,
+      queued: queued,
+      skippedDuplicates: skippedDuplicates,
+      timestamp: new Date().toISOString()
+    };
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (e) {}
+    clearTransactionContext();
+  }
 }

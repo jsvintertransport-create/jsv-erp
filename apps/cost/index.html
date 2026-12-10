@@ -1299,6 +1299,7 @@
     <button class="nav-menu-btn" id="nav-btn-menu2" onclick="openImportMenuWithType('STTRN5_RESIN')">
       <i class="fa-solid fa-file-import"></i>
       <span>1. รับเข้า/เบิกเม็ด (FIFO)</span>
+      <span class="badge rounded-pill bg-warning text-dark ms-auto d-none" id="costSpikeSidebarBadge" title="รายการราคาทุนกระโดดรอตรวจสอบ">0</span>
     </button>
     <button class="nav-menu-btn" id="nav-btn-menu3" onclick="switchMenuView('menu3')">
       <i class="fa-solid fa-blender"></i>
@@ -1770,6 +1771,46 @@
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Express Cost Spike Alert Guardrail Card -->
+      <div id="costSpikeAlertsCard" class="section-card border-warning mb-3" style="display:none;">
+        <div class="section-card-header bg-warning bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <h6 class="section-card-title text-dark mb-0">
+              <i class="fa-solid fa-triangle-exclamation text-warning me-2"></i>แจ้งเตือนราคาทุน Express กระโดดผิดปกติ (`cost_spike_alerts`)
+              <span class="badge bg-warning text-dark ms-1" id="costSpikePendingCountBadge">0 รอตรวจสอบ</span>
+            </h6>
+            <small class="text-muted">ระบบระงับการอัปเดต <code>std_unit_cost</code> อัตโนมัติตามเกณฑ์ 3 ชั้น (Hard Limit +100%/-50% และเกณฑ์ตามหมวดวัตถุดิบ) กรุณาตรวจสอบก่อนยืนยัน</small>
+          </div>
+          <div class="d-flex gap-2 align-items-center">
+            <select id="costSpikeFilterSelect" class="form-select form-select-sm" style="width:auto;" onchange="renderCostSpikeAlertsTable()">
+              <option value="PENDING_REVIEW">เฉพาะรายการรอตรวจสอบ</option>
+              <option value="ALL">แสดงประวัติทั้งหมด</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-dark" onclick="refreshCostSpikeAlerts(true)">
+              <i class="fa-solid fa-rotate me-1"></i>รีเฟรช
+            </button>
+          </div>
+        </div>
+        <div class="section-card-body p-0">
+          <div class="table-responsive">
+            <table class="table-jsv mb-0">
+              <thead>
+                <tr>
+                  <th>เอกสาร Express / วันที่</th>
+                  <th>รหัส &amp; ชื่อวัตถุดิบ</th>
+                  <th class="text-end">ราคาเดิม (฿)</th>
+                  <th class="text-end">ราคาใหม่ Express (฿)</th>
+                  <th class="text-end">เปลี่ยนแปลง</th>
+                  <th>เกณฑ์ที่ตรวจพบ &amp; สถานะ</th>
+                  <th class="text-center" style="min-width:210px;">การตัดสินใจ</th>
+                </tr>
+              </thead>
+              <tbody id="costSpikeAlertsTbody"></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -4156,7 +4197,8 @@
       inventory_valuation: ['inv_id', 'job_no', 'jumbo_lot_id', 'prod_date', 'product_code', 'product_desc', 'pathway_type', 'produced_rolls_qty', 'sold_rolls_qty', 'remaining_rolls_qty', 'net_weight_per_roll_kg', 'remaining_net_weight_kg', 'cost_per_roll_thb', 'cost_per_kg_thb', 'total_inventory_value_thb', 'aging_days', 'core_weight_kg', 'amount_thb', 'status'],
       cost_adjustments: ['adjustment_id', 'adjustment_date', 'job_no', 'adjustment_type', 'amount_thb', 'reason', 'created_by', 'status', 'approved_by', 'approved_at'],
       accounting_periods: ['period_id', 'period_year', 'period_month', 'status', 'closed_by', 'closed_at', 'reopened_by', 'reopened_at', 'note'],
-      approval_audit_logs: ['log_id', 'timestamp', 'module_name', 'record_id', 'action_type', 'previous_status', 'new_status', 'actor_name', 'actor_role', 'reason_note', 'snapshot_json']
+      approval_audit_logs: ['log_id', 'timestamp', 'module_name', 'record_id', 'action_type', 'previous_status', 'new_status', 'actor_name', 'actor_role', 'reason_note', 'snapshot_json'],
+      cost_spike_alerts: ['alert_id', 'detected_at', 'source_doc_no', 'doc_date', 'item_code', 'item_name', 'item_category', 'old_unit_cost', 'new_unit_cost', 'pct_change', 'abs_diff_thb', 'rule_layer', 'alert_reason', 'status', 'resolved_by', 'resolved_at', 'resolution_note']
     };
 
     const DATE_ONLY_FIELDS = [
@@ -4372,7 +4414,8 @@
         sales_allocations: [],
         unmatched_sales_queue: [],
         inventory_valuation: [],
-        approval_audit_logs: []
+        approval_audit_logs: [],
+        cost_spike_alerts: []
       };
     }
 
@@ -6940,6 +6983,13 @@ function switchMenuView(menuKey) {
           demoBadgeEl.innerHTML = '<span class="badge bg-success" style="font-size:10px;">PRODUCTION CLEAN STATE</span>';
         }
       }
+      const spikePendingCount = (appDatabase.cost_spike_alerts || []).filter(function(a) { return String(a.status || '') === 'PENDING_REVIEW'; }).length;
+      const spikeBadgeEl = document.getElementById('costSpikeSidebarBadge');
+      if (spikeBadgeEl) {
+        spikeBadgeEl.textContent = spikePendingCount;
+        if (spikePendingCount > 0) spikeBadgeEl.classList.remove('d-none');
+        else spikeBadgeEl.classList.add('d-none');
+      }
     }
 
     function refreshJobCostingViews() {
@@ -8201,7 +8251,7 @@ function loadSampleExpressCsv(sampleType) {
           const amt = stats.total_amount_thb || 0;
           successDetail = 'นำเข้าบิลขาย 773 เรียบร้อยแล้ว: ' + invCount + ' ใบแจ้งหนี้ รวม ' + Number(rollCount).toLocaleString() + ' ม้วน ยอดขายรวม ' + Number(amt).toLocaleString() + ' บาท ข้อมูลถูกนำเข้าคอยจับคู่ทำต้นทุนในหน้าจอทำต้นทุน JOB เรียบร้อยแล้ว';
         } else {
-          successDetail = 'นำเข้าใบจ่ายสินค้าภายใน Express เรียบร้อยแล้ว: เลขที่ ' + (stats.doc_no || '-') + ' วันที่ ' + (stats.doc_date || '-') + (stats.core_weight_kg ? ' (ตรวจพบน้ำหนักแกน ' + stats.core_weight_kg + ' กก.)' : '') + (stats.has_packaging ? ' [บันทึกใบเบิกแกน กล่อง จุก พร้อมจับคู่ในหน้าจอทำต้นทุน JOB]' : '');
+          successDetail = 'นำเข้าใบจ่ายสินค้าภายใน Express เรียบร้อยแล้ว: เลขที่ ' + (stats.doc_no || '-') + ' วันที่ ' + (stats.doc_date || '-') + (stats.core_weight_kg ? ' (ตรวจพบน้ำหนักแกน ' + stats.core_weight_kg + ' กก.)' : '') + (stats.has_packaging ? ' [บันทึกใบเบิกแกน กล่อง จุก พร้อมจับคู่ในหน้าจอทำต้นทุน JOB]' : '') + (stats.cost_spike_alerts_count > 0 ? ' ⚠️ พบราคาทุนกระโดดผิดปกติ ' + stats.cost_spike_alerts_count + ' รายการ (ระงับรอตรวจสอบ)' : '');
         }
 
         await Swal.fire({
@@ -8584,6 +8634,113 @@ function loadSampleExpressCsv(sampleType) {
             + '<td class="text-center"><button class="btn btn-xs btn-sm btn-outline-danger py-0 px-1" onclick="deleteImportBatchRow(\'' + b.batch_id + '\')"><i class="fa-solid fa-trash"></i></button></td>'
             + '</tr>';
         }).join('');
+      }
+      if (typeof renderCostSpikeAlertsTable === 'function') renderCostSpikeAlertsTable();
+    }
+
+    function renderCostSpikeAlertsTable() {
+      const card = document.getElementById('costSpikeAlertsCard');
+      const tbody = document.getElementById('costSpikeAlertsTbody');
+      const badge = document.getElementById('costSpikePendingCountBadge');
+      if (!card || !tbody) return;
+      const allAlerts = (appDatabase.cost_spike_alerts || []).slice().reverse();
+      const pendingCnt = allAlerts.filter(function(a) { return String(a.status || '') === 'PENDING_REVIEW'; }).length;
+      if (badge) badge.textContent = pendingCnt + ' รอตรวจสอบ';
+
+      const filterEl = document.getElementById('costSpikeFilterSelect');
+      const mode = filterEl ? filterEl.value : 'PENDING_REVIEW';
+      const rows = mode === 'ALL'
+        ? allAlerts
+        : allAlerts.filter(function(a) { return String(a.status || '') === 'PENDING_REVIEW'; });
+
+      if (allAlerts.length === 0) {
+        card.style.display = 'none';
+        return;
+      }
+      card.style.display = '';
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">ไม่มีรายการแจ้งเตือนราคาทุนค้างตรวจสอบ</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(function(a) {
+        const oldC = toSafeNumber(a.old_unit_cost, 4);
+        const newC = toSafeNumber(a.new_unit_cost, 4);
+        const pct = toSafeNumber(a.pct_change, 2);
+        const diff = toSafeNumber(a.abs_diff_thb, 2);
+        const st = String(a.status || 'PENDING_REVIEW');
+        const isPending = st === 'PENDING_REVIEW';
+        const layerBadge = a.rule_layer === 'LAYER1_HARD_BLOCK'
+          ? '<span class="badge bg-danger">Hard Block (+100%/-50% หรือ <=0)</span>'
+          : '<span class="badge bg-warning text-dark">Threshold Alert</span>';
+        const stBadge = st === 'APPROVED_NEW_COST'
+          ? '<span class="badge bg-success">อนุมัติใช้ราคาใหม่แล้ว</span>'
+          : (st === 'KEPT_OLD_COST' ? '<span class="badge bg-secondary">คงราคาเดิมแล้ว</span>' : '<span class="badge bg-warning text-dark">รอตรวจสอบ</span>');
+
+        const actionBtns = isPending
+          ? '<button type="button" class="btn btn-xs btn-sm btn-success me-1 py-0 px-2" onclick="resolveCostSpikeAlert(\'' + escBridgeHtml(a.alert_id) + '\', \'APPROVE_NEW_COST\')" title="อัปเดต std_unit_cost เป็นราคาใหม่">'
+            + '<i class="fa-solid fa-check me-1"></i>ใช้ราคาใหม่</button>'
+            + '<button type="button" class="btn btn-xs btn-sm btn-outline-secondary py-0 px-2" onclick="resolveCostSpikeAlert(\'' + escBridgeHtml(a.alert_id) + '\', \'KEEP_OLD_COST\')" title="ปฏิเสธการปรับราคา">'
+            + '<i class="fa-solid fa-shield-halved me-1"></i>คงราคาเดิม</button>'
+          : '<small class="text-muted">' + escBridgeHtml(a.resolved_by || '-') + ' · ' + escBridgeHtml(a.resolved_at || '') + '</small>';
+
+        return '<tr class="' + (isPending ? 'table-warning' : '') + '">'
+          + '<td><div class="font-mono fw-bold">' + escBridgeHtml(a.source_doc_no || '-') + '</div><small class="text-muted">' + escBridgeHtml(a.doc_date || '') + '</small></td>'
+          + '<td><span class="badge bg-secondary me-1">' + escBridgeHtml(a.item_category || '') + '</span><span class="font-mono fw-bold text-primary">' + escBridgeHtml(a.item_code || '') + '</span><div>' + escBridgeHtml(a.item_name || '') + '</div></td>'
+          + '<td class="text-end font-mono">' + formatNum(oldC, 4) + '</td>'
+          + '<td class="text-end font-mono fw-bold ' + (newC <= 0 || pct > 0 ? 'text-danger' : 'text-primary') + '">' + formatNum(newC, 4) + '</td>'
+          + '<td class="text-end font-mono"><b>' + (pct > 0 ? '+' : '') + formatNum(pct, 1) + '%</b><div><small>(' + (diff > 0 ? '+' : '') + formatNum(diff, 2) + ' ฿)</small></div></td>'
+          + '<td>' + layerBadge + ' ' + stBadge + '<div class="small text-muted mt-1">' + escBridgeHtml(a.alert_reason || '') + '</div></td>'
+          + '<td class="text-center text-nowrap">' + actionBtns + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+
+    async function refreshCostSpikeAlerts(showToastOnDone) {
+      try {
+        const res = await callBackendApi('GET_COST_SPIKE_ALERTS', {});
+        if (res && res.data && Array.isArray(res.data.cost_spike_alerts)) {
+          appDatabase.cost_spike_alerts = res.data.cost_spike_alerts;
+        }
+        renderCostSpikeAlertsTable();
+        updateHeaderAndSidebarStatus();
+        if (showToastOnDone) {
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'อัปเดตรายการแจ้งเตือนราคาทุนแล้ว', showConfirmButton: false, timer: 1800 });
+        }
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message || 'โหลดรายการแจ้งเตือนไม่สำเร็จ', 'error');
+      }
+    }
+
+    async function resolveCostSpikeAlert(alertId, decision) {
+      const alertObj = (appDatabase.cost_spike_alerts || []).find(function(a) { return a.alert_id === alertId; });
+      if (!alertObj) return;
+      const isApprove = decision === 'APPROVE_NEW_COST';
+      const cf = await Swal.fire({
+        icon: isApprove ? 'warning' : 'question',
+        title: isApprove ? 'ยืนยันปรับราคาทุนมาตรฐานใหม่?' : 'ยืนยันคงราคาทุนมาตรฐานเดิม?',
+        html: '<div class="text-start small"><b>รหัส:</b> ' + escBridgeHtml(alertObj.item_code) + ' (' + escBridgeHtml(alertObj.item_name) + ')<br>'
+          + '<b>ราคาเดิม:</b> ฿' + formatNum(alertObj.old_unit_cost, 4) + '<br>'
+          + '<b>ราคาใหม่จาก Express:</b> ฿' + formatNum(alertObj.new_unit_cost, 4) + ' (' + (alertObj.pct_change > 0 ? '+' : '') + formatNum(alertObj.pct_change, 1) + '%)</div>',
+        input: 'text',
+        inputLabel: 'หมายเหตุการตรวจสอบ (ไม่บังคับ)',
+        inputPlaceholder: isApprove ? 'เช่น ราคาวัตถุดิบปรับขึ้นจริงตามตลาด' : 'เช่น ราคาเบิก Express ผิดพลาด/ปรับงวดหน้า',
+        showCancelButton: true,
+        confirmButtonText: isApprove ? 'ยืนยันใช้ราคาใหม่' : 'คงราคาเดิม',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+
+      try {
+        const res = await callBackendApi('RESOLVE_COST_SPIKE_ALERT', {
+          alert_id: alertId,
+          decision: decision,
+          resolution_note: String(cf.value || '').trim()
+        });
+        Swal.fire('สำเร็จ', (res && res.message) || 'ดำเนินการเรียบร้อยแล้ว', 'success');
+        if (typeof refreshAllMenusUI === 'function') refreshAllMenusUI();
+      } catch (err) {
+        Swal.fire('ไม่สามารถดำเนินการได้', err.message || 'เกิดข้อผิดพลาด', 'error');
       }
     }
 

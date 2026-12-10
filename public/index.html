@@ -2303,17 +2303,17 @@ function renderPhasePreview(id) {
             <h4>✅ ฐานลูกค้า (Express ARMAS)</h4>
             <p><code>POST /api/express-sync/customers</code> เชื่อมเข้าทั้งตาราง SQL กลาง และชีต <code>Customers</code> ในระบบผลิต &amp; ขายแล้ว พร้อมสคริปต์อ่าน <code>express-bridge/sync_armas_readonly.js</code> (อ่านอย่างเดียว 100%)</p>
           </div>
-          <div class="phase-box">
-            <h4>📋 เส้นทางที่ 1 · ขาย &amp; ลูกหนี้ (ARTRN.DBF)</h4>
-            <p>ดึงบิลขาย <code>IV</code> ค้างชำระเข้า <code>ExpressARInvoices</code> + Neon เพื่อคำนวณอายุหนี้ (AR Aging) และเติมหลอด % เครดิตใน Customer 360° อัตโนมัติ</p>
+          <div class="phase-box active">
+            <h4>✅ เส้นทางที่ 1 · ขาย &amp; ลูกหนี้ (ARTRN.DBF)</h4>
+            <p>ดึงบิลขาย <code>IV</code> ค้างชำระเข้า <code>ExpressARInvoices</code> + Neon เพื่อคำนวณอายุหนี้ (AR Aging) และเติมหลอด % เครดิตใน Customer 360° พร้อม Override ปลดล็อกวงเงิน</p>
           </div>
-          <div class="phase-box">
-            <h4>📋 เส้นทางที่ 2 · คลัง &amp; จัดซื้อ (POPRN / STMAS / APTRN)</h4>
-            <p>เปิด PO ใน Express → สร้างแผนสินค้าเข้าในคลัง IMS อัตโนมัติ พร้อมตรวจผลต่าง 3-Way Matching (PO / รับเข้าคลัง GR / บิลบัญชี RR) และอนุมัติก่อนปรับสต็อก</p>
+          <div class="phase-box active">
+            <h4>✅ เส้นทางที่ 2 · คลัง &amp; จัดซื้อ (POPRN / STMAS / APTRN)</h4>
+            <p>เปิด PO ใน Express → สร้างแผนสินค้าเข้าในคลัง IMS อัตโนมัติ (พักรอผูก SKU กันรหัสซ้ำ) พร้อมตรวจผลต่าง 3-Way Matching (PO / รับเข้าคลัง GR / บิลบัญชี RR)</p>
           </div>
-          <div class="phase-box">
-            <h4>📋 เส้นทางที่ 3 · ต้นทุนเบิกจ่าย &amp; ยอดขาย (STTRN.DBF / ARTRN.DBF)</h4>
-            <p>สคริปต์อ่าน <code>STTRN.DBF</code> (ใบจ่าย <code>PD</code>) และ <code>ARTRN.DBF</code> (ยอดขาย <code>IV</code>/773) ยิงตรงเข้า API ระบบต้นทุนอัตโนมัติแทนการอัปโหลดไฟล์ <code>STTRN5</code> และ <code>773</code></p>
+          <div class="phase-box active">
+            <h4>✅ เส้นทางที่ 3 · ต้นทุนเบิกจ่าย &amp; ยอดขาย (STTRN.DBF / ARTRN.DBF)</h4>
+            <p>สคริปต์อ่าน <code>STTRN.DBF</code> (ใบจ่าย <code>PD</code>) และ <code>ARTRN.DBF</code> (ยอดขาย <code>IV</code>/773) ยิงตรงเข้า API ระบบต้นทุน พร้อมเกณฑ์แจ้งเตือนราคาทุนกระโดด 3 ชั้น</p>
           </div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -2362,6 +2362,11 @@ async function loadExpressSyncLiveStatus() {
           <div style="font-size:11px;color:#64748b;">คลัง IMS (Route 2: PO / 3-Way)</div>
           <div style="font-size:20px;font-weight:700;color:#059669;">${Number(res.imsSync?.stockSnapshots || 0)} SKU</div>
           <div style="font-size:11px;color:#475569;">บิลซื้อ RR ${Number(res.imsSync?.apReceipts || 0)} รายการ · รอผูก SKU <b style="color:${Number(res.imsSync?.pendingMappings || 0) > 0 ? '#d97706' : '#059669'};">${Number(res.imsSync?.pendingMappings || 0)}</b></div>
+        </div>
+        <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
+          <div style="font-size:11px;color:#64748b;">ต้นทุน Costing (Route 3: PD / IV)</div>
+          <div style="font-size:20px;font-weight:700;color:#7c3aed;">${Number(res.costSync?.materialIssues || 0)} ใบเบิก</div>
+          <div style="font-size:11px;color:#475569;">คิวขายรอผูก ${Number(res.costSync?.unmatchedSales || 0)} · แจ้งเตือนทุนกระโดด <b style="color:${Number(res.costSync?.pendingCostSpikes || 0) > 0 ? '#dc2626' : '#059669'};">${Number(res.costSync?.pendingCostSpikes || 0)}</b></div>
         </div>
         <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
           <div style="font-size:11px;color:#64748b;">ความปลอดภัย Bridge API</div>
