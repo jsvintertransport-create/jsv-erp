@@ -14582,8 +14582,8 @@ return `<tr class="clickable-row ${rowAccent}" onclick="openQuotationDetailModal
 <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" onclick="printQuotationFM_MK_01('${esc(q.QuoteID)}')" title="พิมพ์ใบเสนอราคา FM-MK-01"><i class="bi bi-printer-fill"></i> พิมพ์</button>
 ${primaryStepBtn}
 <div class="btn-group">
-<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="จัดการเพิ่มเติม"><i class="bi bi-three-dots-vertical"></i></button>
-<ul class="dropdown-menu dropdown-menu-end small shadow-sm">
+<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 dropdown-toggle" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="จัดการเพิ่มเติม"><i class="bi bi-three-dots-vertical"></i></button>
+<ul class="dropdown-menu dropdown-menu-end small shadow" style="z-index:1080;">
 <li><a class="dropdown-item" href="#" onclick="event.preventDefault();openQuotationDetailModal('${esc(q.QuoteID)}')"><i class="bi bi-eye me-2 text-primary"></i>ดูรายละเอียด</a></li>
 ${isDraft ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();markQuotationSentUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}')"><i class="bi bi-send me-2 text-info"></i>บันทึกว่าเสนอลูกค้าแล้ว</a></li>` : ''}
 ${isPend && isMgr ? `<li><a class="dropdown-item text-danger" href="#" onclick="event.preventDefault();decideQuotationUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}','REJECTED')"><i class="bi bi-x-lg me-2"></i>ไม่อนุมัติ</a></li>` : ''}
