@@ -2479,7 +2479,10 @@
                   <div class="fw-bold text-info-emphasis small">
                     <i class="fa-solid fa-file-invoice-dollar me-1"></i> 1. คิวบิลขายรอทำต้นทุน (จาก 773.CSV / .TXT)
                   </div>
-                  <div class="d-flex align-items-center gap-2">
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-xs btn-sm btn-success py-0 px-2" onclick="runAutoMatchExpressQueues()" title="จับคู่บิลขายและใบเบิกที่ตรงกับ JOB+SO อัตโนมัติ">
+                      <i class="fa-solid fa-bolt me-1"></i> Auto-Match 100%
+                    </button>
                     <input type="text" id="menu6SalesQueueSearchInput" class="form-control form-control-sm py-0" style="width: 170px; font-size: 11.5px;" placeholder="ค้นหาเลข INV / ลูกค้า..." oninput="renderSalesQueuePanel()">
                     <span id="salesQueueCountBadge" class="badge bg-info text-dark font-mono">0 รายการ</span>
                   </div>
@@ -3105,8 +3108,11 @@
           <div class="section-card h-100 mb-0">
             <div class="section-card-header flex-wrap gap-2">
               <h6 class="section-card-title mb-0"><i class="fa-solid fa-inbox text-warning"></i> คิวบิลขาย Express รอจับคู่ต้นทุน (`unmatched_sales_queue`)</h6>
-              <div class="d-flex align-items-center gap-2">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
                 <input type="text" id="menu7SalesQueueSearchInput" class="form-control form-control-sm" style="width: 190px;" placeholder="ค้นหาเลข INV / ลูกค้า..." oninput="renderMenu7Tables()">
+                <button type="button" class="btn btn-xs btn-sm btn-success text-nowrap" onclick="runAutoMatchExpressQueues()" title="จับคู่บิลขายที่ตรงกับ JOB+SO และลูกค้า 100% อัตโนมัติ">
+                  <i class="fa-solid fa-bolt me-1"></i> Auto-Match 100%
+                </button>
                 <button class="btn btn-xs btn-sm btn-outline-primary text-nowrap" onclick="openAddUnmatchedQueueModal()">
                   <i class="fa-solid fa-plus"></i> เพิ่มคิวบิลขาย
                 </button>
@@ -12016,6 +12022,56 @@ function renderMenu6Tables() {
      * MENU 7 & 8: EXPRESS SALES MATCHING, COGS & FG INVENTORY VALUATION
      * ========================================================================
      */
+    async function runAutoMatchExpressQueues() {
+      const btnIds = ['btnAutoMatchQueuePanel', 'btnAutoMatchQueueMenu7'];
+      btnIds.forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.disabled = true;
+      });
+      try {
+        Swal.fire({
+          title: 'กำลังรัน Auto-Match 100%...',
+          html: 'ตรวจสอบใบเบิกแพ็กเกจ (PKG-PD*) และจับคู่ยอดขาย Express กับ JOB ที่มั่นใจ 100%',
+          allowOutsideClick: false,
+          didOpen: function() { Swal.showLoading(); }
+        });
+        const res = await callBackendApi('AUTO_MATCH_EXPRESS_QUEUES', {});
+        if (typeof refreshAllMenusUI === 'function') {
+          refreshAllMenusUI();
+        } else {
+          if (typeof renderSalesQueuePanel === 'function') renderSalesQueuePanel();
+          if (typeof renderPackagingIssuesPanel === 'function') renderPackagingIssuesPanel();
+          if (typeof renderMenu6Tables === 'function') renderMenu6Tables();
+          if (typeof renderMenu7Tables === 'function') renderMenu7Tables();
+        }
+        const stats = (res && res.match_stats) || {};
+        const matchedSales = Number(stats.matchedSalesCount || 0);
+        const linkedPkg = Number(stats.matchedPkgCount || 0);
+        const skippedAmbiguous = Number(stats.skippedAmbiguousCount || 0);
+        const remaining = (appDatabase.unmatched_sales_queue || []).filter(function(x) {
+          return x.status !== 'Matched' && x.status !== 'Cancelled';
+        }).length;
+        Swal.fire({
+          icon: (matchedSales > 0 || linkedPkg > 0) ? 'success' : 'info',
+          title: 'Auto-Match Express เสร็จสิ้น',
+          html:
+            '<div style="text-align:left; font-size:0.95rem; line-height:1.7;">' +
+            '<div>📦 ผูกใบเบิกแพ็กเกจ (PKG-PD*) อัตโนมัติ: <b>' + linkedPkg + '</b> รายการ</div>' +
+            '<div>⚡ จับคู่ยอดขายลงต้นทุน/กำไร 100%: <b>' + matchedSales + '</b> รายการ</div>' +
+            '<div>💡 ข้ามรายการที่มีหลาย JOB / ยังไม่มี JOB มั่นใจ 100%: <b>' + skippedAmbiguous + '</b> รายการ</div>' +
+            '<div>⏳ คิวขายรอจับคู่คงเหลือ: <b>' + remaining + '</b> รายการ</div>' +
+            '</div>'
+        });
+      } catch (err) {
+        Swal.fire('ไม่สามารถรัน Auto-Match ได้', (err && err.message) ? err.message : String(err), 'error');
+      } finally {
+        btnIds.forEach(function(id) {
+          const el = document.getElementById(id);
+          if (el) el.disabled = false;
+        });
+      }
+    }
+
     function prefillSalesMatchFromQueue(queueId) {
       switchMenuView('menu7');
       const q = (appDatabase.unmatched_sales_queue || []).find(function(x) { return x.queue_id === queueId; });

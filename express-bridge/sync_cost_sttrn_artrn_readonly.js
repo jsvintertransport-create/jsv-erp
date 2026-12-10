@@ -24,6 +24,8 @@ const STTRN_PATH = process.env.EXPRESS_STTRN_PATH || (DATA_DIR ? path.join(DATA_
 const STCRD_PATH = process.env.EXPRESS_STCRD_PATH || (DATA_DIR ? path.join(DATA_DIR, 'STCRD.DBF') : '');
 const ARTRN_PATH = process.env.EXPRESS_ARTRN_PATH || (DATA_DIR ? path.join(DATA_DIR, 'ARTRN.DBF') : '');
 const ARMAS_PATH = process.env.EXPRESS_ARMAS_PATH || (DATA_DIR ? path.join(DATA_DIR, 'ARMAS.DBF') : '');
+const STMAS_PATH = process.env.EXPRESS_STMAS_PATH || (DATA_DIR ? path.join(DATA_DIR, 'STMAS.DBF') : '');
+const INCLUDE_TRADING = process.env.EXPRESS_SALES_INCLUDE_TRADING === 'true';
 const JSV_CLOUD_URL = (process.env.JSV_CLOUD_URL || '').replace(/\/+$/, '');
 const SYNC_API_KEY = process.env.SYNC_API_KEY || '';
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -48,11 +50,7 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
   if (stcrdPath && fs.existsSync(stcrdPath)) {
     lineRecords = (readDbfWithCopyBeforeRead(stcrdPath).records || []).filter(r => !r._deleted && r.STKCOD);
   }
-  const hasPdInCrd = lineRecords.some(r => {
-    const d = String(r.DOCNUM || '').trim();
-    const t = String(r.TRNTYP || r.POSOPR || '').trim().toUpperCase();
-    return /^PD/i.test(d) || t === 'PD' || t === 'IS' || t === '6';
-  });
+  const hasPdInCrd = lineRecords.some(r => /^PD/i.test(String(r.DOCNUM || '').trim()));
   if (!hasPdInCrd && trnRecords.length > 0) {
     lineRecords = trnRecords;
   }
@@ -64,9 +62,8 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
   for (const r of lineRecords) {
     if (r._deleted) continue;
     const docNo = String(r.DOCNUM || r.PDNO || '').trim();
-    const docType = String(r.TRNTYP || r.POSOPR || '').trim().toUpperCase();
-    const isInternalIssue = /^PD/i.test(docNo) || docType === 'PD' || docType === 'IS' || docType === '6';
-    if (!docNo || !isInternalIssue) continue;
+    // Accept ONLY production internal material issues (PD*); exclude office/company-use docs (OU*, PI*)
+    if (!docNo || !/^PD/i.test(docNo)) continue;
 
     const hdr = hdrByDoc[docNo.toUpperCase()] || {};
     const docStat = String(hdr.DOCSTAT || '').trim().toUpperCase();
@@ -103,7 +100,16 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
   return items;
 }
 
-function extractSalesInvoicesSummary(artrnPath, stcrdPath, armasPath) {
+function isStretchFilmSaleItem(sku, itemName, stkGrpMap) {
+  if (INCLUDE_TRADING) return true;
+  const grp = String((stkGrpMap && stkGrpMap[sku]) || '').trim();
+  const desc = String(itemName || '').trim();
+  if (/ถุงมือ|สายรัด|กระดาษชำระ|ถุงขยะ|เศษผ้า|เทปใส|เทปผ้า|เทปน้ำตาล|สก๊อตเทป/i.test(desc)) return false;
+  if (grp === '99') return true;
+  return /ฟิล์มยืด|stretch\s*film|hand\s*roll|machine\s*roll|jumbo|mini\s*roll|slit/i.test(desc);
+}
+
+function extractSalesInvoicesSummary(artrnPath, stcrdPath, armasPath, stmasPath) {
   if (!artrnPath || !fs.existsSync(artrnPath)) return [];
   const custNameMap = {};
   if (armasPath && fs.existsSync(armasPath)) {
@@ -114,6 +120,18 @@ function extractSalesInvoicesSummary(artrnPath, stcrdPath, armasPath) {
         const code = String(c.CUSCOD || '').trim();
         const name = [c.PRENAM, c.CUSNAM].filter(Boolean).join(' ').trim() || String(c.CUSNAM || '').trim();
         if (code && name) custNameMap[code] = name;
+      }
+    } catch {}
+  }
+
+  const stkGrpMap = {};
+  if (stmasPath && fs.existsSync(stmasPath)) {
+    try {
+      const masDbf = readDbfWithCopyBeforeRead(stmasPath);
+      for (const m of masDbf.records) {
+        if (m._deleted) continue;
+        const code = String(m.STKCOD || '').trim();
+        if (code) stkGrpMap[code] = String(m.STKGRP || '').trim();
       }
     } catch {}
   }
@@ -166,13 +184,17 @@ function extractSalesInvoicesSummary(artrnPath, stcrdPath, armasPath) {
       if (qty <= 0 && lineAmt <= 0) continue;
 
       hdr._matchedLine = true;
+      const itemCode = String(l.STKCOD || '00-0085-').trim();
+      const itemName = String(l.STKDES || 'ฟิล์มยืด').trim();
+      if (!isStretchFilmSaleItem(itemCode, itemName, stkGrpMap)) continue;
+
       lines.push({
         invoiceNo: hdr.invoiceNo,
         invoiceDate: hdr.invoiceDate,
         customerCode: hdr.customerCode,
         customerName: hdr.customerName,
-        itemCode: String(l.STKCOD || '00-0085-').trim(),
-        itemName: String(l.STKDES || 'ฟิล์มยืด').trim(),
+        itemCode: itemCode,
+        itemName: itemName,
         qtyRolls: Number(qty.toFixed(2)),
         unitPrice: Number(unitPrice.toFixed(4)),
         totalAmount: Number(lineAmt.toFixed(2)),
@@ -204,7 +226,7 @@ function extractSalesInvoicesSummary(artrnPath, stcrdPath, armasPath) {
 
 (async () => {
   const materialIssues = extractInternalMaterialIssues(STTRN_PATH, STCRD_PATH);
-  const salesLines = extractSalesInvoicesSummary(ARTRN_PATH, STCRD_PATH, ARMAS_PATH);
+  const salesLines = extractSalesInvoicesSummary(ARTRN_PATH, STCRD_PATH, ARMAS_PATH, STMAS_PATH);
   console.log(`[Express-Costing] Parsed materialIssues=${materialIssues.length}, salesLines=${salesLines.length}`);
 
   if (DRY_RUN) {
