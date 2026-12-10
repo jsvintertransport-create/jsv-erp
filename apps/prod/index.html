@@ -2404,6 +2404,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <button type="button" class="btn btn-sm btn-primary" data-filter="ALL" onclick="filterApprovalCenter('ALL')">ทั้งหมด <span class="badge bg-white text-primary ms-1" id="aprCntAll">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="QUOTATION" onclick="filterApprovalCenter('QUOTATION')">ใบเสนอราคา <span class="badge bg-secondary ms-1" id="aprCntQt">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="SO_PRICE" onclick="filterApprovalCenter('SO_PRICE')">อนุมัติราคา SO <span class="badge bg-secondary ms-1" id="aprCntSo">0</span></button>
+<button type="button" class="btn btn-sm btn-outline-danger" data-filter="SO_CREDIT" onclick="filterApprovalCenter('SO_CREDIT')">ปลดล็อกวงเงิน <span class="badge bg-danger ms-1" id="aprCntSoCred">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="JOB_REOPEN" onclick="filterApprovalCenter('JOB_REOPEN')">เปิด JOB ซ้ำ <span class="badge bg-secondary ms-1" id="aprCntJob">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="BACKDATED_REWIND" onclick="filterApprovalCenter('BACKDATED_REWIND')">กรอม้วนย้อนหลัง <span class="badge bg-secondary ms-1" id="aprCntRew">0</span></button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-filter="SAMPLE" onclick="filterApprovalCenter('SAMPLE')">ขอผลิตตัวอย่าง <span class="badge bg-secondary ms-1" id="aprCntSmp">0</span></button>
@@ -4685,21 +4686,22 @@ const sel = document.getElementById('soItemSelect');
 const incEl = document.getElementById('soIncludeUnassigned');
 const includeUnassigned = !!(incEl && incEl.checked);
 const credAlert = document.getElementById('soCustomerCreditAlert');
-if (credAlert) {
-const custObj = (_MY_CUST_ALL || []).find(c => String(c.CustomerID) === String(cid)) || (MASTER_CUSTOMERS || []).find(c => String(c.CustomerID) === String(cid));
-if (cid && custObj && (custObj.CreditStatus === 'RED' || custObj.CreditStatus === 'ORANGE')) {
-const isRed = custObj.CreditStatus === 'RED';
-const cls = isRed ? 'alert-danger' : 'alert-warning';
-const msg = isRed
-? `แจ้งเตือนความเสี่ยงวงเงินสูง: ใช้วงเงินแล้ว ${Number(custObj.CreditPct || 0).toFixed(1)}% (ภาระ ฿${Number(custObj.CreditUsedAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / วงเงิน ฿${Number(custObj.CreditLimit || 0).toLocaleString('th-TH')})` + (Number(custObj.OverdueAmount || 0) > 0 ? ` — มียอดเกินกำหนด ฿${Number(custObj.OverdueAmount || 0).toLocaleString('th-TH')}` : '')
-: `วงเงินใกล้เต็ม (${Number(custObj.CreditPct || 0).toFixed(1)}%): คงเหลือใช้ได้ ฿${Number(custObj.CreditRemaining || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} — กรุณาตรวจสอบยอดโอนก่อนยืนยัน SO`;
-credAlert.className = `alert ${cls} py-1 px-2 small mb-0 mt-2 d-flex align-items-center justify-content-between gap-2`;
-credAlert.innerHTML = `<span><i class="bi bi-exclamation-triangle-fill me-1"></i>${esc(msg)}</span><button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 text-nowrap" onclick="openCustomer360Modal('${esc(cid)}','AR')">เช็กยอด 360°</button>`;
-} else {
-credAlert.className = 'd-none mt-2';
-credAlert.innerHTML = '';
-}
-}
+      if (credAlert) {
+        const custObj = (_MY_CUST_ALL || []).find(c => String(c.CustomerID) === String(cid)) || (MASTER_CUSTOMERS || []).find(c => String(c.CustomerID) === String(cid));
+        if (cid && custObj && (custObj.CreditStatus === 'RED' || custObj.CreditStatus === 'ORANGE' || /ประวัติเสีย|ไม่ชำระ/.test(String(custObj.CustomerType || '')))) {
+          const isRed = custObj.CreditStatus === 'RED' || /ประวัติเสีย|ไม่ชำระ/.test(String(custObj.CustomerType || ''));
+          const cls = isRed ? 'alert-danger' : 'alert-warning';
+          const msg = isRed
+            ? `แจ้งเตือนความเสี่ยงวงเงินสูง: ใช้วงเงินแล้ว ${Number(custObj.CreditPct || 0).toFixed(1)}% (ภาระ ${formatThb(custObj.CreditUsedAmount || 0, 2)} / วงเงิน ${formatThb(custObj.CreditLimit || 0, 0)})` + (Number(custObj.OverdueAmount || 0) > 0 ? ` — มียอดเกินกำหนดใน Express ${formatThb(custObj.OverdueAmount || 0, 0)}` : '')
+            : `วงเงินใกล้เต็ม (${Number(custObj.CreditPct || 0).toFixed(1)}%): คงเหลือใช้ได้ ${formatThb(custObj.CreditRemaining || 0, 2)} — กรุณาตรวจสอบยอดโอนก่อนยืนยัน SO`;
+          credAlert.className = `alert ${cls} py-2 px-2 small mb-0 mt-2`;
+          credAlert.innerHTML = `<div class="d-flex align-items-center justify-content-between gap-2"><span><i class="bi bi-exclamation-triangle-fill me-1"></i>${esc(msg)}</span><button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 text-nowrap" onclick="openCustomer360Modal('${esc(cid)}','AR')">เช็กยอด 360°</button></div>`
+            + (isRed ? `<div class="mt-2"><input type="text" id="soCreditOverrideReason" class="form-control form-control-sm border-danger" placeholder="กรณีลูกค้าโอนแล้ว/ขอ Override: ระบุเลขอ้างอิงสลิปหรือเหตุผลส่ง ผจก. ปลดล็อกวงเงิน"></div>` : '');
+        } else {
+          credAlert.className = 'd-none mt-2';
+          credAlert.innerHTML = '';
+        }
+      }
 if (!cid) { sel.innerHTML = '<option value="">-- เลือกลูกค้าก่อน --</option>'; SO_ITEMS_CACHE = []; evaluateSoPricePolicy(); return; }
 const res = await callApi('getItemDetails', { customerId: cid, includeUnassigned: includeUnassigned, pageSize: 100 });
 SO_ITEMS_CACHE = res.items || [];
@@ -4838,15 +4840,23 @@ soDate: document.getElementById('soDate').value,
 deliveryDate: document.getElementById('soDeliveryDate').value,
 paymentTerm: (document.getElementById('soPaymentTerm') || {}).value || 'CREDIT',
 priceReason: (document.getElementById('soPriceReason') || {}).value || '',
+creditOverrideReason: (document.getElementById('soCreditOverrideReason') || {}).value || '',
 lines: SO_CART.slice()
 },
 successTitle: 'บันทึกคำสั่งซื้อ (SO) เรียบร้อยแล้ว',
-successText: (res) => res.approvalStatus === 'PENDING_APPROVAL'
-? `เลขที่ ${res.soNumber} — ส่งเข้าศูนย์อนุมัติกลาง (รอ ผจก.ฝ่ายขายอนุมัติราคา)`
-: `เลขที่ ${res.soNumber} — ผ่านเกณฑ์ Price ฟิล์ม (อนุมัติอัตโนมัติ)`,
+successText: (res) => {
+if (res.approvalStatus === 'PENDING_APPROVAL') {
+if (res.approvalType === 'CREDIT_OVERRIDE') return `เลขที่ ${res.soNumber} — ส่งขอปลดล็อกวงเงินเครดิต (Override) เข้าศูนย์อนุมัติกลางแล้ว`;
+if (res.approvalType === 'BOTH') return `เลขที่ ${res.soNumber} — ส่งขออนุมัติราคาพิเศษ + ปลดล็อกวงเงินเข้าศูนย์อนุมัติกลางแล้ว`;
+return `เลขที่ ${res.soNumber} — ส่งเข้าศูนย์อนุมัติกลาง (รอ ผจก.ฝ่ายขายอนุมัติราคา)`;
+}
+return `เลขที่ ${res.soNumber} — ผ่านเกณฑ์ Price & วงเงิน (อนุมัติอัตโนมัติ)`;
+},
 onSuccess: (res, meta) => {
 hideFormModal('modalCreateSO');
 SO_CART = [];
+_MY_CUST_ALL = null;
+_CUST360_CACHE = {};
 if (meta.sameView) {
 renderSoCart();
 document.getElementById('soForm').reset();
@@ -6840,7 +6850,7 @@ document.getElementById('soTableBody').innerHTML = slice.map(o => `<tr class="cl
 <td class="text-end">${o.TotalQuantity}</td><td class="text-end">${Number(o.TotalAmount || 0).toLocaleString()}</td>
 <td><span class="badge ${o.ApprovalStatus === 'APPROVED' ? 'bg-success' : 'bg-warning text-dark'}">${o.ApprovalStatus}</span></td>
 <td><span class="badge bg-secondary">${o.ProductionStatus}</span></td>
-<td class="text-nowrap"><button class="btn btn-outline-primary btn-sm py-0 me-1" onclick="viewSoDrawer('${o.SOID}')">ดูรายละเอียด</button>${o.ApprovalStatus === 'PENDING_APPROVAL' && ['SALES_MGR','EXECUTIVE'].includes(CURRENT_USER.RoleCode) ? `<button class="btn btn-success btn-sm py-0" onclick="approveSoPrice('${o.SOID}','${o.SONumber}')">อนุมัติ</button>` : ''}</td>
+<td class="text-nowrap"><button class="btn btn-outline-primary btn-sm py-0 me-1" onclick="viewSoDrawer('${o.SOID}')">ดูรายละเอียด</button>${o.ApprovalStatus === 'PENDING_APPROVAL' && ['ADMIN','SALES_MGR','EXECUTIVE'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase()) ? `<button class="btn ${o.ApprovalType === 'CREDIT_OVERRIDE' || o.ApprovalType === 'BOTH' ? 'btn-danger' : 'btn-success'} btn-sm py-0" onclick="approveSoPrice('${o.SOID}','${o.SONumber}')">${o.ApprovalType === 'CREDIT_OVERRIDE' ? 'ปลดล็อกวงเงิน' : (o.ApprovalType === 'BOTH' ? 'ปลดล็อก+อนุมัติ' : 'อนุมัติ')}</button>` : ''}</td>
 </tr>`).join('') || '<tr><td colspan="9" class="text-center text-muted">ไม่พบข้อมูล</td></tr>';
 renderPagination('soPagination', { total: filtered.length, page: p, pageSize: pageSize }, (pg) => renderSalesOrdersLocal(pg));
 }
@@ -11714,6 +11724,7 @@ function approvalTypeBadge(t) {
 const map = {
 QUOTATION: { cls: 'bg-info-subtle text-info-emphasis border border-info-subtle', txt: 'ใบเสนอราคา' },
 SO_PRICE: { cls: 'bg-warning-subtle text-warning-emphasis border border-warning-subtle', txt: 'อนุมัติราคา SO' },
+SO_CREDIT: { cls: 'bg-danger-subtle text-danger border border-danger-subtle', txt: 'ปลดล็อกวงเงิน (Override)' },
 JOB_REOPEN: { cls: 'bg-danger-subtle text-danger-emphasis border border-danger-subtle', txt: 'เปิด JOB ซ้ำ' },
 BACKDATED_REWIND: { cls: 'bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle', txt: 'กรอม้วนย้อนหลัง' },
 SAMPLE: { cls: 'bg-primary-subtle text-primary-emphasis border border-primary-subtle', txt: 'ขอผลิตตัวอย่าง' }
@@ -11727,7 +11738,7 @@ return ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES'].includes(r);
 }
 function canCurrentUserApproveItem_(itemType) {
 const r = String((CURRENT_USER && CURRENT_USER.RoleCode) || '').trim().toUpperCase();
-if (itemType === 'SO_PRICE' || itemType === 'QUOTATION') return ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].includes(r);
+if (itemType === 'SO_PRICE' || itemType === 'SO_CREDIT' || itemType === 'QUOTATION') return ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].includes(r);
 if (itemType === 'JOB_REOPEN') return ['ADMIN', 'PROD_MGR', 'EXECUTIVE'].includes(r);
 if (itemType === 'BACKDATED_REWIND') return ['ADMIN', 'PROD_SUP', 'PROD_MGR', 'EXECUTIVE'].includes(r);
 if (itemType === 'SAMPLE') return ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'PROD_MGR'].includes(r);
@@ -11741,7 +11752,7 @@ btn.classList.toggle('btn-primary', active);
 btn.classList.toggle('btn-outline-secondary', !active);
 });
 ['aprCardAll','aprCardSo','aprCardJob','aprCardSmp'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('kpi-active'); });
-const aprMap = { ALL: 'aprCardAll', SO_PRICE: 'aprCardSo', QUOTATION: 'aprCardSo', JOB_REOPEN: 'aprCardJob', SAMPLE: 'aprCardSmp' };
+const aprMap = { ALL: 'aprCardAll', SO_PRICE: 'aprCardSo', SO_CREDIT: 'aprCardSo', QUOTATION: 'aprCardSo', JOB_REOPEN: 'aprCardJob', SAMPLE: 'aprCardSmp' };
 if (aprMap[APPROVAL_FILTER] && document.getElementById(aprMap[APPROVAL_FILTER])) document.getElementById(aprMap[APPROVAL_FILTER]).classList.add('kpi-active');
 renderApprovalCenterTable();
 }
@@ -11761,7 +11772,7 @@ const reasonBannerHtml = it.reason
 </div>` : '';
 let bodyHtml = '';
 
-if (it.itemType === 'SO_PRICE' || it.itemType === 'QUOTATION') {
+if (it.itemType === 'SO_PRICE' || it.itemType === 'SO_CREDIT' || it.itemType === 'QUOTATION') {
 const isQt = it.itemType === 'QUOTATION';
 const lines = it.lines || [];
 let sumQty = 0, sumLineTotal = 0;
@@ -11992,14 +12003,15 @@ const c = res.counts || {
 ALL: APPROVAL_CACHE.length,
 QUOTATION: APPROVAL_CACHE.filter(x => x.itemType === 'QUOTATION').length,
 SO_PRICE: APPROVAL_CACHE.filter(x => x.itemType === 'SO_PRICE').length,
+SO_CREDIT: APPROVAL_CACHE.filter(x => x.itemType === 'SO_CREDIT').length,
 JOB_REOPEN: APPROVAL_CACHE.filter(x => x.itemType === 'JOB_REOPEN').length,
 BACKDATED_REWIND: APPROVAL_CACHE.filter(x => x.itemType === 'BACKDATED_REWIND').length,
 SAMPLE: APPROVAL_CACHE.filter(x => x.itemType === 'SAMPLE').length
 };
 const setCnt = (id, v) => { const n = document.getElementById(id); if (n) n.textContent = v; };
-setCnt('aprCntAll', c.ALL); setCnt('aprCntQt', c.QUOTATION || 0); setCnt('aprCntSo', c.SO_PRICE); setCnt('aprCntJob', c.JOB_REOPEN);
+setCnt('aprCntAll', c.ALL); setCnt('aprCntQt', c.QUOTATION || 0); setCnt('aprCntSo', c.SO_PRICE); setCnt('aprCntSoCred', c.SO_CREDIT || 0); setCnt('aprCntJob', c.JOB_REOPEN);
 setCnt('aprCntRew', c.BACKDATED_REWIND); setCnt('aprCntSmp', c.SAMPLE);
-setCnt('aprKpiAll', c.ALL); setCnt('aprKpiSo', (c.SO_PRICE || 0) + (c.QUOTATION || 0)); setCnt('aprKpiJob', c.JOB_REOPEN); setCnt('aprKpiSmp', c.SAMPLE);
+setCnt('aprKpiAll', c.ALL); setCnt('aprKpiSo', (c.SO_PRICE || 0) + (c.SO_CREDIT || 0) + (c.QUOTATION || 0)); setCnt('aprKpiJob', c.JOB_REOPEN); setCnt('aprKpiSmp', c.SAMPLE);
 const navBadge = document.getElementById('pendingApprovalBadge');
 if (navBadge) {
 navBadge.textContent = c.ALL;

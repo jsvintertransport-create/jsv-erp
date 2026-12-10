@@ -173,8 +173,38 @@ function postSignedSyncJson(urlStr, apiKey, bodyObj) {
   });
 }
 
+function normalizeDbfDate(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  // Compact YYYYMMDD (Express DBF standard, AD or Buddhist Era >= 2400)
+  const m8 = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (m8) {
+    let y = Number(m8[1]);
+    if (y >= 2400) y -= 543;
+    const mm = Number(m8[2]), dd = Number(m8[3]);
+    if (y >= 1990 && y <= 2100 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+      return `${String(y).padStart(4, '0')}-${m8[2]}-${m8[3]}`;
+    }
+  }
+  const mIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (mIso) {
+    let y = Number(mIso[1]);
+    if (y >= 2400) y -= 543;
+    return `${String(y).padStart(4, '0')}-${mIso[2]}-${mIso[3]}`;
+  }
+  const mSlash = /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/.exec(s);
+  if (mSlash) {
+    let y = Number(mSlash[3]);
+    if (y < 100) y += (y >= 40 ? 2500 - 543 : 2000);
+    else if (y >= 2400) y -= 543;
+    return `${String(y).padStart(4, '0')}-${String(Number(mSlash[2])).padStart(2, '0')}-${String(Number(mSlash[1])).padStart(2, '0')}`;
+  }
+  return null;
+}
+
 module.exports = {
   decodeTis620,
+  normalizeDbfDate,
   readDbfWithCopyBeforeRead,
   postSignedSyncJson
 };

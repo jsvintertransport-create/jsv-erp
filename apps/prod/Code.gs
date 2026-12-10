@@ -2978,6 +2978,44 @@ function createSO_(user, payload, requestId) {
     const totalAmount = ev.totalAmount;
     const needsPriceApproval = ev.needsPriceApproval;
     const priceWarnParts = ev.priceWarnParts;
+    const payTermUpper = String(payload.paymentTerm || 'CREDIT').toUpperCase() === 'CASH' ? 'CASH' : 'CREDIT';
+
+    // Route 1 Guardrail: Live Credit & Express AR Check with Manager Override support
+    let creditProf = null;
+    try {
+      creditProf = computeCustomerCreditProfile_(cust, buildCustomerCreditContext_());
+    } catch (eCr) { creditProf = null; }
+    let needsCreditOverride = false;
+    let creditCheckStatus = 'PASS';
+    const creditWarnParts = [];
+    let creditPctAfter = creditProf ? Number(creditProf.CreditPct || 0) : 0;
+    if (creditProf) {
+      const projectedExposure = Number((Number(creditProf.CreditUsedAmount || 0) + Number(totalAmount || 0)).toFixed(2));
+      if (creditProf.CreditLimit > 0) {
+        creditPctAfter = Number(((projectedExposure / creditProf.CreditLimit) * 100).toFixed(1));
+      }
+      const isBadDebt = /ประวัติเสีย|ไม่ชำระ/.test(String(cust.CustomerType || ''));
+      if (Number(creditProf.OverdueAmount || 0) > 0) {
+        needsCreditOverride = true;
+        creditCheckStatus = 'OVERDUE';
+        creditWarnParts.push('มียอดเกินกำหนดใน Express ฿' + Number(creditProf.OverdueAmount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      }
+      if (payTermUpper === 'CREDIT' && creditProf.CreditLimit > 0 && creditPctAfter > 95) {
+        needsCreditOverride = true;
+        if (creditCheckStatus === 'PASS') creditCheckStatus = 'OVER_LIMIT';
+        creditWarnParts.push('ภาระรวมหลังเปิด SO (' + creditPctAfter.toFixed(1) + '%) เกิน 95% ของวงเงิน ฿' + Number(creditProf.CreditLimit).toLocaleString('th-TH'));
+      }
+      if (payTermUpper === 'CREDIT' && isBadDebt) {
+        needsCreditOverride = true;
+        creditCheckStatus = 'BAD_DEBT';
+        creditWarnParts.push('ลูกค้าสถานะประวัติเสีย (ขอเปิดเครดิต)');
+      }
+    }
+
+    const needsAnyApproval = needsPriceApproval || needsCreditOverride;
+    const approvalType = (needsPriceApproval && needsCreditOverride)
+      ? 'BOTH'
+      : (needsCreditOverride ? 'CREDIT_OVERRIDE' : (needsPriceApproval ? 'PRICE_BELOW_POLICY' : 'NONE'));
 
     const lineObjects = ev.lines.map(l => ({
       SOItemID: generateUuid_('SOI'),
@@ -3018,8 +3056,11 @@ function createSO_(user, payload, requestId) {
       LineStatus: 'ACTIVE'
     }));
 
-    const approvalStatus = needsPriceApproval ? 'PENDING_APPROVAL' : 'APPROVED';
+    const approvalStatus = needsAnyApproval ? 'PENDING_APPROVAL' : 'APPROVED';
     const overrideReason = String(payload.priceReason || '').trim() || (priceWarnParts.length ? priceWarnParts.join(' | ') : '');
+    const creditOverrideReason = String(payload.creditOverrideReason || '').trim() || (creditWarnParts.length ? creditWarnParts.join(' | ') : '');
+    const combinedApprovalReason = [creditOverrideReason, overrideReason].filter(Boolean).join(' | ');
+    ensureSheetColumns_('SalesOrders', ['ApprovalType', 'CreditCheckStatus', 'CreditOverrideReason']);
     appendRowObject_('SalesOrders', {
       SOID: soId,
       SONumber: soNumber,
@@ -3030,7 +3071,7 @@ function createSO_(user, payload, requestId) {
       CustomerPO: payload.customerPO || '',
       SourceQuoteID: String(payload.sourceQuoteId || '').trim(),
       SourceQuoteNumber: String(payload.sourceQuoteNumber || '').trim(),
-      PaymentTerm: String(payload.paymentTerm || 'CREDIT').toUpperCase() === 'CASH' ? 'CASH' : 'CREDIT',
+      PaymentTerm: payTermUpper,
       SalesUsername: user.Username,
       SalesCode: String(user.SalesCode || ''),
       DeliveryDate: payload.deliveryDate || '',
@@ -3038,10 +3079,13 @@ function createSO_(user, payload, requestId) {
       TotalCartonQuantity: totalCartons,
       TotalAmount: Number(totalAmount.toFixed(2)),
       PricePolicyCheckStatus: needsPriceApproval ? 'FAIL_BELOW_MIN' : 'PASS',
-      PriceOverrideReason: overrideReason,
+      PriceOverrideReason: combinedApprovalReason,
+      CreditCheckStatus: creditCheckStatus,
+      CreditOverrideReason: creditOverrideReason,
+      ApprovalType: approvalType,
       ApprovalStatus: approvalStatus,
-      ApprovedBy: needsPriceApproval ? '' : 'AUTO_POLICY',
-      ApprovedAt: needsPriceApproval ? '' : now,
+      ApprovedBy: needsAnyApproval ? '' : 'AUTO_POLICY',
+      ApprovedAt: needsAnyApproval ? '' : now,
       ProductionStatus: 'PENDING',
       DeliveryStatus: 'PENDING',
       RequestID: effectiveReqId || requestId,
@@ -3067,12 +3111,35 @@ function createSO_(user, payload, requestId) {
         CreatedAt: now
       });
     }
+    if (needsCreditOverride) {
+      appendRowObject_('ApprovalRequests', {
+        ApprovalID: generateUuid_('APR'),
+        ResourceType: 'SALES_ORDER',
+        ResourceID: soId,
+        Action: 'CREDIT_LIMIT_OVERRIDE',
+        RequestedBy: user.Username,
+        ApproverRole: 'SALES_MGR',
+        Status: 'PENDING',
+        Reason: creditOverrideReason || 'เกินวงเงินเครดิต / มียอดเกินกำหนดใน Express',
+        CreatedAt: now
+      });
+    }
 
-    auditSummary = [user.Username, user.RoleCode, 'SALES', 'CREATE_SO', 'SalesOrders', soId, '', 'สร้าง ' + soNumber + ' (' + approvalStatus + ')'];
+    auditSummary = [user.Username, user.RoleCode, 'SALES', 'CREATE_SO', 'SalesOrders', soId, '', 'สร้าง ' + soNumber + ' (' + approvalStatus + (approvalType !== 'NONE' ? ' · ' + approvalType : '') + ')'];
     if (approvalStatus === 'APPROVED') {
       notifyArgs = [soNumber, payload.soDate || todayStr_(), payload.deliveryDate || '', cust.CustomerName, lineObjects];
     }
-    result = { soId: soId, soNumber: soNumber, approvalStatus: approvalStatus, totalAmount: Number(totalAmount.toFixed(2)), totalCartons: totalCartons };
+    result = {
+      soId: soId,
+      soNumber: soNumber,
+      approvalStatus: approvalStatus,
+      approvalType: approvalType,
+      creditCheckStatus: creditCheckStatus,
+      needsCreditOverride: needsCreditOverride,
+      creditPctAfter: creditPctAfter,
+      totalAmount: Number(totalAmount.toFixed(2)),
+      totalCartons: totalCartons
+    };
   } finally {
     if (!lockReleased) {
       lock.releaseLock();
@@ -3128,7 +3195,8 @@ function decidePriceApproval_(user, payload, requestId) {
     ActionAt: now,
     RequestID: requestId
   });
-  writeAudit_(user.Username, user.RoleCode, 'SALES', 'PRICE_APPROVAL_' + decision, 'SalesOrders', soId, reason, 'อนุมัติราคา SO');
+  writeAudit_(user.Username, user.RoleCode, 'SALES', 'PRICE_APPROVAL_' + decision, 'SalesOrders', soId, reason, 'อนุมัติคำขอ SO (' + decision + ')');
+  invalidateProdCacheVersion_();
   if (decision === 'APPROVED') {
     const so = readSheetObjects_('SalesOrders').find(s => String(s.SOID) === soId) || {};
     const soLines = readSheetObjects_('SalesOrderItems').filter(l => String(l.SOID) === soId);
@@ -5427,18 +5495,25 @@ function getApprovalCenter_(user) {
       (l.ItemCode || '') + ' ' + Number(l.Quantity || 0) + ' ' + (l.PackagingUnit || 'ม้วน') +
       (showPrice ? (' @฿' + Number(l.UnitPrice || 0).toFixed(2) + (Number(l.MinPolicyPrice || 0) > 0 ? ' (เกณฑ์ ฿' + Number(l.MinPolicyPrice).toFixed(2) + ')' : '')) : '')
     ).join(', ');
-    const reasonText = s.PriceOverrideReason || soReqReasonMap[String(s.SOID)] || 'ราคาขายต่ำกว่านโยบายขั้นต่ำ';
+    const appType = String(s.ApprovalType || '').toUpperCase();
+    const isCreditOnly = appType === 'CREDIT_OVERRIDE';
+    const isBoth = appType === 'BOTH';
+    const aprItemType = (isCreditOnly || isBoth) ? 'SO_CREDIT' : 'SO_PRICE';
+    const reasonText = [s.CreditOverrideReason, s.PriceOverrideReason, soReqReasonMap[String(s.SOID)]].filter(Boolean)[0] || (isCreditOnly ? 'เกินวงเงิน / มียอดเกินกำหนดใน Express' : 'ราคาขายต่ำกว่านโยบายขั้นต่ำ');
+    const titlePrefix = isBoth ? 'อนุมัติปลดล็อกวงเงิน + ราคาพิเศษ: ' : (isCreditOnly ? 'ปลดล็อกวงเงินเครดิต (Override): ' : 'อนุมัติราคาขายต่ำกว่านโยบาย: ');
     items.push({
-      itemType: 'SO_PRICE', id: s.SOID, docNo: s.SONumber,
+      itemType: aprItemType, id: s.SOID, docNo: s.SONumber,
       customerName: s.CustomerName || '-',
+      approvalType: appType || 'PRICE_BELOW_POLICY',
+      creditCheckStatus: s.CreditCheckStatus || '',
       shortTitle: (s.CustomerName || '-') + (lines.length ? (' (' + lines.length + ' รายการ)') : ''),
-      title: 'อนุมัติราคาขายต่ำกว่านโยบาย: ' + (s.CustomerName || '-'),
+      title: titlePrefix + (s.CustomerName || '-'),
       requestedBy: s.SalesUsername || s.Salesperson || s.CreatedBy, createdAt: s.CreatedAt,
       totalAmount: showPrice ? Number(s.TotalAmount || 0) : null,
       reason: reasonText,
       lines: mappedLines,
       canSeePrice: showPrice,
-      detail: (showPrice ? ('ยอดรวม ฿' + Number(s.TotalAmount || 0).toLocaleString('th-TH')) : 'รายการขออนุมัติราคา SO') +
+      detail: (showPrice ? ('ยอดรวม ฿' + Number(s.TotalAmount || 0).toLocaleString('th-TH')) : 'รายการขออนุมัติ SO') +
         (lineSummary ? ' | ' + lineSummary : '') +
         ' | เหตุผล: ' + reasonText
     });
@@ -5603,7 +5678,7 @@ function getApprovalCenter_(user) {
 
   // (OT removed from Approval Center per approved scope)
   items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  const counts = { ALL: items.length, SO_PRICE: 0, QUOTATION: 0, JOB_REOPEN: 0, BACKDATED_REWIND: 0, SAMPLE: 0 };
+  const counts = { ALL: items.length, SO_PRICE: 0, SO_CREDIT: 0, QUOTATION: 0, JOB_REOPEN: 0, BACKDATED_REWIND: 0, SAMPLE: 0 };
   items.forEach(it => { if (counts[it.itemType] !== undefined) counts[it.itemType]++; });
   return { items: items, counts: counts };
 }
@@ -5625,7 +5700,7 @@ function decideApprovalCenterItem_(user, payload, requestId) {
       .forEach(a => updateRowObjectByKey_('ApprovalRequests', 'ApprovalID', a.ApprovalID, { Status: decision, DecidedBy: user.Username, DecidedAt: now }));
   };
 
-  if (itemType === 'SO_PRICE') {
+  if (itemType === 'SO_PRICE' || itemType === 'SO_CREDIT') {
     requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
     return decidePriceApproval_(user, { soId: payload.id, decision: decision, reason: reason }, requestId);
   }
@@ -13606,6 +13681,95 @@ function deleteCustomerNote_(user, payload) {
     updateRowObjectByKey_('CustomerNotes', 'NoteID', noteId, { IsActive: false });
     writeAudit_(user.Username, user.RoleCode, 'CUSTOMERS', 'DELETE_CUSTOMER_NOTE', 'CustomerNotes', String(note.CustomerID || ''), '', 'ลบโน้ตลูกค้า ' + noteId);
     return { deleted: true, noteId: noteId };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function ensureExpressARInvoicesSheet_() {
+  const cols = ['InvoiceNo', 'DocType', 'CustomerID', 'ExpressCode', 'InvoiceDate', 'DueDate', 'TotalAmount', 'PaidAmount', 'BalanceAmount', 'ReferenceSO', 'Status', 'SyncedAt', 'SyncedBy'];
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) return;
+  let ws = ss.getSheetByName('ExpressARInvoices');
+  if (!ws) {
+    ws = ss.insertSheet('ExpressARInvoices');
+    ws.getRange(1, 1, 1, cols.length).setValues([cols]);
+    ws.setFrozenRows(1);
+  } else {
+    ensureSheetColumns_('ExpressARInvoices', cols);
+  }
+}
+
+function syncExpressARInvoicesBatch_(items, sourceTag) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const list = Array.isArray(items) ? items : [];
+    if (list.length === 0) return { totalParsed: 0, insertedCount: 0, updatedCount: 0 };
+    ensureExpressARInvoicesSheet_();
+
+    const custs = readSheetObjects_('Customers', true);
+    const byExpress = {};
+    custs.forEach(c => {
+      const rawEc = String(c.ExpressCode || '').trim();
+      const ec = /^\d{1,4}$/.test(rawEc) ? rawEc.padStart(4, '0') : rawEc;
+      if (ec && c.CustomerID) byExpress[ec] = String(c.CustomerID);
+    });
+
+    const existing = readSheetObjects_('ExpressARInvoices', true);
+    const byInvNo = {};
+    existing.forEach(r => {
+      const no = String(r.InvoiceNo || r.DOCNUM || '').trim();
+      if (no) byInvNo[no] = r;
+    });
+
+    const now = nowIso_();
+    const actor = String(sourceTag || 'EXPRESS_ARTRN_DBF').trim();
+    let insertedCount = 0, updatedCount = 0;
+
+    list.forEach(it => {
+      const invNo = String(it.docNo || it.express_doc_no || it.InvoiceNo || it.DOCNUM || '').trim();
+      const rawCust = String(it.expCustCode || it.express_cust_code || it.ExpressCode || it.CUSCOD || '').trim();
+      const expCode = /^\d{1,4}$/.test(rawCust) ? rawCust.padStart(4, '0') : rawCust;
+      if (!invNo || !expCode) return;
+
+      const totalAmt = Number(it.totalAmt ?? it.total_amount_thb ?? it.TotalAmount ?? 0) || 0;
+      const paidAmt = Number(it.paidAmt ?? it.paid_amount_thb ?? it.PaidAmount ?? 0) || 0;
+      const outAmt = Math.max(0, Number(it.outAmt ?? it.outstanding_thb ?? it.BalanceAmount ?? (totalAmt - paidAmt)) || 0);
+      const status = String(it.docStatus || it.doc_status || it.Status || (outAmt <= 0 ? 'PAID' : 'OPEN')).toUpperCase();
+      const custId = String(it.CustomerID || byExpress[expCode] || '');
+
+      const rec = {
+        InvoiceNo: invNo,
+        DocType: String(it.docType || it.doc_type || it.DocType || 'IV').toUpperCase(),
+        CustomerID: custId,
+        ExpressCode: expCode,
+        InvoiceDate: String(it.invDate || it.invoice_date || it.InvoiceDate || ''),
+        DueDate: String(it.dueDate || it.due_date || it.DueDate || it.invDate || it.invoice_date || ''),
+        TotalAmount: Number(totalAmt.toFixed(2)),
+        PaidAmount: Number(paidAmt.toFixed(2)),
+        BalanceAmount: Number(outAmt.toFixed(2)),
+        ReferenceSO: String(it.refSo || it.reference_so || it.ReferenceSO || ''),
+        Status: status,
+        SyncedAt: now,
+        SyncedBy: actor
+      };
+
+      if (byInvNo[invNo]) {
+        updateRowObjectByKey_('ExpressARInvoices', 'InvoiceNo', invNo, rec);
+        byInvNo[invNo] = Object.assign({}, byInvNo[invNo], rec);
+        updatedCount++;
+      } else {
+        appendRowObject_('ExpressARInvoices', rec);
+        byInvNo[invNo] = rec;
+        insertedCount++;
+      }
+    });
+
+    invalidateSheetCache_('ExpressARInvoices');
+    invalidateProdCacheVersion_();
+    writeAudit_(actor, 'SYSTEM', 'AR_SYNC', 'SYNC_EXPRESS_AR', 'ExpressARInvoices', actor, '', 'ซิงก์บิลลูกหนี้ Express ' + list.length + ' ใบ (อัปเดต ' + updatedCount + ', เพิ่มใหม่ ' + insertedCount + ')');
+    return { totalParsed: list.length, insertedCount: insertedCount, updatedCount: updatedCount };
   } finally {
     lock.releaseLock();
   }

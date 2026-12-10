@@ -1086,9 +1086,98 @@ app.post('/api/express-sync/customers', requireExpressSyncAuth, async (req, res)
   }
 });
 
+// 8C. EXPRESS ARTRN.DBF AR INVOICES SYNC (Route 1: Updates Neon `ar_invoices` + Prod `ExpressARInvoices`)
+app.post('/api/express-sync/ar-invoices', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_ARTRN_DBF').trim() || 'EXPRESS_ARTRN_DBF';
+    const dedupMap = new Map();
+    for (const it of rawItems) {
+      const docNo = String(it.express_doc_no || it.InvoiceNo || it.DOCNUM || '').trim();
+      const rawCust = String(it.express_cust_code || it.ExpressCode || it.CUSCOD || '').trim();
+      if (!docNo || !rawCust) continue;
+      const expCustCode = /^\d{1,4}$/.test(rawCust) ? rawCust.padStart(4, '0') : rawCust;
+      const docType = String(it.doc_type || it.DocType || it.RECTYP || 'IV').trim().slice(0, 10).toUpperCase() || 'IV';
+      const invDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.invoice_date || it.InvoiceDate || '')) ? String(it.invoice_date || it.InvoiceDate) : null;
+      const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.due_date || it.DueDate || '')) ? String(it.due_date || it.DueDate) : invDate;
+      const totalAmt = Number(it.total_amount_thb ?? it.TotalAmount ?? it.NETAMT ?? 0) || 0;
+      const paidAmt = Number((it.paid_amount_thb !== undefined && it.paid_amount_thb !== '') ? it.paid_amount_thb : Math.max(0, totalAmt - outAmt)) || 0;
+      const effectivePaidAmt = outAmt >= 0 && totalAmt >= outAmt ? Number((totalAmt - outAmt).toFixed(2)) : Number(paidAmt.toFixed(2));
+      const rawSt = String(it.doc_status || it.Status || '').trim().toUpperCase();
+      const docStatus = rawSt === 'VOID' ? 'VOID' : (outAmt <= 0.009 ? 'PAID' : (rawSt === 'PARTIAL' || effectivePaidAmt > 0.009 ? 'PARTIAL' : 'OPEN'));
+      dedupMap.set(docNo, {
+        docNo,
+        docType,
+        expCustCode,
+        invDate,
+        dueDate,
+        totalAmt: Number(totalAmt.toFixed(2)),
+        paidAmt: effectivePaidAmt,
+        outAmt: Number(outAmt.toFixed(2)),
+        refSo: String(it.reference_so || it.ReferenceSO || '').trim(),
+        docStatus
+      });
+    }
+    const rows = Array.from(dedupMap.values());
+    if (rows.length > 0) {
+      await syncQuery(
+        `INSERT INTO ar_invoices (
+           express_doc_no, doc_type, customer_id, express_cust_code,
+           invoice_date, due_date, total_amount_thb, paid_amount_thb,
+           doc_status, synced_at
+         )
+         SELECT
+           u.doc_no, u.doc_type, c.customer_id, u.exp_cust_code,
+           u.inv_date, u.due_date, u.total_amt, u.paid_amt,
+           u.doc_status, NOW()
+         FROM UNNEST(
+           $1::varchar[], $2::varchar[], $3::varchar[], $4::date[], $5::date[],
+           $6::numeric[], $7::numeric[], $8::varchar[]
+         ) AS u(doc_no, doc_type, exp_cust_code, inv_date, due_date, total_amt, paid_amt, doc_status)
+         LEFT JOIN customers c ON c.express_code = u.exp_cust_code
+         ON CONFLICT (express_doc_no) DO UPDATE SET
+           doc_type = EXCLUDED.doc_type,
+           customer_id = COALESCE(EXCLUDED.customer_id, ar_invoices.customer_id),
+           express_cust_code = EXCLUDED.express_cust_code,
+           invoice_date = COALESCE(EXCLUDED.invoice_date, ar_invoices.invoice_date),
+           due_date = COALESCE(EXCLUDED.due_date, ar_invoices.due_date),
+           total_amount_thb = EXCLUDED.total_amount_thb,
+           paid_amount_thb = EXCLUDED.paid_amount_thb,
+           doc_status = EXCLUDED.doc_status,
+           synced_at = NOW()`,
+        [
+          rows.map(r => r.docNo),
+          rows.map(r => r.docType),
+          rows.map(r => r.expCustCode),
+          rows.map(r => r.invDate),
+          rows.map(r => r.dueDate),
+          rows.map(r => r.totalAmt),
+          rows.map(r => r.paidAmt),
+          rows.map(r => r.docStatus)
+        ]
+      );
+    }
+
+    let prodSync = null;
+    if (rows.length > 0) {
+      const prodEngine = getEngine('prod');
+      if (prodEngine) {
+        prodSync = await prodEngine.runFunction('syncExpressARInvoicesBatch_', [rows, sourceTag]);
+      }
+    }
+    await recordSyncAuditLog('/api/express-sync/ar-invoices', ip, rawItems.length, rows.length, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, upserted: rows.length, hmacVerified, prodSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/ar-invoices', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (_req, res) => {
   try {
     const sqlRes = await query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE')::int AS active_cnt, MAX(updated_at) AS last_updated FROM customers");
+    const arRes = await query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE doc_status IN ('OPEN','PARTIAL') AND outstanding_thb > 0)::int AS open_cnt, COALESCE(SUM(outstanding_thb) FILTER (WHERE doc_status IN ('OPEN','PARTIAL') AND outstanding_thb > 0), 0)::numeric(14,2) AS open_thb FROM ar_invoices").catch(() => ({ rows: [{ total: 0, open_cnt: 0, open_thb: 0 }] }));
     const prodSheetRes = await query("SELECT rows_json, updated_at FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'Customers' LIMIT 1");
     const auditRes = await query("SELECT rows_json FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'AuditLogs' LIMIT 1");
     const syncLogsRes = await query("SELECT sync_route, source_ip, rows_received, rows_applied, hmac_verified, status, error_message, duration_ms, created_at FROM express_sync_logs ORDER BY log_id DESC LIMIT 10").catch(() => ({ rows: [] }));
@@ -1136,6 +1225,7 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
       requireHmac: process.env.EXPRESS_SYNC_REQUIRE_HMAC === 'true',
       syncAllowedIpsConfigured: Boolean(process.env.EXPRESS_SYNC_ALLOWED_IPS),
       sql: sqlRes.rows[0] || { total: 0, active_cnt: 0, last_updated: null },
+      arInvoices: arRes.rows[0] || { total: 0, open_cnt: 0, open_thb: 0 },
       prod: {
         total: prodTotal,
         active: prodActive,

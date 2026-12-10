@@ -2354,6 +2354,11 @@ async function loadExpressSyncLiveStatus() {
           <div style="font-size:11px;color:#475569;">ใช้งาน ${Number(res.prod?.active || 0)} · ปิดบัญชี ${Number(res.prod?.inactive || 0)}</div>
         </div>
         <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
+          <div style="font-size:11px;color:#64748b;">บิลลูกหนี้ค้าง Express (ARTRN)</div>
+          <div style="font-size:20px;font-weight:700;color:#dc2626;">${Number(res.arInvoices?.open_cnt || 0)} ใบ</div>
+          <div style="font-size:11px;color:#475569;">ยอดค้าง ฿${Number(res.arInvoices?.open_thb || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+        </div>
+        <div style="background:#fff;padding:10px 12px;border-radius:10px;border:1px solid #cbd5e1;">
           <div style="font-size:11px;color:#64748b;">ความปลอดภัย Bridge API</div>
           <div style="font-size:13px;font-weight:700;margin-top:4px;color:${res.syncKeyConfigured ? '#16a34a' : '#d97706'};">${res.syncKeyConfigured ? '✅ SYNC_KEY + HMAC-SHA256' : '⚠️ ยังไม่ได้ตั้ง SYNC_API_KEY'}</div>
           <div style="font-size:11px;color:#475569;margin-top:2px;">DB Role แยกสิทธิ์: ${res.hasDedicatedSyncRole ? '✅ เปิดใช้แล้ว' : '🟡 ใช้ Role หลักอยู่'}</div>
