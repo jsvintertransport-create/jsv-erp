@@ -986,8 +986,16 @@ app.post('/api/express-sync/stock', requireExpressSyncAuth, async (req, res) => 
         ]
       );
     }
+    let imsSync = null;
+    if (rows.length > 0) {
+      const imsEngine = getEngine('ims');
+      if (imsEngine) {
+        const sourceTag = String((req.body && req.body.source) || 'EXPRESS_STMAS_DBF').trim();
+        imsSync = await imsEngine.runFunction('syncExpressStockSnapshotsBatch_', [rows, sourceTag]);
+      }
+    }
     await recordSyncAuditLog('/api/express-sync/stock', ip, rawItems.length, rows.length, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
-    res.json({ ok: true, upserted: rows.length, hmacVerified });
+    res.json({ ok: true, upserted: rows.length, hmacVerified, imsSync });
   } catch (err) {
     await recordSyncAuditLog('/api/express-sync/stock', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
     res.status(500).json({ ok: false, error: err.message });
@@ -1174,6 +1182,50 @@ app.post('/api/express-sync/ar-invoices', requireExpressSyncAuth, async (req, re
   }
 });
 
+// 8D. EXPRESS POPRN.DBF PURCHASE ORDER SYNC (Route 2: IMS Incoming Plan + Pending SKU Mapping Guardrail)
+app.post('/api/express-sync/po', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_POPRN_DBF').trim() || 'EXPRESS_POPRN_DBF';
+    let imsSync = null;
+    if (rawItems.length > 0) {
+      const imsEngine = getEngine('ims');
+      if (imsEngine) {
+        imsSync = await imsEngine.runFunction('syncExpressPOsBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = imsSync ? (Number(imsSync.createdCount || 0) + Number(imsSync.deferredCount || 0)) : 0;
+    await recordSyncAuditLog('/api/express-sync/po', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/po', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// 8E. EXPRESS APTRN / RR PURCHASE BILL RECEIPT SYNC (Route 2: 3-Way Matching PO <-> GR <-> Accounting Bill)
+app.post('/api/express-sync/ap-receipts', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_AP_DBF').trim() || 'EXPRESS_AP_DBF';
+    let imsSync = null;
+    if (rawItems.length > 0) {
+      const imsEngine = getEngine('ims');
+      if (imsEngine) {
+        imsSync = await imsEngine.runFunction('syncExpressAPReceiptsBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = imsSync ? Number(imsSync.totalParsed || 0) : 0;
+    await recordSyncAuditLog('/api/express-sync/ap-receipts', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/ap-receipts', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (_req, res) => {
   try {
     const sqlRes = await query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE')::int AS active_cnt, MAX(updated_at) AS last_updated FROM customers");
@@ -1181,6 +1233,23 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
     const prodSheetRes = await query("SELECT rows_json, updated_at FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'Customers' LIMIT 1");
     const auditRes = await query("SELECT rows_json FROM gas_sheets WHERE app_code = 'prod' AND sheet_name = 'AuditLogs' LIMIT 1");
     const syncLogsRes = await query("SELECT sync_route, source_ip, rows_received, rows_applied, hmac_verified, status, error_message, duration_ms, created_at FROM express_sync_logs ORDER BY log_id DESC LIMIT 10").catch(() => ({ rows: [] }));
+    const imsSnapCountRes = await query("SELECT COUNT(*)::int AS cnt FROM express_stock_snapshots").catch(() => ({ rows: [{ cnt: 0 }] }));
+    const imsSheetsRes = await query("SELECT sheet_name, rows_json FROM gas_sheets WHERE app_code = 'ims' AND sheet_name IN ('PendingExpressMappings', 'ExpressAPReceipts', 'IncomingHeaders')").catch(() => ({ rows: [] }));
+    let pendingMappingsCnt = 0, apReceiptsCnt = 0, imsIncomingPosCnt = 0;
+    for (const sr of imsSheetsRes.rows) {
+      const rJson = Array.isArray(sr.rows_json) ? sr.rows_json : [];
+      if (rJson.length <= 1) continue;
+      if (sr.sheet_name === 'PendingExpressMappings') {
+        const idxSt = (rJson[0] || []).indexOf('Status');
+        for (let i = 1; i < rJson.length; i++) {
+          if (String((rJson[i] || [])[idxSt] || '').toUpperCase() === 'PENDING') pendingMappingsCnt++;
+        }
+      } else if (sr.sheet_name === 'ExpressAPReceipts') {
+        apReceiptsCnt = rJson.length - 1;
+      } else if (sr.sheet_name === 'IncomingHeaders') {
+        imsIncomingPosCnt = rJson.length - 1;
+      }
+    }
     let prodTotal = 0, prodActive = 0, prodInactive = 0, prodWithExpress = 0;
     const rows = prodSheetRes.rows[0] && prodSheetRes.rows[0].rows_json;
     if (Array.isArray(rows) && rows.length > 1) {
@@ -1226,6 +1295,12 @@ app.get('/api/express-sync/status', requireAuth, requireModule('admin'), async (
       syncAllowedIpsConfigured: Boolean(process.env.EXPRESS_SYNC_ALLOWED_IPS),
       sql: sqlRes.rows[0] || { total: 0, active_cnt: 0, last_updated: null },
       arInvoices: arRes.rows[0] || { total: 0, open_cnt: 0, open_thb: 0 },
+      imsSync: {
+        stockSnapshots: Number(imsSnapCountRes.rows[0]?.cnt || 0),
+        pendingMappings: pendingMappingsCnt,
+        apReceipts: apReceiptsCnt,
+        incomingPOs: imsIncomingPosCnt
+      },
       prod: {
         total: prodTotal,
         active: prodActive,

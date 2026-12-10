@@ -54,7 +54,11 @@ const NEW_SHEET_HEADERS = {
   CostingOutboundQueue: ['QueueId','IssueNo','IssueDate','IssuedBy','PayloadJson','Status','AttemptCount','LastError','CreatedAt','LastAttemptAt','EventId','EventType','PayloadVersion','Revision','LineCount','FromWarehouse','RefDoc','OriginalDocNo','NextRetryAt','CostingReceiptId','CostingReceivedAt','CostingStatus','ProcessingStatus','ClaimedAt','ClaimedBy'],
   ArchiveLogs: ['ArchiveId','ArchivedAt','ArchivedBy','CutoffDate','RetentionDays','ArchiveFileId','ArchiveFileName','ArchiveFileUrl','PreBackupId','MovedCountsJson','Status','Note'],
   FGSpecMaster: ['SpecId','ItemCode','SKU','ProductId','FgType','SpecName','ThicknessMicron','WidthCm','LengthM','CoreDetail','PackSize','NetWeightKg','CoreWeightKg','GrossWeightKg','Status','Source','UpdatedAt'],
-  FGAllocationLogs: ['AllocLogId','BalanceId','SKU','ItemCode','LotNo','OldAllocationType','NewAllocationType','OldCustomerId','OldCustomerName','OldSO','NewCustomerId','NewCustomerName','NewSO','ReservedQty','Reason','ChangedBy','ChangedAt']
+  FGAllocationLogs: ['AllocLogId','BalanceId','SKU','ItemCode','LotNo','OldAllocationType','NewAllocationType','OldCustomerId','OldCustomerName','OldSO','NewCustomerId','NewCustomerName','NewSO','ReservedQty','Reason','ChangedBy','ChangedAt'],
+  ExpressSkuAliases: ['AliasId','ExpressSKU','ExpressName','ProductId','TargetSKU','LinkedBy','LinkedAt','Note'],
+  PendingExpressMappings: ['MappingId','PONo','ExpressSKU','ExpressName','ExpressUnit','Qty','SupplierCode','SupplierName','PODate','ExpectedDate','Status','PoPayloadJson','Source','ResolvedAction','ResolvedProductId','ResolvedSKU','ResolvedBy','ResolvedAt','CreatedAt'],
+  ExpressStockSnapshots: ['SnapshotId','ExpressSKU','ExpressName','Unit','ExpressQty','ExpressUnitCost','WarehouseCode','AsOfDate','Source','UpdatedAt'],
+  ExpressAPReceipts: ['APReceiptId','DocNo','DocDate','DocType','PONo','SupplierCode','SupplierName','ExpressSKU','ExpressName','Qty','UnitCost','Amount','WarehouseCode','Status','Source','UpdatedAt']
 };
 
 const BASE_HEADERS = {
@@ -283,7 +287,9 @@ const ROUTE_IDEMPOTENT_ACTIONS_ = {
   confirmSOPackagingIssue: true, confirmPackagingPrep: true, closeSOPackagingQueue: true,
   confirmProductionReceipt: true, confirmWH03FGReceipt: true,
   saveFGSpecMaster: true, updateFGAllocation: true, resolveUnlinkedFGRow: true,
-  retryCostingOutbound: true
+  retryCostingOutbound: true,
+  resolveExpressSkuMapping: true,
+  dismissPendingExpressMapping: true
 };
 
 function getDashboardCacheVersion_() {
@@ -435,6 +441,10 @@ function dispatchAction_(action, payload, ctx) {
       case 'importExpressProducts': requirePermission_(ctx,'PRODUCT_EDIT'); return importExpressProducts_(payload || {}, ctx);
       case 'importExpressPO': requirePermission_(ctx,'INCOMING_CREATE'); return importExpressPO_(payload || {}, ctx);
       case 'importExpressData': requirePermission_(ctx,'PRODUCT_EDIT'); return importExpressData_(payload || {}, ctx);
+      case 'getPendingExpressMappings': requirePermission_(ctx,'INCOMING_VIEW'); return getPendingExpressMappings_(payload || {}, ctx);
+      case 'resolveExpressSkuMapping': requirePermission_(ctx,'PRODUCT_EDIT'); return resolveExpressSkuMapping_(payload || {}, ctx);
+      case 'dismissPendingExpressMapping': requirePermission_(ctx,'INCOMING_CREATE'); return dismissPendingExpressMapping_(payload || {}, ctx);
+      case 'getExpress3WayMatching': requirePermission_(ctx,'RECONCILIATION_VIEW'); return getExpress3WayMatching_(payload || {}, ctx);
       case 'importOpeningBalances': requirePermission_(ctx,'PRODUCT_EDIT'); return importOpeningBalances_(payload || {}, ctx);
       case 'processTransaction': requirePermission_(ctx, permissionForTransaction_(payload && payload.type)); return processTransaction_(payload || {}, ctx);
       case 'submitStockCount': requirePermission_(ctx,'STOCK_COUNT'); return submitStockCount_(payload || {}, ctx);
@@ -6525,8 +6535,9 @@ function importOpeningBalances_(payload, ctx) {
 }
 
 function importExpressPO_(payload, ctx) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const lockHeld = !!(payload && payload._lockAlreadyHeld);
+  const lock = lockHeld ? null : LockService.getScriptLock();
+  if (lock) lock.waitLock(15000);
   try {
     const poNo = String(payload.poNo || '').trim();
     if (!poNo) fail_('INVALID_INPUT', 'ไม่พบเลขที่ใบสั่งซื้อ (PO No.) จากไฟล์');
@@ -6584,9 +6595,55 @@ function importExpressPO_(payload, ctx) {
 
     const existingProducts = getSheetData_('Products');
     const pMap = {};
+    const prodById = {};
     existingProducts.forEach(p => {
+      if (p.ProductId) prodById[String(p.ProductId)] = p;
       if (p.SKU) pMap[normalizeExpressSku_(p.SKU).toLowerCase()] = p;
     });
+
+    try {
+      ensureSheetWithHeaders_(getActiveSs_(), 'ExpressSkuAliases', NEW_SHEET_HEADERS.ExpressSkuAliases);
+      const aliases = getSheetData_('ExpressSkuAliases');
+      aliases.forEach(a => {
+        const aliasKey = normalizeExpressSku_(a.ExpressSKU).toLowerCase();
+        const targetProd = prodById[String(a.ProductId || '')] ||
+          (a.TargetSKU ? pMap[normalizeExpressSku_(a.TargetSKU).toLowerCase()] : null);
+        if (aliasKey && targetProd && !pMap[aliasKey]) {
+          pMap[aliasKey] = targetProd;
+        }
+      });
+    } catch (eAlias) {}
+
+    const deferUnknownSku = !!(payload._deferUnknownSku || payload.deferUnknownSku);
+    if (deferUnknownSku) {
+      const unknownItems = [];
+      const seenUnknown = {};
+      rawItems.forEach(item => {
+        const sku = normalizeExpressSku_(item.sku);
+        const qtyVal = Number(item.qty || 0);
+        if (!sku || qtyVal <= 0) return;
+        const skuKey = sku.toLowerCase();
+        if (!pMap[skuKey] && !seenUnknown[skuKey]) {
+          seenUnknown[skuKey] = true;
+          unknownItems.push({
+            sku: sku,
+            name: String(item.name || item.desc || item.productName || ('Express ' + sku)).trim(),
+            unit: String(item.unit || 'ชิ้น').trim(),
+            qty: qtyVal
+          });
+        }
+      });
+      if (unknownItems.length > 0) {
+        const queuedMappings = enqueuePendingExpressMappings_(poNo, payload, unknownItems, ctx);
+        return okResponse_('พักรายการ PO ' + poNo + ' ไว้รอผูก SKU (' + unknownItems.length + ' รายการ)', {
+          deferred: true,
+          poNo: poNo,
+          pendingCount: unknownItems.length,
+          unknownSkus: unknownItems.map(u => u.sku),
+          queuedMappings: queuedMappings
+        });
+      }
+    }
 
     const incomingItemsList = [];
     let createdNewProducts = false;
@@ -6652,7 +6709,7 @@ function importExpressPO_(payload, ctx) {
       saveResult: saveRes
     });
   } finally {
-    try { lock.releaseLock(); } catch (e) {}
+    if (lock) try { lock.releaseLock(); } catch (e) {}
   }
 }
 
@@ -12914,3 +12971,698 @@ JsvBcrypt_.setRandomFallback(function (length) {
  }
  return bytes.slice(0,length);
 });
+
+// =========================================================================
+// PHASE C (ROUTE 2): EXPRESS POPRN / STMAS / APTRN SYNC + SKU GUARDRAIL + 3-WAY MATCHING
+// =========================================================================
+function getExpressSyncCtx_() {
+  return { user: { EmpId: 'EXPRESS-SYNC', Name: 'Express Auto Sync', Role: 'Admin' } };
+}
+
+function enqueuePendingExpressMappings_(poNo, payload, unknownItems, ctx) {
+  ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
+  const existingRows = getSheetData_('PendingExpressMappings');
+  const cleanPayload = Object.assign({}, payload || {}, { _deferUnknownSku: true });
+  delete cleanPayload._lockAlreadyHeld;
+  const payloadJson = JSON.stringify(cleanPayload);
+  const poKey = String(poNo || '').trim().toLowerCase();
+  const queued = [];
+  let newInserted = 0;
+
+  (unknownItems || []).forEach(u => {
+    const skuNorm = normalizeExpressSku_(u.sku);
+    if (!skuNorm) return;
+    const matchRow = existingRows.find(r =>
+      String(r.Status || '').toUpperCase() === 'PENDING' &&
+      String(r.PONo || '').trim().toLowerCase() === poKey &&
+      normalizeExpressSku_(r.ExpressSKU).toLowerCase() === skuNorm.toLowerCase()
+    );
+    if (matchRow) {
+      updateSheetData_('PendingExpressMappings', 'MappingId', matchRow.MappingId, {
+        ExpressName: String(u.name || matchRow.ExpressName || ''),
+        ExpressUnit: String(u.unit || matchRow.ExpressUnit || 'ชิ้น'),
+        Qty: Number(u.qty || matchRow.Qty || 0),
+        SupplierCode: String(cleanPayload.supplierCode || matchRow.SupplierCode || ''),
+        SupplierName: String(cleanPayload.supplierName || matchRow.SupplierName || ''),
+        PODate: String(cleanPayload.poDate || matchRow.PODate || ''),
+        ExpectedDate: String(cleanPayload.expectedDate || matchRow.ExpectedDate || ''),
+        PoPayloadJson: payloadJson
+      });
+      queued.push({ mappingId: matchRow.MappingId, expressSku: skuNorm, updated: true });
+    } else {
+      const mappingId = generateId_('MAP');
+      appendSheetData_('PendingExpressMappings', {
+        MappingId: mappingId,
+        PONo: String(poNo || '').trim(),
+        ExpressSKU: skuNorm,
+        ExpressName: String(u.name || ('Express ' + skuNorm)),
+        ExpressUnit: String(u.unit || 'ชิ้น'),
+        Qty: Number(u.qty || 0),
+        SupplierCode: String(cleanPayload.supplierCode || ''),
+        SupplierName: String(cleanPayload.supplierName || ''),
+        PODate: String(cleanPayload.poDate || ''),
+        ExpectedDate: String(cleanPayload.expectedDate || ''),
+        Status: 'PENDING',
+        PoPayloadJson: payloadJson,
+        Source: String(cleanPayload.source || 'EXPRESS_DBF_POPRN'),
+        ResolvedAction: '',
+        ResolvedProductId: '',
+        ResolvedSKU: '',
+        ResolvedBy: '',
+        ResolvedAt: '',
+        CreatedAt: new Date()
+      });
+      newInserted++;
+      queued.push({ mappingId: mappingId, expressSku: skuNorm, updated: false });
+    }
+  });
+
+  if (newInserted > 0) {
+    const skuPreview = unknownItems.slice(0, 3).map(x => x.sku).join(', ') + (unknownItems.length > 3 ? '...' : '');
+    const msg = 'Express PO ' + poNo + ' พบสินค้าใหม่ยังไม่ได้ผูก SKU (' + skuPreview + ') กรุณาผูก SKU ก่อนสร้างแผนรับเข้าคลัง';
+    appendNotification_(msg, 'Warning', 'Purchasing', 'รอผูก SKU Express', 'PendingExpressMapping', poNo);
+    appendNotification_(msg, 'Warning', 'Warehouse', 'รอผูก SKU Express', 'PendingExpressMapping', poNo);
+  }
+  return queued;
+}
+
+function syncExpressPOsBatch_(rows, sourceTag) {
+  const poList = Array.isArray(rows) ? rows : [];
+  const ctx = getExpressSyncCtx_();
+  ensureSheetWithHeaders_(getActiveSs_(), 'IncomingHeaders', NEW_SHEET_HEADERS.IncomingHeaders);
+  ensureSheetWithHeaders_(getActiveSs_(), 'ExpressSkuAliases', NEW_SHEET_HEADERS.ExpressSkuAliases);
+  ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
+
+  const existingHeaders = getSheetData_('IncomingHeaders');
+  const existingPoSet = {};
+  existingHeaders.forEach(h => {
+    const pNo = String(h.PONo || '').trim().toLowerCase();
+    if (pNo && String(h.BaseStatus || '') !== 'Cancelled') existingPoSet[pNo] = true;
+  });
+
+  let imported = 0;
+  let deferred = 0;
+  let alreadySynced = 0;
+  const errors = [];
+
+  poList.forEach(po => {
+    const poNo = String((po && po.poNo) || '').trim();
+    if (!poNo) return;
+    if (existingPoSet[poNo.toLowerCase()]) {
+      alreadySynced++;
+      return;
+    }
+    try {
+      const res = importExpressPO_(Object.assign({}, po, {
+        _deferUnknownSku: true,
+        source: String(sourceTag || po.source || 'EXPRESS_DBF_POPRN')
+      }), ctx);
+      if (res && res.data && res.data.deferred) {
+        deferred++;
+      } else {
+        imported++;
+        existingPoSet[poNo.toLowerCase()] = true;
+      }
+    } catch (err) {
+      errors.push({ poNo: poNo, error: err && err.message ? err.message : String(err) });
+    }
+  });
+
+  return {
+    success: true,
+    total: poList.length,
+    imported: imported,
+    deferred: deferred,
+    alreadySynced: alreadySynced,
+    errors: errors,
+    timestamp: new Date().toISOString()
+  };
+}
+
+function getPendingExpressMappings_(payload, ctx) {
+  ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
+  ensureSheetWithHeaders_(getActiveSs_(), 'ExpressSkuAliases', NEW_SHEET_HEADERS.ExpressSkuAliases);
+  const targetStatus = String((payload && payload.status) || 'PENDING').toUpperCase();
+  const rows = getSheetData_('PendingExpressMappings');
+  const products = getSheetData_('Products').filter(p => String(p.Status || 'Active') !== 'Inactive');
+  const aliases = getSheetData_('ExpressSkuAliases');
+
+  const pendingCount = rows.filter(r => String(r.Status || '').toUpperCase() === 'PENDING').length;
+  const filtered = targetStatus === 'ALL'
+    ? rows
+    : rows.filter(r => String(r.Status || '').toUpperCase() === targetStatus);
+
+  const mappings = filtered.map(r => {
+    const expSku = String(r.ExpressSKU || '').toLowerCase();
+    const expName = String(r.ExpressName || '').toLowerCase();
+    const suggestions = products
+      .map(p => {
+        const pSku = String(p.SKU || '').toLowerCase();
+        const pName = String(p.Name || '').toLowerCase();
+        let score = 0;
+        if (expSku && pSku === expSku) score += 100;
+        else if (expSku && pSku.indexOf(expSku) !== -1) score += 60;
+        else if (expSku && expSku.indexOf(pSku) !== -1 && pSku.length >= 3) score += 50;
+        if (expName && pName && expName.split(/\s+/).some(tok => tok.length >= 3 && pName.indexOf(tok) !== -1)) score += 20;
+        return { product: p, score: score };
+      })
+      .filter(s => s.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map(s => ({ ProductId: s.product.ProductId, SKU: s.product.SKU, Name: s.product.Name, Unit: s.product.Unit }));
+
+    return {
+      MappingId: r.MappingId,
+      PONo: r.PONo,
+      ExpressSKU: r.ExpressSKU,
+      ExpressName: r.ExpressName,
+      ExpressUnit: r.ExpressUnit,
+      Qty: Number(r.Qty || 0),
+      SupplierCode: r.SupplierCode,
+      SupplierName: r.SupplierName,
+      PODate: r.PODate,
+      ExpectedDate: r.ExpectedDate,
+      Status: r.Status,
+      Source: r.Source,
+      ResolvedAction: r.ResolvedAction,
+      ResolvedProductId: r.ResolvedProductId,
+      ResolvedSKU: r.ResolvedSKU,
+      ResolvedBy: r.ResolvedBy,
+      ResolvedAt: r.ResolvedAt,
+      CreatedAt: r.CreatedAt,
+      suggestions: suggestions
+    };
+  });
+
+  return okResponse_('โหลดรายการรอผูก SKU Express สำเร็จ', {
+    mappings: mappings,
+    pendingCount: pendingCount,
+    aliasCount: aliases.length
+  });
+}
+
+function resolveExpressSkuMapping_(payload, ctx) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
+    ensureSheetWithHeaders_(getActiveSs_(), 'ExpressSkuAliases', NEW_SHEET_HEADERS.ExpressSkuAliases);
+
+    const mappingId = String(payload.mappingId || '').trim();
+    const mode = String(payload.mode || 'LINK').trim().toUpperCase();
+    if (!['LINK', 'CREATE_NEW'].includes(mode)) fail_('INVALID_INPUT', 'รูปแบบการแก้ไขต้องเป็น LINK หรือ CREATE_NEW');
+
+    const allMappings = getSheetData_('PendingExpressMappings');
+    const targetRow = allMappings.find(r =>
+      String(r.Status || '').toUpperCase() === 'PENDING' &&
+      ((mappingId && String(r.MappingId) === mappingId) ||
+       (payload.poNo && payload.expressSku &&
+        String(r.PONo || '').trim().toLowerCase() === String(payload.poNo).trim().toLowerCase() &&
+        normalizeExpressSku_(r.ExpressSKU).toLowerCase() === normalizeExpressSku_(payload.expressSku).toLowerCase()))
+    );
+    if (!targetRow) fail_('DATA_NOT_FOUND', 'ไม่พบรายการรอผูก SKU หรือถูกดำเนินการไปแล้ว');
+
+    const expSkuNorm = normalizeExpressSku_(targetRow.ExpressSKU);
+    const existingProducts = getSheetData_('Products');
+    let targetProd = null;
+
+    if (mode === 'LINK') {
+      const targetProdId = String(payload.targetProductId || '').trim();
+      const targetSkuNorm = normalizeExpressSku_(payload.targetSku || '');
+      targetProd = existingProducts.find(p =>
+        (targetProdId && String(p.ProductId) === targetProdId) ||
+        (targetSkuNorm && normalizeExpressSku_(p.SKU).toLowerCase() === targetSkuNorm.toLowerCase())
+      );
+      if (!targetProd) fail_('DATA_NOT_FOUND', 'กรุณาเลือกสินค้าปลายทางในคลัง IMS เพื่อผูกกับรหัส Express');
+    } else {
+      const newSpec = payload.newProduct || {};
+      const desiredSku = normalizeExpressSku_(newSpec.sku || expSkuNorm);
+      if (!desiredSku) fail_('INVALID_INPUT', 'กรุณาระบุ SKU สำหรับสินค้าใหม่');
+      const dup = existingProducts.find(p => normalizeExpressSku_(p.SKU).toLowerCase() === desiredSku.toLowerCase());
+      if (dup) {
+        targetProd = dup;
+      } else {
+        const newProdId = generateId_('PRD');
+        targetProd = {
+          ProductId: newProdId,
+          SKU: desiredSku,
+          Barcode: String(newSpec.barcode || ''),
+          Name: String(newSpec.name || targetRow.ExpressName || ('Express ' + desiredSku)).trim(),
+          Category: String(newSpec.category || 'อื่นๆ').trim(),
+          Unit: String(newSpec.unit || targetRow.ExpressUnit || 'ชิ้น').trim(),
+          PackSize: 1,
+          UnitCost: Number(newSpec.unitCost || 0),
+          MinStock: Number(newSpec.minStock || 0),
+          Description: 'สร้างจากคิวยืนยันสินค้าใหม่ Express PO: ' + targetRow.PONo,
+          Status: 'Active',
+          CreatedAt: new Date(),
+          UpdatedAt: new Date(),
+          RequireLot: 'Yes'
+        };
+        appendSheetData_('Products', targetProd);
+        invalidateReferenceCache_('products');
+      }
+    }
+
+    const aliases = getSheetData_('ExpressSkuAliases');
+    const existingAlias = aliases.find(a => normalizeExpressSku_(a.ExpressSKU).toLowerCase() === expSkuNorm.toLowerCase());
+    if (existingAlias) {
+      updateSheetData_('ExpressSkuAliases', 'AliasId', existingAlias.AliasId, {
+        ProductId: targetProd.ProductId,
+        TargetSKU: targetProd.SKU,
+        LinkedBy: ctx.user.EmpId,
+        LinkedAt: new Date(),
+        Note: mode === 'LINK' ? ('Linked via ' + targetRow.PONo) : ('Created via ' + targetRow.PONo)
+      });
+    } else {
+      appendSheetData_('ExpressSkuAliases', {
+        AliasId: generateId_('ALS'),
+        ExpressSKU: expSkuNorm,
+        ExpressName: String(targetRow.ExpressName || ''),
+        ProductId: targetProd.ProductId,
+        TargetSKU: targetProd.SKU,
+        LinkedBy: ctx.user.EmpId,
+        LinkedAt: new Date(),
+        Note: mode === 'LINK' ? ('Linked via ' + targetRow.PONo) : ('Created via ' + targetRow.PONo)
+      });
+    }
+
+    const now = new Date();
+    const resolvedRows = allMappings.filter(r =>
+      String(r.Status || '').toUpperCase() === 'PENDING' &&
+      normalizeExpressSku_(r.ExpressSKU).toLowerCase() === expSkuNorm.toLowerCase()
+    );
+    const affectedPOs = {};
+    resolvedRows.forEach(r => {
+      updateSheetData_('PendingExpressMappings', 'MappingId', r.MappingId, {
+        Status: 'RESOLVED',
+        ResolvedAction: mode,
+        ResolvedProductId: targetProd.ProductId,
+        ResolvedSKU: targetProd.SKU,
+        ResolvedBy: ctx.user.EmpId,
+        ResolvedAt: now
+      });
+      affectedPOs[String(r.PONo || '').trim()] = r;
+    });
+
+    const refreshed = getSheetData_('PendingExpressMappings');
+    const existingHeaders = getSheetData_('IncomingHeaders');
+    const autoImportedPOs = [];
+
+    Object.keys(affectedPOs).forEach(poNo => {
+      if (!poNo) return;
+      const stillPending = refreshed.some(r =>
+        String(r.Status || '').toUpperCase() === 'PENDING' &&
+        String(r.PONo || '').trim().toLowerCase() === poNo.toLowerCase()
+      );
+      if (stillPending) return;
+      const alreadyImported = existingHeaders.some(h =>
+        String(h.PONo || '').trim().toLowerCase() === poNo.toLowerCase() &&
+        String(h.BaseStatus || '') !== 'Cancelled'
+      );
+      if (alreadyImported) return;
+
+      const sampleRow = affectedPOs[poNo];
+      if (!sampleRow || !sampleRow.PoPayloadJson) return;
+      try {
+        const poPayload = JSON.parse(sampleRow.PoPayloadJson);
+        poPayload._deferUnknownSku = true;
+        poPayload._lockAlreadyHeld = true;
+        const impRes = importExpressPO_(poPayload, ctx);
+        if (impRes && impRes.data && !impRes.data.deferred) {
+          autoImportedPOs.push(poNo);
+        }
+      } catch (eImp) {
+        logAudit_(ctx.user.EmpId, 'Express PO Auto-Import After Mapping Error', { poNo: poNo, error: String(eImp && eImp.message ? eImp.message : eImp) });
+      }
+    });
+
+    logAudit_(ctx.user.EmpId, 'Resolve Express SKU Mapping', {
+      mappingId: targetRow.MappingId,
+      expressSku: expSkuNorm,
+      mode: mode,
+      targetProductId: targetProd.ProductId,
+      targetSku: targetProd.SKU,
+      resolvedCount: resolvedRows.length,
+      autoImportedPOs: autoImportedPOs
+    });
+
+    const msg = autoImportedPOs.length > 0
+      ? ('ผูก SKU ' + expSkuNorm + ' -> ' + targetProd.SKU + ' และนำเข้า PO ' + autoImportedPOs.join(', ') + ' เข้าแผนสินค้าเข้าแล้ว')
+      : ('ผูก SKU ' + expSkuNorm + ' -> ' + targetProd.SKU + ' เรียบร้อยแล้ว');
+
+    return okResponse_(msg, {
+      mappingId: targetRow.MappingId,
+      expressSku: expSkuNorm,
+      mode: mode,
+      targetProduct: targetProd,
+      resolvedCount: resolvedRows.length,
+      autoImportedPOs: autoImportedPOs
+    });
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function dismissPendingExpressMapping_(payload, ctx) {
+  ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
+  const mappingId = String(payload.mappingId || '').trim();
+  const poNo = String(payload.poNo || '').trim();
+  if (!mappingId && !poNo) fail_('INVALID_INPUT', 'กรุณาระบุ mappingId หรือ poNo');
+
+  const rows = getSheetData_('PendingExpressMappings');
+  const targets = rows.filter(r =>
+    String(r.Status || '').toUpperCase() === 'PENDING' &&
+    ((mappingId && String(r.MappingId) === mappingId) ||
+     (!mappingId && poNo && String(r.PONo || '').trim().toLowerCase() === poNo.toLowerCase()))
+  );
+  if (!targets.length) fail_('DATA_NOT_FOUND', 'ไม่พบรายการที่ต้องการปิด');
+
+  const now = new Date();
+  targets.forEach(r => {
+    updateSheetData_('PendingExpressMappings', 'MappingId', r.MappingId, {
+      Status: 'DISMISSED',
+      ResolvedAction: 'DISMISSED',
+      ResolvedBy: ctx.user.EmpId,
+      ResolvedAt: now
+    });
+  });
+
+  logAudit_(ctx.user.EmpId, 'Dismiss Pending Express Mapping', { mappingId: mappingId, poNo: poNo, count: targets.length });
+  return okResponse_('ปิดรายการรอผูก SKU แล้ว ' + targets.length + ' รายการ', { dismissedCount: targets.length });
+}
+
+function syncExpressStockSnapshotsBatch_(rows, sourceTag) {
+  const inputRows = Array.isArray(rows) ? rows : [];
+  const headers = NEW_SHEET_HEADERS.ExpressStockSnapshots;
+  const sheet = ensureSheetWithHeaders_(getActiveSs_(), 'ExpressStockSnapshots', headers);
+  const existing = getSheetData_('ExpressStockSnapshots');
+  const mapByKey = {};
+
+  existing.forEach(r => {
+    const skuNorm = normalizeExpressSku_(r.ExpressSKU).toUpperCase();
+    const wh = String(r.WarehouseCode || 'WH-01').trim().toUpperCase();
+    if (skuNorm) mapByKey[skuNorm + '||' + wh] = Object.assign({}, r);
+  });
+
+  const now = new Date();
+  const todayStr = Utilities.formatDate(now, 'Asia/Bangkok', 'yyyy-MM-dd');
+  const src = String(sourceTag || 'EXPRESS_DBF_STMAS');
+  let upserted = 0;
+
+  inputRows.forEach(r => {
+    const skuNorm = normalizeExpressSku_(r.express_sku || r.expressSku || r.sku || '').toUpperCase();
+    if (!skuNorm) return;
+    const wh = String(r.warehouse_code || r.warehouseCode || 'WH-01').trim().toUpperCase() || 'WH-01';
+    const key = skuNorm + '||' + wh;
+    const prev = mapByKey[key] || {};
+    mapByKey[key] = {
+      SnapshotId: prev.SnapshotId || generateId_('SNP'),
+      ExpressSKU: skuNorm,
+      ExpressName: String(r.name || r.expressName || prev.ExpressName || '').trim(),
+      Unit: String(r.unit || prev.Unit || '').trim(),
+      ExpressQty: Number(Number(r.qty || 0).toFixed(4)),
+      ExpressUnitCost: Number(Number(r.avg_cost != null ? r.avg_cost : (r.unitCost || prev.ExpressUnitCost || 0)).toFixed(4)),
+      WarehouseCode: wh,
+      AsOfDate: String(r.asOfDate || todayStr),
+      Source: src,
+      UpdatedAt: now
+    };
+    upserted++;
+  });
+
+  const allValues = Object.keys(mapByKey).map(k => {
+    const obj = mapByKey[k];
+    return headers.map(h => obj[h] !== undefined ? obj[h] : '');
+  });
+  sheet.clearContents();
+  sheet.getRange(1, 1, allValues.length + 1, headers.length).setValues([headers].concat(allValues));
+  invalidateImsReqSheetCache_('ExpressStockSnapshots');
+
+  return {
+    success: true,
+    synced: upserted,
+    totalSnapshots: allValues.length,
+    timestamp: now.toISOString()
+  };
+}
+
+function syncExpressAPReceiptsBatch_(rows, sourceTag) {
+  const inputRows = Array.isArray(rows) ? rows : [];
+  const headers = NEW_SHEET_HEADERS.ExpressAPReceipts;
+  const sheet = ensureSheetWithHeaders_(getActiveSs_(), 'ExpressAPReceipts', headers);
+  const existing = getSheetData_('ExpressAPReceipts');
+  const mapByKey = {};
+
+  existing.forEach(r => {
+    const doc = String(r.DocNo || '').trim().toUpperCase();
+    const sku = normalizeExpressSku_(r.ExpressSKU).toUpperCase();
+    if (doc && sku) mapByKey[doc + '||' + sku] = Object.assign({}, r);
+  });
+
+  const now = new Date();
+  const src = String(sourceTag || 'EXPRESS_DBF_STCRD');
+  let upserted = 0;
+
+  inputRows.forEach(r => {
+    const docNo = String(r.receiptNo || r.docNo || r.DocNo || '').trim().toUpperCase();
+    const skuNorm = normalizeExpressSku_(r.sku || r.expressSku || r.ExpressSKU || '').toUpperCase();
+    if (!docNo || !skuNorm) return;
+    const key = docNo + '||' + skuNorm;
+    const prev = mapByKey[key] || {};
+    const qty = Number(Number(r.qty || 0).toFixed(4));
+    const unitCost = Number(Number(r.unitCost || 0).toFixed(4));
+    const amount = Number(Number(r.totalAmount != null ? r.totalAmount : (r.amount != null ? r.amount : qty * unitCost)).toFixed(2));
+    mapByKey[key] = {
+      APReceiptId: prev.APReceiptId || generateId_('APR'),
+      DocNo: docNo,
+      DocDate: String(r.receiptDate || r.docDate || r.DocDate || ''),
+      DocType: String(r.docType || docNo.slice(0, 2) || 'RR').toUpperCase(),
+      PONo: String(r.poNo || r.PONo || prev.PONo || '').trim(),
+      SupplierCode: String(r.supplierCode || prev.SupplierCode || '').trim(),
+      SupplierName: String(r.supplierName || prev.SupplierName || '').trim(),
+      ExpressSKU: skuNorm,
+      ExpressName: String(r.itemName || r.expressName || prev.ExpressName || '').trim(),
+      Qty: qty,
+      UnitCost: unitCost,
+      Amount: amount,
+      WarehouseCode: String(r.warehouseCode || 'WH-01').trim(),
+      Status: String(r.status || 'BILLED'),
+      Source: src,
+      UpdatedAt: now
+    };
+    upserted++;
+  });
+
+  const allValues = Object.keys(mapByKey).map(k => {
+    const obj = mapByKey[k];
+    return headers.map(h => obj[h] !== undefined ? obj[h] : '');
+  });
+  sheet.clearContents();
+  sheet.getRange(1, 1, allValues.length + 1, headers.length).setValues([headers].concat(allValues));
+  invalidateImsReqSheetCache_('ExpressAPReceipts');
+
+  return {
+    success: true,
+    synced: upserted,
+    totalReceipts: allValues.length,
+    timestamp: now.toISOString()
+  };
+}
+
+function getExpress3WayMatching_(payload, ctx) {
+  ensureSheetWithHeaders_(getActiveSs_(), 'ExpressSkuAliases', NEW_SHEET_HEADERS.ExpressSkuAliases);
+  ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
+  ensureSheetWithHeaders_(getActiveSs_(), 'ExpressStockSnapshots', NEW_SHEET_HEADERS.ExpressStockSnapshots);
+  ensureSheetWithHeaders_(getActiveSs_(), 'ExpressAPReceipts', NEW_SHEET_HEADERS.ExpressAPReceipts);
+
+  const products = getSheetData_('Products');
+  const aliases = getSheetData_('ExpressSkuAliases');
+  const suppliers = getSheetData_('Suppliers');
+  const headers = getSheetData_('IncomingHeaders').filter(h => !String(h.IncomingId || '').startsWith('PR-') && String(h.BaseStatus || '') !== 'Cancelled');
+  const items = getSheetData_('IncomingItems').filter(it => !String(it.IncomingId || '').startsWith('PR-') && !String(it.BaseStatus || '').startsWith('PR_') && String(it.BaseStatus || '') !== 'Cancelled');
+  const snapshots = getSheetData_('ExpressStockSnapshots');
+  const apReceipts = getSheetData_('ExpressAPReceipts');
+  const stockBalances = getSheetData_('StockBalances');
+  const pendingCount = getSheetData_('PendingExpressMappings').filter(r => String(r.Status || '').toUpperCase() === 'PENDING').length;
+
+  const prodById = {};
+  const prodBySku = {};
+  products.forEach(p => {
+    prodById[String(p.ProductId)] = p;
+    if (p.SKU) prodBySku[normalizeExpressSku_(p.SKU).toUpperCase()] = p;
+  });
+  aliases.forEach(a => {
+    const expKey = normalizeExpressSku_(a.ExpressSKU).toUpperCase();
+    const target = prodById[String(a.ProductId || '')] || prodBySku[normalizeExpressSku_(a.TargetSKU).toUpperCase()];
+    if (expKey && target && !prodBySku[expKey]) prodBySku[expKey] = target;
+  });
+
+  const supMap = {};
+  suppliers.forEach(s => { supMap[String(s.SupplierId)] = s.SupplierName || s.Name || s.SupplierCode || ''; });
+
+  const itemsByIncId = {};
+  items.forEach(it => {
+    const id = String(it.IncomingId || '');
+    if (!itemsByIncId[id]) itemsByIncId[id] = [];
+    itemsByIncId[id].push(it);
+  });
+
+  const apByPo = {};
+  const unlinkedApBills = [];
+  let lastApSyncAt = '';
+  apReceipts.forEach(r => {
+    if (r.UpdatedAt && String(r.UpdatedAt) > lastApSyncAt) lastApSyncAt = String(r.UpdatedAt);
+    const poKey = String(r.PONo || '').trim().toUpperCase();
+    if (!poKey) {
+      unlinkedApBills.push(r);
+      return;
+    }
+    if (!apByPo[poKey]) {
+      apByPo[poKey] = { totalQty: 0, totalAmount: 0, docNos: [], lastDocDate: '', bySku: {} };
+    }
+    const qty = Number(r.Qty || 0);
+    apByPo[poKey].totalQty += qty;
+    apByPo[poKey].totalAmount += Number(r.Amount || 0);
+    if (r.DocNo && apByPo[poKey].docNos.indexOf(r.DocNo) === -1) apByPo[poKey].docNos.push(r.DocNo);
+    if (r.DocDate && String(r.DocDate) > apByPo[poKey].lastDocDate) apByPo[poKey].lastDocDate = String(r.DocDate);
+    const resolvedProd = prodBySku[normalizeExpressSku_(r.ExpressSKU).toUpperCase()];
+    const matchKey = resolvedProd ? normalizeExpressSku_(resolvedProd.SKU).toUpperCase() : normalizeExpressSku_(r.ExpressSKU).toUpperCase();
+    apByPo[poKey].bySku[matchKey] = (apByPo[poKey].bySku[matchKey] || 0) + qty;
+  });
+
+  const poComparison = headers.map(h => {
+    const poNo = String(h.PONo || h.IncomingId || '').trim();
+    const poKey = poNo.toUpperCase();
+    const poItems = itemsByIncId[String(h.IncomingId)] || [];
+    const poQty = poItems.reduce((s, it) => s + Number(it.POOrderedQty || it.ScheduledQty || 0), 0);
+    const grQty = poItems.reduce((s, it) => s + Number(it.ReceivedQty || 0), 0);
+    const apInfo = apByPo[poKey] || { totalQty: 0, totalAmount: 0, docNos: [], lastDocDate: '', bySku: {} };
+    const expBilledQty = Number(apInfo.totalQty.toFixed(4));
+    const varGrVsBill = Number((grQty - expBilledQty).toFixed(4));
+    const varPoVsGr = Number((poQty - grQty).toFixed(4));
+
+    let matchStatus = 'WAITING_GR';
+    let statusLabel = 'เปิด PO แล้ว รอคลังรับเข้า';
+    if (grQty > 0 && expBilledQty === 0) {
+      matchStatus = 'PENDING_BILLING';
+      statusLabel = 'คลังรับของแล้ว รอบัญชี Express คีย์บิล';
+    } else if (grQty > expBilledQty + 0.0001) {
+      matchStatus = 'PENDING_BILLING';
+      statusLabel = 'รับเข้ามากกว่าบิล Express (' + Number((grQty - expBilledQty).toFixed(2)) + ')';
+    } else if (grQty === 0 && expBilledQty > 0) {
+      matchStatus = 'BILLED_WAITING_GR';
+      statusLabel = 'Express คีย์บิลแล้ว รอคลังรับเข้า';
+    } else if (poQty > 0 && grQty === 0 && expBilledQty === 0) {
+      matchStatus = 'WAITING_GR';
+      statusLabel = 'เปิด PO แล้ว รอคลังรับเข้า';
+    } else if (Math.abs(grQty - expBilledQty) <= 0.0001 && Math.abs(poQty - grQty) <= 0.0001) {
+      matchStatus = 'MATCHED';
+      statusLabel = 'ตรงกันครบ 3 ทาง (PO = GR = บิล Express)';
+    } else if (Math.abs(grQty - expBilledQty) <= 0.0001) {
+      matchStatus = 'MATCHED_PARTIAL';
+      statusLabel = 'GR ตรงกับบิล Express (รับบางส่วนของ PO)';
+    } else {
+      matchStatus = 'QTY_VARIANCE';
+      statusLabel = 'ยอดบิล Express สูงกว่ายอดรับคลัง';
+    }
+
+    return {
+      incomingId: h.IncomingId,
+      poNo: poNo,
+      poDate: h.PODate || '',
+      expectedDate: h.ExpectedDate || '',
+      supplierName: supMap[String(h.SupplierId)] || h.SupplierId || '-',
+      baseStatus: h.BaseStatus || '',
+      poQty: Number(poQty.toFixed(4)),
+      grQty: Number(grQty.toFixed(4)),
+      expressBilledQty: expBilledQty,
+      billedAmount: Number(apInfo.totalAmount.toFixed(2)),
+      varianceGrVsBill: varGrVsBill,
+      variancePoVsGr: varPoVsGr,
+      billedDocNos: apInfo.docNos,
+      lastBilledDate: apInfo.lastDocDate,
+      matchStatus: matchStatus,
+      statusLabel: statusLabel
+    };
+  });
+
+  const priorityOrder = { PENDING_BILLING: 1, QTY_VARIANCE: 2, BILLED_WAITING_GR: 3, WAITING_GR: 4, MATCHED_PARTIAL: 5, MATCHED: 6 };
+  poComparison.sort((a, b) => (priorityOrder[a.matchStatus] || 9) - (priorityOrder[b.matchStatus] || 9) || String(b.poDate).localeCompare(String(a.poDate)));
+
+  const imsQtyByProd = {};
+  stockBalances.forEach(b => {
+    const pid = String(b.ProductId || '');
+    if (pid) imsQtyByProd[pid] = (imsQtyByProd[pid] || 0) + Number(b.Qty || 0);
+  });
+
+  const snapAgg = {};
+  let lastStockSyncAt = '';
+  snapshots.forEach(s => {
+    if (s.UpdatedAt && String(s.UpdatedAt) > lastStockSyncAt) lastStockSyncAt = String(s.UpdatedAt);
+    const expSku = normalizeExpressSku_(s.ExpressSKU).toUpperCase();
+    if (!expSku) return;
+    const prod = prodBySku[expSku];
+    const groupKey = prod ? String(prod.ProductId) : ('UNMAPPED::' + expSku);
+    if (!snapAgg[groupKey]) {
+      snapAgg[groupKey] = {
+        sku: prod ? prod.SKU : expSku,
+        expressSku: expSku,
+        expressName: s.ExpressName || (prod ? prod.Name : expSku),
+        productId: prod ? prod.ProductId : '',
+        productName: prod ? prod.Name : (s.ExpressName || expSku),
+        unit: (prod && prod.Unit) || s.Unit || 'ชิ้น',
+        unitCost: Number((prod && Number(prod.UnitCost) > 0 ? prod.UnitCost : s.ExpressUnitCost) || 0),
+        expressCost: Number(s.ExpressUnitCost || 0),
+        expressQty: 0,
+        warehouseCodes: [],
+        asOfDate: s.AsOfDate || '',
+        isMapped: !!prod
+      };
+    }
+    snapAgg[groupKey].expressQty += Number(s.ExpressQty || 0);
+    if (s.WarehouseCode && snapAgg[groupKey].warehouseCodes.indexOf(s.WarehouseCode) === -1) {
+      snapAgg[groupKey].warehouseCodes.push(s.WarehouseCode);
+    }
+  });
+
+  const stockVariance = Object.keys(snapAgg).map(k => {
+    const row = snapAgg[k];
+    const imsQty = row.productId ? Number((imsQtyByProd[row.productId] || 0).toFixed(4)) : 0;
+    const expQty = Number(row.expressQty.toFixed(4));
+    const diffQty = Number((expQty - imsQty).toFixed(4));
+    const diffValue = Number((diffQty * row.unitCost).toFixed(2));
+    let status = 'MATCH';
+    if (!row.isMapped) status = 'UNMAPPED_SKU';
+    else if (diffQty > 0.0001) status = 'SURPLUS';
+    else if (diffQty < -0.0001) status = 'SHORTAGE';
+
+    return Object.assign({}, row, {
+      expressQty: expQty,
+      imsQty: imsQty,
+      diffQty: diffQty,
+      diffValue: diffValue,
+      status: status
+    });
+  }).sort((a, b) => Math.abs(b.diffQty) - Math.abs(a.diffQty));
+
+  const summary = {
+    totalPOs: poComparison.length,
+    matchedPOs: poComparison.filter(p => p.matchStatus === 'MATCHED').length,
+    pendingBillingPOs: poComparison.filter(p => p.matchStatus === 'PENDING_BILLING').length,
+    variancePOs: poComparison.filter(p => p.matchStatus === 'QTY_VARIANCE' || p.matchStatus === 'BILLED_WAITING_GR').length,
+    totalSnapshotSkus: stockVariance.length,
+    stockVarianceCount: stockVariance.filter(s => Math.abs(s.diffQty) > 0.0001).length,
+    unmappedSnapshotCount: stockVariance.filter(s => !s.isMapped).length,
+    pendingMappingsCount: pendingCount
+  };
+
+  return okResponse_('ประมวลผล 3-Way Matching สำเร็จ', {
+    summary: summary,
+    poComparison: poComparison,
+    stockVariance: stockVariance,
+    unlinkedApBills: unlinkedApBills,
+    lastStockSyncAt: lastStockSyncAt,
+    lastApSyncAt: lastApSyncAt
+  });
+}

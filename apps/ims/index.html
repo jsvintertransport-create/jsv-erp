@@ -2785,6 +2785,90 @@
                     </button>
                 </div>
 
+                <!-- Express Guardrail: Pending Express SKU Mapping Queue -->
+                <div x-show="pendingExpressMappings.length > 0 && hasRole('Manager', 'Admin', 'Purchasing', 'Warehouse')" x-cloak class="card border-warning shadow-sm mb-4">
+                    <div class="card-header bg-warning-subtle d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="fas fa-shield-halved text-warning fs-5"></i>
+                            <div>
+                                <span class="fw-bold text-dark">คิวรอผูก SKU จาก Express (POPRN.DBF)</span>
+                                <span class="badge bg-warning text-dark ms-1" x-text="pendingExpressMappings.length + ' รายการ'"></span>
+                                <div class="small text-muted">ระบบพักใบสั่งซื้อที่มีรหัสสินค้าใหม่ไว้ชั่วคราว เพื่อป้องกันการสร้างรหัสสินค้าซ้ำซ้อนในคลัง IMS</div>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" @click="loadPendingExpressMappings(false)" :disabled="pendingExpressMappingsLoading" class="btn btn-sm btn-outline-dark py-0 px-2">
+                                <i class="fas fa-sync me-1" :class="pendingExpressMappingsLoading ? 'fa-spin' : ''"></i>รีเฟรชคิว
+                            </button>
+                            <button type="button" @click="showPendingExpressMappings = !showPendingExpressMappings" class="btn btn-sm btn-outline-secondary py-0 px-2" x-text="showPendingExpressMappings ? 'ซ่อนตาราง' : 'แสดงตาราง'"></button>
+                        </div>
+                    </div>
+                    <div x-show="showPendingExpressMappings" class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light small">
+                                    <tr>
+                                        <th>เลขที่ PO / ผู้ขาย</th>
+                                        <th>รหัส Express (SKU)</th>
+                                        <th>ชื่อสินค้าใน Express</th>
+                                        <th class="text-end">จำนวน</th>
+                                        <th style="min-width:260px;">ผูกกับสินค้าในคลัง IMS</th>
+                                        <th class="text-end" style="min-width:220px;">ดำเนินการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="small">
+                                    <template x-for="m in pendingExpressMappings" :key="m.MappingId">
+                                        <tr>
+                                            <td>
+                                                <div class="fw-bold text-navy" x-text="m.PONo"></div>
+                                                <div class="text-muted" x-text="m.SupplierName || m.SupplierCode || '-'"></div>
+                                            </td>
+                                            <td>
+                                                <span class="badge bg-dark-subtle text-dark font-monospace" x-text="m.ExpressSKU"></span>
+                                                <div class="text-muted mt-1" x-show="m.PODate" x-text="'วันที่ PO: ' + m.PODate"></div>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold" x-text="m.ExpressName || '-'"></div>
+                                                <div class="d-flex flex-wrap gap-1 mt-1" x-show="m.suggestions && m.suggestions.length > 0">
+                                                    <span class="text-muted">แนะนำ:</span>
+                                                    <template x-for="sug in (m.suggestions || [])" :key="sug.ProductId">
+                                                        <button type="button" @click="selectSuggestedProduct(m.MappingId, sug.ProductId)" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size:11px;" x-text="sug.SKU + ' (' + sug.Name.slice(0,18) + ')'"></button>
+                                                    </template>
+                                                </div>
+                                            </td>
+                                            <td class="text-end">
+                                                <span class="fw-bold" x-text="formatNumber(m.Qty)"></span>
+                                                <span class="text-muted" x-text="m.ExpressUnit || 'ชิ้น'"></span>
+                                            </td>
+                                            <td>
+                                                <select class="form-select form-select-sm" x-model="pendingMappingSelection[m.MappingId]">
+                                                    <option value="">-- เลือกสินค้าใน IMS เพื่อผูก SKU --</option>
+                                                    <template x-for="p in products" :key="p.ProductId">
+                                                        <option :value="p.ProductId" x-text="p.SKU + ' — ' + p.Name + ' (' + (p.Unit || '') + ')'"></option>
+                                                    </template>
+                                                </select>
+                                            </td>
+                                            <td class="text-end">
+                                                <div class="btn-group btn-group-sm">
+                                                    <button type="button" @click="resolvePendingExpressMapping(m, 'LINK')" :disabled="!pendingMappingSelection[m.MappingId]" class="btn btn-primary" title="ผูก SKU ถาวรและนำเข้า PO">
+                                                        <i class="fas fa-link me-1"></i>ผูก SKU
+                                                    </button>
+                                                    <button type="button" @click="resolvePendingExpressMapping(m, 'CREATE_NEW')" class="btn btn-outline-success" title="สร้างสินค้าใหม่ใน IMS ด้วยรหัสนี้">
+                                                        <i class="fas fa-plus me-1"></i>สร้างใหม่
+                                                    </button>
+                                                    <button type="button" @click="dismissPendingExpressMappingRow(m)" class="btn btn-outline-danger" title="ปิด/ยกเลิกรายการนี้">
+                                                        <i class="fas fa-times"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- ฟอร์มสร้างติดตาม PO & แผนสินค้าเข้า -->
                 <div x-show="showIncomingForm && hasRole('Manager', 'Admin', 'Purchasing')" class="card kpi-card p-3 border-left-primary mb-4">
                     <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
@@ -3937,6 +4021,10 @@
                             <button type="button" class="btn btn-sm" :class="reconciliationActiveTab === 'history' ? 'btn-primary' : 'btn-outline-primary'" @click="reconciliationActiveTab = 'history'; fetchReconciliationBatches()">
                                 <i class="fas fa-history me-1"></i>ประวัติ & รายการรออนุมัติ
                             </button>
+                            <button type="button" class="btn btn-sm" :class="reconciliationActiveTab === 'threeway' ? 'btn-primary' : 'btn-outline-primary'" @click="reconciliationActiveTab = 'threeway'; fetchExpress3WayMatching()">
+                                <i class="fas fa-code-branch me-1"></i>3-Way Matching (PO / GR / บิล Express)
+                                <span x-show="(express3WayData.summary?.pendingBillingPOs || 0) > 0" class="badge bg-warning text-dark ms-1" x-text="express3WayData.summary?.pendingBillingPOs"></span>
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -4089,6 +4177,143 @@
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                </div>
+
+                <!-- TAB 3: Express 3-Way Matching (PO / IMS GR / Express AP Bill & Live STMAS Stock Variance) -->
+                <div x-show="reconciliationActiveTab === 'threeway'">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <span class="badge bg-primary-subtle text-primary px-2 py-1" x-text="'PO ทั้งหมด: ' + formatNumber(express3WayData.summary?.totalPOs || 0)"></span>
+                            <span class="badge bg-success-subtle text-success px-2 py-1" x-text="'ตรงกัน 3 ทาง: ' + formatNumber(express3WayData.summary?.matchedPOs || 0)"></span>
+                            <span class="badge bg-warning text-dark px-2 py-1" x-text="'รับเข้าแล้ว-รอบัญชีคีย์บิล: ' + formatNumber(express3WayData.summary?.pendingBillingPOs || 0)"></span>
+                            <span class="badge bg-danger-subtle text-danger px-2 py-1" x-text="'ยอดคลาดเคลื่อน: ' + formatNumber(express3WayData.summary?.variancePOs || 0)"></span>
+                            <button type="button" x-show="(express3WayData.summary?.pendingMappingsCount || 0) > 0" @click="switchView('incoming')" class="btn btn-sm btn-warning py-0 px-2 fw-semibold">
+                                <i class="fas fa-link me-1"></i>คิวรอผูก SKU (<span x-text="express3WayData.summary?.pendingMappingsCount || 0"></span>)
+                            </button>
+                        </div>
+                        <button type="button" @click="fetchExpress3WayMatching(true)" :disabled="express3WayLoading" class="btn btn-sm btn-outline-primary">
+                            <i class="fas fa-rotate me-1" :class="express3WayLoading ? 'fa-spin' : ''"></i>คำนวณ 3-Way ล่าสุด
+                        </button>
+                    </div>
+
+                    <div class="card border-0 bg-light p-3 mb-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <h6 class="fw-bold text-navy mb-0"><i class="fas fa-file-invoice me-1 text-primary"></i>1. เปรียบเทียบ PO ↔ ใบรับเข้าคลัง (GR) ↔ บิลซื้อ Express (STCRD / RR)</h6>
+                            <div class="d-flex flex-wrap gap-2">
+                                <select class="form-select form-select-sm" style="width:auto;" x-model="threeWayStatusFilter">
+                                    <option value="ALL">ทุกสถานะ</option>
+                                    <option value="PENDING_BILLING">รอบัญชี Express คีย์บิล</option>
+                                    <option value="QTY_VARIANCE">ยอดบิลไม่ตรง GR</option>
+                                    <option value="BILLED_WAITING_GR">คีย์บิลแล้ว รอคลังรับ</option>
+                                    <option value="WAITING_GR">เปิด PO รอคลังรับ</option>
+                                    <option value="MATCHED">ตรงกันครบ 3 ทาง</option>
+                                </select>
+                                <input type="text" class="form-control form-control-sm" style="width:180px;" placeholder="ค้นหา PO / ผู้ขาย..." x-model="threeWaySearch">
+                            </div>
+                        </div>
+                        <div class="table-responsive bg-white rounded border" style="max-height:360px;">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light small sticky-top">
+                                    <tr>
+                                        <th>เลขที่ PO</th>
+                                        <th>วันที่ / ผู้จำหน่าย</th>
+                                        <th class="text-end">PO สั่ง</th>
+                                        <th class="text-end">คลังรับเข้า (GR)</th>
+                                        <th class="text-end">บิล Express (RR)</th>
+                                        <th class="text-end">ผลต่าง (GR - บิล)</th>
+                                        <th>เลขที่บิลอ้างอิง</th>
+                                        <th>สถานะ 3-Way</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="small">
+                                    <template x-if="getFilteredThreeWayPOs().length === 0">
+                                        <tr><td colspan="8" class="text-center text-muted py-3">ไม่พบรายการ PO ตามเงื่อนไขที่เลือก</td></tr>
+                                    </template>
+                                    <template x-for="row in getFilteredThreeWayPOs()" :key="row.incomingId || row.poNo">
+                                        <tr :class="row.matchStatus === 'PENDING_BILLING' ? 'table-warning' : (row.matchStatus === 'QTY_VARIANCE' ? 'table-danger' : '')">
+                                            <td class="fw-bold text-navy" x-text="row.poNo"></td>
+                                            <td>
+                                                <div x-text="row.supplierName || '-'"></div>
+                                                <div class="text-muted" x-text="row.poDate || '-'"></div>
+                                            </td>
+                                            <td class="text-end" x-text="formatNumber(row.poQty)"></td>
+                                            <td class="text-end fw-semibold text-primary" x-text="formatNumber(row.grQty)"></td>
+                                            <td class="text-end fw-semibold text-success" x-text="formatNumber(row.expressBilledQty)"></td>
+                                            <td class="text-end fw-bold" :class="row.varianceGrVsBill > 0 ? 'text-warning-emphasis' : (row.varianceGrVsBill < 0 ? 'text-danger' : 'text-success')" x-text="(row.varianceGrVsBill > 0 ? '+' : '') + formatNumber(row.varianceGrVsBill)"></td>
+                                            <td class="font-monospace" x-text="(row.billedDocNos && row.billedDocNos.length) ? row.billedDocNos.join(', ') : '-'"></td>
+                                            <td>
+                                                <span class="badge"
+                                                    :class="{
+                                                        'bg-success': row.matchStatus === 'MATCHED',
+                                                        'bg-info text-dark': row.matchStatus === 'MATCHED_PARTIAL' || row.matchStatus === 'BILLED_WAITING_GR',
+                                                        'bg-warning text-dark': row.matchStatus === 'PENDING_BILLING',
+                                                        'bg-danger': row.matchStatus === 'QTY_VARIANCE',
+                                                        'bg-secondary': row.matchStatus === 'WAITING_GR'
+                                                    }"
+                                                    x-text="row.statusLabel"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="small text-muted mt-2"><i class="fas fa-info-circle me-1"></i>หมายเหตุ: หากคลังรับเข้าแล้วแต่บัญชียังไม่คีย์บิล (สีเหลือง) ระบบจะแจ้งเตือนฝ่ายบัญชีเท่านั้น <strong>จะไม่ลดยอดสต็อกคลังจริง</strong></div>
+                    </div>
+
+                    <div class="card border-0 bg-light p-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div>
+                                <h6 class="fw-bold text-navy mb-0"><i class="fas fa-boxes-stacked me-1 text-success"></i>2. เปรียบเทียบยอดสต็อกคงเหลือ Live (STMAS.DBF vs คลัง IMS)</h6>
+                                <small class="text-muted" x-text="'พบผลต่าง ' + formatNumber(express3WayData.summary?.stockVarianceCount || 0) + ' รายการ จากทั้งหมด ' + formatNumber(express3WayData.summary?.totalSnapshotSkus || 0) + ' SKU'"></small>
+                            </div>
+                            <button type="button" @click="pushVariancesToReconciliationDraft()" :disabled="(express3WayData.summary?.stockVarianceCount || 0) === 0" class="btn btn-sm btn-warning fw-semibold text-dark">
+                                <i class="fas fa-file-export me-1"></i>ส่งผลต่างเข้ารอบกระทบยอด (Draft)
+                            </button>
+                        </div>
+                        <div class="table-responsive bg-white rounded border" style="max-height:360px;">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light small sticky-top">
+                                    <tr>
+                                        <th>SKU</th>
+                                        <th>ชื่อสินค้า</th>
+                                        <th>คลัง Express</th>
+                                        <th class="text-end">ยอด Express (STMAS)</th>
+                                        <th class="text-end">ยอดคลัง IMS</th>
+                                        <th class="text-end">ผลต่าง (Express - IMS)</th>
+                                        <th class="text-end">มูลค่าผลต่าง (฿)</th>
+                                        <th>สถานะ</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="small">
+                                    <template x-if="!(express3WayData.stockVariance && express3WayData.stockVariance.length)">
+                                        <tr><td colspan="8" class="text-center text-muted py-3">ยังไม่มีข้อมูล Snapshot จาก Express (STMAS.DBF)</td></tr>
+                                    </template>
+                                    <template x-for="sv in (express3WayData.stockVariance || [])" :key="sv.expressSku">
+                                        <tr :class="sv.status === 'UNMAPPED_SKU' ? 'table-warning' : (Math.abs(sv.diffQty) > 0.0001 ? 'table-light' : '')">
+                                            <td class="font-monospace fw-bold" x-text="sv.sku"></td>
+                                            <td x-text="sv.productName || sv.expressName"></td>
+                                            <td x-text="(sv.warehouseCodes || []).join(', ') || '-'"></td>
+                                            <td class="text-end" x-text="formatNumber(sv.expressQty)"></td>
+                                            <td class="text-end fw-semibold text-primary" x-text="formatNumber(sv.imsQty)"></td>
+                                            <td class="text-end fw-bold" :class="sv.diffQty > 0 ? 'text-primary' : (sv.diffQty < 0 ? 'text-danger' : 'text-success')" x-text="(sv.diffQty > 0 ? '+' : '') + formatNumber(sv.diffQty)"></td>
+                                            <td class="text-end" x-text="formatNumber(sv.diffValue, 2)"></td>
+                                            <td>
+                                                <span class="badge"
+                                                    :class="{
+                                                        'bg-success': sv.status === 'MATCH',
+                                                        'bg-primary': sv.status === 'SURPLUS',
+                                                        'bg-danger': sv.status === 'SHORTAGE',
+                                                        'bg-warning text-dark': sv.status === 'UNMAPPED_SKU'
+                                                    }"
+                                                    x-text="sv.status === 'MATCH' ? 'ตรงกัน' : (sv.status === 'SURPLUS' ? 'Express เกิน' : (sv.status === 'SHORTAGE' ? 'Express ขาด' : 'ยังไม่ผูก SKU'))"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="small text-muted mt-2"><i class="fas fa-shield-alt me-1 text-primary"></i>เมื่อกด <strong>ส่งผลต่างเข้ารอบกระทบยอด (Draft)</strong> ระบบจะนำไปเตรียมข้อมูลในแท็บที่ 1 เพื่อส่งขออนุมัติผู้จัดการ ไม่ปรับยอดสต็อกอัตโนมัติ</div>
                     </div>
                 </div>
             </div>
@@ -7207,6 +7432,21 @@
                 reconciliationBatchesList: [],
                 selectedReconciliationBatch: null,
                 selectedReconciliationBatchItems: [],
+                pendingExpressMappings: [],
+                pendingExpressMappingsLoading: false,
+                showPendingExpressMappings: true,
+                pendingMappingSelection: {},
+                express3WayLoading: false,
+                express3WayData: {
+                    summary: { totalPOs: 0, matchedPOs: 0, pendingBillingPOs: 0, variancePOs: 0, totalSnapshotSkus: 0, stockVarianceCount: 0, unmappedSnapshotCount: 0, pendingMappingsCount: 0 },
+                    poComparison: [],
+                    stockVariance: [],
+                    unlinkedApBills: [],
+                    lastStockSyncAt: '',
+                    lastApSyncAt: ''
+                },
+                threeWayStatusFilter: 'ALL',
+                threeWaySearch: '',
 
                 prList: [],
                 prActiveFilter: 'ALL',
@@ -8085,6 +8325,7 @@
                     }
                     if (viewId === 'incoming') {
                         await this.loadIncomingPlans(false);
+                        this.loadPendingExpressMappings(true);
                     }
                     if (viewId === 'users') {
                         this.loadSystemUsers(false);
@@ -8109,6 +8350,7 @@
                     if (viewId === 'reconciliation') {
                         await this.ensureFullLegacyDataLoaded(false);
                         this.fetchReconciliationBatches(false);
+                        if (this.reconciliationActiveTab === 'threeway') this.fetchExpress3WayMatching(false);
                     }
                     if (viewId === 'valuation') this.loadValuationReport(false);
                     if (viewId === 'backup') this.loadBackupHistory();
@@ -11279,6 +11521,154 @@
                         await this.fetchReconciliationBatches();
                         if (this.selectedReconciliationBatch) this.selectedReconciliationBatch.Status = 'Rejected';
                     } catch (err) { Swal.fire('ข้อผิดพลาด', err.message, 'error'); }
+                },
+
+                async loadPendingExpressMappings(silent = false) {
+                    if (this.pendingExpressMappingsLoading) return;
+                    this.pendingExpressMappingsLoading = true;
+                    try {
+                        const res = await apiClient.request('getPendingExpressMappings', { status: 'PENDING' }, false);
+                        const list = (res && res.data && res.data.mappings) || [];
+                        this.pendingExpressMappings = list;
+                        if (list.length > 0 && (!this.products || this.products.length === 0)) {
+                            await this.ensureFullLegacyDataLoaded(false);
+                        }
+                        const sel = Object.assign({}, this.pendingMappingSelection || {});
+                        list.forEach(m => {
+                            if (!sel[m.MappingId] && m.suggestions && m.suggestions.length === 1) {
+                                sel[m.MappingId] = m.suggestions[0].ProductId;
+                            }
+                        });
+                        this.pendingMappingSelection = sel;
+                    } catch (err) {
+                        if (!silent) Swal.fire('ข้อผิดพลาด', err.message || 'โหลดคิวผูก SKU ไม่สำเร็จ', 'error');
+                    } finally {
+                        this.pendingExpressMappingsLoading = false;
+                    }
+                },
+
+                selectSuggestedProduct(mappingId, productId) {
+                    this.pendingMappingSelection = Object.assign({}, this.pendingMappingSelection || {}, { [mappingId]: productId });
+                },
+
+                async resolvePendingExpressMapping(mapping, mode) {
+                    if (!mapping) return;
+                    const actionMode = String(mode || 'LINK').toUpperCase();
+                    let payload = { mappingId: mapping.MappingId, mode: actionMode };
+
+                    if (actionMode === 'LINK') {
+                        const targetId = this.pendingMappingSelection[mapping.MappingId];
+                        if (!targetId) {
+                            return Swal.fire('กรุณาเลือกสินค้า', 'กรุณาเลือกสินค้าในคลัง IMS ที่ต้องการผูกกับรหัส ' + mapping.ExpressSKU, 'warning');
+                        }
+                        const targetProd = (this.products || []).find(p => String(p.ProductId) === String(targetId));
+                        const cf = await Swal.fire({
+                            icon: 'question',
+                            title: 'ยืนยันการผูก SKU ถาวร?',
+                            html: `ผูก Express SKU <b>${mapping.ExpressSKU}</b> → <b>${targetProd ? (targetProd.SKU + ' — ' + targetProd.Name) : targetId}</b><br><small class="text-muted">เมื่อผูกครบทุกรายการของ PO ระบบจะนำเข้าแผนสินค้าเข้าให้อัตโนมัติ</small>`,
+                            showCancelButton: true,
+                            confirmButtonText: 'ยืนยันผูก SKU',
+                            cancelButtonText: 'ยกเลิก'
+                        });
+                        if (!cf.isConfirmed) return;
+                        payload.targetProductId = targetId;
+                    } else {
+                        const cf = await Swal.fire({
+                            icon: 'info',
+                            title: 'ยืนยันสร้างสินค้าใหม่ในคลัง IMS?',
+                            html: `สร้างรหัสใหม่ <b>${mapping.ExpressSKU}</b> (${mapping.ExpressName || '-'})<br><small class="text-muted">กรุณาตรวจสอบว่าไม่มีสินค้านี้อยู่เดิมในคลังเพื่อป้องกัน SKU ซ้ำซ้อน</small>`,
+                            showCancelButton: true,
+                            confirmButtonText: 'สร้างสินค้าใหม่ & นำเข้า PO',
+                            cancelButtonText: 'ยกเลิก'
+                        });
+                        if (!cf.isConfirmed) return;
+                        payload.newProduct = {
+                            sku: mapping.ExpressSKU,
+                            name: mapping.ExpressName || ('Express ' + mapping.ExpressSKU),
+                            unit: mapping.ExpressUnit || 'ชิ้น'
+                        };
+                    }
+
+                    try {
+                        const res = await apiClient.request('resolveExpressSkuMapping', payload, true);
+                        Swal.fire('สำเร็จ', (res && res.message) || 'ดำเนินการผูก SKU เรียบร้อยแล้ว', 'success');
+                        await this.loadPendingExpressMappings(true);
+                        if (actionMode === 'CREATE_NEW') await this.ensureFullLegacyDataLoaded(true);
+                        if (res && res.data && res.data.autoImportedPOs && res.data.autoImportedPOs.length > 0) {
+                            await this.loadIncomingPlans(true);
+                        }
+                    } catch (err) {
+                        Swal.fire('ข้อผิดพลาด', err.message || 'ผูก SKU ไม่สำเร็จ', 'error');
+                    }
+                },
+
+                async dismissPendingExpressMappingRow(mapping) {
+                    if (!mapping) return;
+                    const cf = await Swal.fire({
+                        icon: 'warning',
+                        title: 'ปิดรายการรอผูก SKU?',
+                        text: `ต้องการปิดคิว PO ${mapping.PONo} (${mapping.ExpressSKU}) โดยไม่นำเข้าแผนสินค้าเข้าใช่หรือไม่?`,
+                        showCancelButton: true,
+                        confirmButtonText: 'ยืนยันปิดรายการ',
+                        cancelButtonText: 'ยกเลิก'
+                    });
+                    if (!cf.isConfirmed) return;
+                    try {
+                        await apiClient.request('dismissPendingExpressMapping', { mappingId: mapping.MappingId }, true);
+                        await this.loadPendingExpressMappings(true);
+                    } catch (err) {
+                        Swal.fire('ข้อผิดพลาด', err.message || 'ปิดรายการไม่สำเร็จ', 'error');
+                    }
+                },
+
+                async fetchExpress3WayMatching(showToastOnDone = false) {
+                    if (this.express3WayLoading) return;
+                    this.express3WayLoading = true;
+                    try {
+                        const res = await apiClient.request('getExpress3WayMatching', {}, false);
+                        if (res && res.data) this.express3WayData = res.data;
+                        if (showToastOnDone) Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'อัปเดต 3-Way Matching แล้ว', showConfirmButton: false, timer: 1800 });
+                    } catch (err) {
+                        Swal.fire('ข้อผิดพลาด', err.message || 'โหลดข้อมูล 3-Way Matching ไม่สำเร็จ', 'error');
+                    } finally {
+                        this.express3WayLoading = false;
+                    }
+                },
+
+                getFilteredThreeWayPOs() {
+                    const list = (this.express3WayData && this.express3WayData.poComparison) || [];
+                    const f = this.threeWayStatusFilter || 'ALL';
+                    const q = (this.threeWaySearch || '').trim().toLowerCase();
+                    return list.filter(r => {
+                        if (f !== 'ALL' && r.matchStatus !== f) return false;
+                        if (q) {
+                            const hay = [r.poNo, r.supplierName, (r.billedDocNos || []).join(' ')].join(' ').toLowerCase();
+                            if (!hay.includes(q)) return false;
+                        }
+                        return true;
+                    });
+                },
+
+                async pushVariancesToReconciliationDraft() {
+                    const varianceRows = ((this.express3WayData && this.express3WayData.stockVariance) || [])
+                        .filter(sv => sv.isMapped && Math.abs(Number(sv.diffQty || 0)) > 0.0001);
+                    if (!varianceRows.length) {
+                        return Swal.fire('ไม่มีผลต่าง', 'ไม่พบรายการสินค้าที่มีผลต่างสต็อกระหว่าง Express และคลัง IMS', 'info');
+                    }
+                    await this.ensureFullLegacyDataLoaded(false);
+                    this.reconciliationUploadedItems = varianceRows.map(v => ({
+                        sku: v.sku,
+                        name: v.productName || v.expressName || v.sku,
+                        unit: v.unit || 'ชิ้น',
+                        qty: Number(v.expressQty || 0),
+                        cost: Number(v.unitCost || v.expressCost || 0)
+                    }));
+                    this.reconciliationForm.warehouseId = 'ALL';
+                    this.reconciliationForm.title = `กระทบยอด Express Auto (STMAS vs คลัง IMS) ${this.reconciliationForm.cutoffDate || getTodayThai()}`;
+                    this.reconciliationForm.note = 'นำเข้าผลต่างอัตโนมัติจากหน้า 3-Way Matching (STMAS.DBF)';
+                    this.reconciliationActiveTab = 'new';
+                    await this.runReconciliationComparison();
+                    Swal.fire('เตรียมข้อมูลกระทบยอดสำเร็จ', `ส่งรายการผลต่าง ${varianceRows.length} รายการเข้าแท็บ "สร้างรอบกระทบยอดใหม่" แล้ว กรุณาระบุสาเหตุผลต่างก่อนกดบันทึก Draft/ส่งขออนุมัติ`, 'success');
                 },
 
                 // =========================================================================
