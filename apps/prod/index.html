@@ -3037,7 +3037,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 <!-- MODAL: CUSTOMER 360° PROFILE (STICKY HEADER + 6 LAZY TABS) -->
-<div class="modal fade jsv-modal-25d" id="modalCustomer360" tabindex="-1" aria-hidden="true">
+<div class="modal fade jsv-modal-25d" id="modalCustomer360" tabindex="-1" data-bs-focus="false" aria-hidden="true">
 <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-lg-down">
 <div class="modal-content border-0 shadow-lg overflow-hidden">
 <div class="modal-header text-white border-0 py-2 px-3 px-md-4" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 60%,#0284c7 100%);">
@@ -3049,6 +3049,11 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+<div class="btn-group btn-group-sm d-none" id="c360NavGroup" role="group" aria-label="สลับลูกค้า">
+<button type="button" class="btn btn-outline-light fw-bold px-2" id="c360BtnPrev" onclick="navigateCustomer360(-1)" title="ลูกค้าก่อนหน้า"><i class="bi bi-chevron-left"></i></button>
+<span class="btn btn-outline-light disabled py-1 px-2 small opacity-100" id="c360NavCounter" style="pointer-events:none;font-size:.75rem;">1/1</span>
+<button type="button" class="btn btn-outline-light fw-bold px-2" id="c360BtnNext" onclick="navigateCustomer360(1)" title="ลูกค้าถัดไป"><i class="bi bi-chevron-right"></i></button>
+</div>
 <span class="badge bg-white bg-opacity-25 text-white border border-white border-opacity-25 px-2 py-2 small fw-semibold d-inline-flex align-items-center" id="c360HdrOwner"><i class="bi bi-person-badge me-1"></i>ผู้ดูแล: -</span>
 <button type="button" class="btn btn-light btn-sm fw-bold shadow-sm px-3 text-primary" id="c360BtnQuickQT" onclick="c360QuickCreateQT()"><i class="bi bi-file-earmark-plus-fill me-1"></i>+ สร้างใบเสนอราคา (QT)</button>
 <button type="button" class="btn btn-warning btn-sm fw-bold shadow-sm px-3" id="c360BtnQuickSO" onclick="c360QuickCreateSO()"><i class="bi bi-cart-plus-fill me-1"></i>+ สร้างคำสั่งซื้อ (SO)</button>
@@ -5951,6 +5956,34 @@ const barWrap = document.getElementById('c360HdrCreditBarWrap');
 if (barWrap) barWrap.innerHTML = buildCreditProgressHtml(h, true);
 }
 
+let _CUST360_NAV_LIST = [];
+
+function updateCustomer360NavButtons_() {
+const grp = document.getElementById('c360NavGroup');
+const btnPrev = document.getElementById('c360BtnPrev');
+const btnNext = document.getElementById('c360BtnNext');
+const cnt = document.getElementById('c360NavCounter');
+const list = Array.isArray(_CUST360_NAV_LIST) ? _CUST360_NAV_LIST : [];
+const idx = list.indexOf(String(_CUST360_ACTIVE_ID || ''));
+if (!grp || idx < 0 || list.length <= 1) {
+if (grp) grp.classList.add('d-none');
+return;
+}
+grp.classList.remove('d-none');
+if (cnt) cnt.textContent = (idx + 1) + '/' + list.length;
+if (btnPrev) btnPrev.disabled = (idx <= 0);
+if (btnNext) btnNext.disabled = (idx >= list.length - 1);
+}
+
+function navigateCustomer360(delta) {
+const list = Array.isArray(_CUST360_NAV_LIST) ? _CUST360_NAV_LIST : [];
+const idx = list.indexOf(String(_CUST360_ACTIVE_ID || ''));
+const nextIdx = idx + Number(delta || 0);
+if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return;
+const keepTab = _CUST360_ACTIVE_TAB || 'INFO';
+openCustomer360Modal(list[nextIdx], keepTab);
+}
+
 async function openCustomer360Modal(customerId, initialTab) {
 const cid = String(customerId || '').trim();
 if (!cid) return;
@@ -5958,6 +5991,23 @@ _CUST360_ACTIVE_ID = cid;
 _CUST360_ACTIVE_TAB = String(initialTab || 'INFO').toUpperCase();
 _CUST360_ORDERS_STATE = { page: 1, dateFrom: '', dateTo: '' };
 _CUST360_DOCS_STATE = { page: 1, docType: 'ALL' };
+if (CURRENT_VIEW === 'ar_cashflow' && _AR_CF_DATA && Array.isArray(_AR_CF_DATA.customers)) {
+const q = String((document.getElementById('arCfSearch') || {}).value || '').trim().toLowerCase();
+const arIds = _AR_CF_DATA.customers.filter(c => {
+if (!c.customerId) return false;
+if (_AR_CF_FILTER === 'OVER15' && !(c.overdueOver15Amount > 0)) return false;
+if (_AR_CF_FILTER === 'OVERDUE' && !(c.overdueAmount > 0)) return false;
+if (_AR_CF_FILTER === 'BILL_SOON' && !c.billingSoon) return false;
+if (_AR_CF_FILTER === 'NO_SCHED' && c.hasCustomSchedule) return false;
+if (q && ![c.expressCode, c.customerCode, c.customerName, c.salesOwner, c.billingScheduleLabel, c.paymentScheduleLabel].join(' ').toLowerCase().includes(q)) return false;
+return true;
+}).map(c => String(c.customerId));
+if (arIds.includes(cid)) _CUST360_NAV_LIST = arIds;
+} else if (Array.isArray(_MY_CUST_ALL) && _MY_CUST_ALL.length) {
+const sortedIds = _MY_CUST_ALL.slice().sort(compareCustCodeAsc_).filter(c => !c.IsInactive && c.CustomerID).map(c => String(c.CustomerID));
+if (sortedIds.includes(cid)) _CUST360_NAV_LIST = sortedIds;
+}
+updateCustomer360NavButtons_();
 
 const localCust = (_MY_CUST_ALL || []).find(c => String(c.CustomerID) === cid) || (window._MY_CUST_CACHE || []).find(c => String(c.CustomerID) === cid);
 if (!_CUST360_CACHE[cid]) _CUST360_CACHE[cid] = { header: localCust || null, tabs: {} };

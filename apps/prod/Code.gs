@@ -13713,7 +13713,7 @@ function getCustomer360Tab_(user, params) {
         Micron: i.Micron || '',
         LengthM: i.LengthM || '',
         NetFilmWeightKg: Number(i.NetFilmWeightKg || 0),
-        CoreCode: i.CoreCode || '',
+        CoreCode: resolveCanonicalCoreSpec_(i.CoreCode || '', i.CoreWeightKg, i.ProductType, i.ItemCode, i.CoreSKU).coreCode || '',
         BoxCode: i.BoxCode || '',
         RollsPerCarton: Number(i.RollsPerCarton || 0),
         PricePerKg: Number(i.PricePerKg || 0),
