@@ -6313,14 +6313,22 @@ const unclaimedInvs = invs.filter(i => !i.PendingClaim);
 const invRows = invs.map(i => {
 const cl = i.PendingClaim || null;
 const canCancelCl = cl && (isMgrRole || String(cl.claimedBy || '').toLowerCase() === curUserName);
+const confPay = String(i.ConfirmedPayDate || '').trim();
+const missedConfDays = Number(i.MissedConfirmedDays || 0);
+const confBadge = confPay && !cl
+  ? `<div class="mt-1"><span class="badge ${missedConfDays > 0 ? 'bg-danger' : 'bg-primary-subtle text-primary border border-primary border-opacity-25'}" style="font-size:.69rem;"><i class="bi ${missedConfDays > 0 ? 'bi-exclamation-triangle-fill' : 'bi-pin-angle-fill'} me-1"></i>${missedConfDays > 0 ? ('เลยนัดโอน ' + missedConfDays + ' วัน (' + esc(fmtDateTH(confPay)) + ')') : ('นัดโอนจริง ' + esc(fmtDateTH(confPay)))}</span>${i.ScheduleNote ? (' <span class="text-muted" style="font-size:.68rem;">· ' + esc(i.ScheduleNote) + '</span>') : ''}</div>`
+  : '';
 const statusCell = cl
   ? `<div><span class="badge ${cl.isStale3d ? 'bg-danger' : 'bg-info text-dark'}"><i class="bi bi-clock-history me-1"></i>${cl.isStale3d ? 'เกิน 3 วันยังไม่ตัด Express' : 'แจ้งโอนแล้ว · รอบัญชีตัด Express'}</span></div>
      <div class="text-muted" style="font-size:.7rem;">โอน ${esc(fmtDateTH(cl.transferDate || ''))}${cl.transferRef ? (' · ' + esc(cl.transferRef)) : ''} (${esc(cl.claimedBy || '-')})${canCancelCl ? ` · <a href="#" class="text-danger text-decoration-none fw-semibold" onclick="event.preventDefault();cancelArPaymentClaimUI('${esc(cl.claimId)}','${esc(i.InvoiceNo)}')">ยกเลิก</a>` : ''}</div>`
-  : (Number(i.DaysOverdue || 0) > 0 ? `<span class="badge bg-danger">เกิน ${i.DaysOverdue} วัน</span>` : '<span class="badge bg-success">ยังไม่ครบกำหนด</span>');
+  : ((Number(i.DaysOverdue || 0) > 0 ? `<span class="badge bg-danger">เกิน ${i.DaysOverdue} วัน</span>` : '<span class="badge bg-success">ยังไม่ครบกำหนด</span>') + confBadge);
+const pinBtn = isMgrRole && !cl
+  ? `<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" style="font-size:.72rem;" title="ปักวันนัดโอนจริงหลังวางบิล" onclick="openConfirmInvPayDateModal('${esc(i.InvoiceNo)}')"><i class="bi bi-pin-angle-fill"></i></button>`
+  : '';
 const actBtn = cl
   ? ''
-  : `<button type="button" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size:.72rem;" onclick="openArPaymentClaimModal('${esc(i.InvoiceNo)}',${Number(i.BalanceAmount || 0)})"><i class="bi bi-cash-coin me-1"></i>แจ้งโอน</button>`;
-return `<tr class="${cl ? 'table-info bg-opacity-25' : ''}">
+  : `${pinBtn}<button type="button" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size:.72rem;" onclick="openArPaymentClaimModal('${esc(i.InvoiceNo)}',${Number(i.BalanceAmount || 0)})"><i class="bi bi-cash-coin me-1"></i>แจ้งโอน</button>`;
+return `<tr class="${cl ? 'table-info bg-opacity-25' : (missedConfDays > 0 ? 'table-danger bg-opacity-25' : '')}">
 <td class="font-monospace fw-bold">${esc(i.InvoiceNo || '-')}</td>
 <td>${esc(fmtDateTH(i.InvoiceDate || ''))}</td>
 <td>${esc(fmtDateTH(i.DueDate || ''))}</td>
@@ -6344,6 +6352,16 @@ const curPType = String((header && header.PaymentCycleType) || 'CREDIT_DAYS').to
 const curPDay = Number((header && header.PaymentCycleDay) || 0) || '';
 const curBPNote = String((header && header.BillingPaymentNote) || '');
 const cidSafe = esc((header && header.CustomerID) || '');
+let annualMonthsCount = 0;
+try {
+  const annObj = header && header.AnnualScheduleJson ? (typeof header.AnnualScheduleJson === 'string' ? JSON.parse(header.AnnualScheduleJson) : header.AnnualScheduleJson) : null;
+  if (annObj && typeof annObj === 'object') {
+    Object.keys(annObj).forEach(yr => {
+      const mMap = annObj[yr] || {};
+      Object.keys(mMap).forEach(m => { if (mMap[m] && (mMap[m].bill || mMap[m].pay || mMap[m].cutoff)) annualMonthsCount++; });
+    });
+  }
+} catch (_e) {}
 
 bodyEl.innerHTML = `${syncBanner}
 <div class="row g-2 mb-3">
@@ -6354,8 +6372,11 @@ bodyEl.innerHTML = `${syncBanner}
 </div>
 <div class="bg-white rounded-3 border border-primary border-opacity-25 p-3 shadow-sm mb-3">
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-<h6 class="fw-bold mb-0 small text-primary"><i class="bi bi-calendar2-week-fill me-1"></i>ปฏิทินวางบิล &amp; รอบการจ่ายจริงของลูกค้า</h6>
+<h6 class="fw-bold mb-0 small text-primary"><i class="bi bi-calendar2-week-fill me-1"></i>ปฏิทินวางบิล &amp; รอบการจ่ายจริงของลูกค้า${annualMonthsCount > 0 ? ` <span class="badge bg-success ms-1">ตั้งตารางรายปีแล้ว (${annualMonthsCount} เดือน)</span>` : ''}</h6>
+<div class="d-flex gap-1 flex-wrap">
+<button type="button" class="btn btn-sm ${annualMonthsCount > 0 ? 'btn-success' : 'btn-outline-primary'} py-0 px-2 fw-semibold" onclick="openCustomerAnnualScheduleModal('${cidSafe}')"><i class="bi bi-table me-1"></i>ตาราง 12 เดือน (ทั้งปี)</button>
 <button type="button" class="btn btn-sm btn-primary py-0 px-2 fw-semibold" onclick="saveCustomerBillingScheduleUI('${cidSafe}')"><i class="bi bi-save me-1"></i>บันทึกปฏิทิน</button>
+</div>
 </div>
 <div class="row g-2 small">
 <div class="col-6 col-md-3">
@@ -6399,6 +6420,7 @@ bodyEl.innerHTML = `${syncBanner}
 <li class="nav-item"><button type="button" class="nav-link py-1 px-3 small fw-semibold" id="c360ArTabBtnSo" onclick="switchC360ArSubTab('SO')"><i class="bi bi-hourglass-split me-1"></i>รายการ SO ที่นับรวมในภาระวงเงิน <span class="badge bg-secondary ms-1">${openOrders.length}</span></button></li>
 </ul>
 <div class="d-flex flex-wrap gap-1" id="c360ArInvTools">
+${isMgrRole && unclaimedInvs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" onclick="openConfirmInvPayDateModal('')"><i class="bi bi-pin-angle-fill me-1"></i>ปักวันนัดโอนจริง (INV)</button>` : ''}
 ${unclaimedInvs.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" onclick="openArPaymentClaimModal('',0)"><i class="bi bi-check2-all me-1"></i>แจ้งโอนหลายบิล</button>` : ''}
 ${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-semibold" onclick="printCustomerArStatementPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>ใบแจ้งยอด (แคป / PDF)</button>` : ''}
 </div>
@@ -6971,6 +6993,213 @@ if (CURRENT_VIEW === 'ar_cashflow') loadArCashflowDashboard(true);
 });
 }
 
+async function openCustomerAnnualScheduleModal(customerId) {
+const cid = customerId || _CUST360_ACTIVE_ID;
+if (!cid) return;
+const bucket = _CUST360_CACHE[cid] || {};
+const header = bucket.header || {};
+const custName = header.CustomerName || cid;
+let allYears = {};
+try {
+  const raw = header.AnnualScheduleJson;
+  if (raw) allYears = typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw));
+} catch (_e) { allYears = {}; }
+
+const curYear = new Date().getFullYear();
+const yearOptions = [curYear - 1, curYear, curYear + 1].map(y => String(y));
+let selectedYear = String(curYear);
+const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+
+const buildRowsHtml = (yr) => {
+  const mMap = (allYears && allYears[yr]) || {};
+  return thaiMonths.map((mLabel, idx) => {
+    const mNum = String(idx + 1);
+    const row = mMap[mNum] || {};
+    return `<tr>
+      <td class="fw-semibold text-nowrap">${mNum}. ${mLabel} ${Number(yr) + 543}</td>
+      <td><input type="date" class="form-control form-control-sm ann-cutoff" data-m="${mNum}" value="${esc(row.cutoff || '')}"></td>
+      <td><input type="date" class="form-control form-control-sm ann-bill" data-m="${mNum}" value="${esc(row.bill || '')}"></td>
+      <td><input type="date" class="form-control form-control-sm ann-pay" data-m="${mNum}" value="${esc(row.pay || '')}"></td>
+    </tr>`;
+  }).join('');
+};
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const clampDateIso = (y, m1, d) => {
+  const lastD = new Date(y, m1, 0).getDate();
+  const dd = Math.max(1, Math.min(lastD, Number(d) || 1));
+  return `${y}-${pad2(m1)}-${pad2(dd)}`;
+};
+
+const ask = await Swal.fire({
+  title: `📅 ตารางวางบิล & รอบโอนรายปี (12 เดือน)`,
+  width: 780,
+  html: `<div class="text-start small">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom">
+      <div><strong class="text-primary">${esc(custName)}</strong> <span class="text-muted">· ใช้คำนวณ Cashflow แม่นยำกว่ารอบปกติ</span></div>
+      <div class="d-flex align-items-center gap-1">
+        <label class="text-muted mb-0">ปี:</label>
+        <select id="annSchedYearSel" class="form-select form-select-sm" style="width:auto;">
+          ${yearOptions.map(y => `<option value="${y}"${y === selectedYear ? ' selected' : ''}>${y} (พ.ศ. ${Number(y) + 543})</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="bg-light border rounded p-2 mb-2 d-flex flex-wrap align-items-end gap-2">
+      <div><label class="form-label mb-0 text-muted" style="font-size:.72rem;">ตัดรอบวันที่</label><input type="number" id="annAutoCut" class="form-control form-control-sm" style="width:78px;" min="1" max="31" value="31" placeholder="31"></div>
+      <div><label class="form-label mb-0 text-muted" style="font-size:.72rem;">วางบิลวันที่ (เดือนถัดไป)</label><input type="number" id="annAutoBill" class="form-control form-control-sm" style="width:88px;" min="1" max="31" value="5" placeholder="5"></div>
+      <div><label class="form-label mb-0 text-muted" style="font-size:.72rem;">จ่ายวันที่</label><input type="number" id="annAutoPay" class="form-control form-control-sm" style="width:78px;" min="1" max="31" value="25" placeholder="25"></div>
+      <div><label class="form-label mb-0 text-muted" style="font-size:.72rem;">จ่ายถัดจากเดือนบิล (+เดือน)</label><select id="annAutoPayOffset" class="form-select form-select-sm" style="width:auto;"><option value="0">เดือนเดียวกับบิล</option><option value="1" selected>+1 เดือน (เครดิต 30 วัน)</option><option value="2">+2 เดือน (เครดิต 60 วัน)</option></select></div>
+      <button type="button" id="btnAnnAutoFill" class="btn btn-sm btn-outline-primary fw-semibold"><i class="bi bi-magic me-1"></i>เติม 12 เดือนอัตโนมัติ</button>
+    </div>
+    <div class="table-responsive" style="max-height:360px;overflow:auto;">
+      <table class="table table-sm table-bordered align-middle mb-0">
+        <thead class="table-light sticky-top"><tr><th style="width:120px;">รอบเดือน</th><th>วันตัดรอบบิล (Cutoff)</th><th>วันวางบิล (Billing)</th><th>วันรับเงินจริง (Payment)</th></tr></thead>
+        <tbody id="annSchedTbody">${buildRowsHtml(selectedYear)}</tbody>
+      </table>
+    </div>
+  </div>`,
+  showCancelButton: true,
+  confirmButtonText: '<i class="bi bi-save me-1"></i>บันทึกตารางปีนี้',
+  cancelButtonText: 'ยกเลิก',
+  didOpen: () => {
+    const yrSel = document.getElementById('annSchedYearSel');
+    const tbody = document.getElementById('annSchedTbody');
+    const btnAuto = document.getElementById('btnAnnAutoFill');
+    if (yrSel && tbody) {
+      yrSel.addEventListener('change', () => {
+        selectedYear = yrSel.value;
+        tbody.innerHTML = buildRowsHtml(selectedYear);
+      });
+    }
+    if (btnAuto) {
+      btnAuto.addEventListener('click', () => {
+        const y = Number((yrSel && yrSel.value) || curYear);
+        const cutD = Number((document.getElementById('annAutoCut') || {}).value || 31);
+        const billD = Number((document.getElementById('annAutoBill') || {}).value || 5);
+        const payD = Number((document.getElementById('annAutoPay') || {}).value || 25);
+        const payOff = Number((document.getElementById('annAutoPayOffset') || {}).value || 1);
+        for (let m = 1; m <= 12; m++) {
+          const cutIso = clampDateIso(y, m, cutD);
+          const billM = m === 12 ? 1 : m + 1;
+          const billY = m === 12 ? y + 1 : y;
+          const billIso = clampDateIso(billY, billM, billD);
+          let payTotalM = m + payOff;
+          let payY = y + Math.floor((payTotalM - 1) / 12);
+          let payM = ((payTotalM - 1) % 12) + 1;
+          const payIso = clampDateIso(payY, payM, payD);
+          const elC = document.querySelector(`.ann-cutoff[data-m="${m}"]`);
+          const elB = document.querySelector(`.ann-bill[data-m="${m}"]`);
+          const elP = document.querySelector(`.ann-pay[data-m="${m}"]`);
+          if (elC) elC.value = cutIso;
+          if (elB) elB.value = billIso;
+          if (elP) elP.value = payIso;
+        }
+      });
+    }
+  },
+  preConfirm: () => {
+    const yr = String((document.getElementById('annSchedYearSel') || {}).value || selectedYear);
+    const months = {};
+    for (let m = 1; m <= 12; m++) {
+      const c = String((document.querySelector(`.ann-cutoff[data-m="${m}"]`) || {}).value || '').trim();
+      const b = String((document.querySelector(`.ann-bill[data-m="${m}"]`) || {}).value || '').trim();
+      const p = String((document.querySelector(`.ann-pay[data-m="${m}"]`) || {}).value || '').trim();
+      if (c || b || p) months[String(m)] = { cutoff: c, bill: b, pay: p };
+    }
+    return { year: yr, months: months };
+  }
+});
+if (!ask.isConfirmed || !ask.value) return;
+await JSV_ASYNC_SAVE.run({
+  key: 'saveAnnSched:' + cid + ':' + ask.value.year,
+  action: 'saveCustomerAnnualSchedule',
+  payload: { customerId: cid, year: ask.value.year, months: ask.value.months },
+  successTitle: `บันทึกตารางวางบิล/รับเงินปี ${ask.value.year} เรียบร้อย`,
+  onSuccess: () => {
+    if (_CUST360_CACHE[cid]) delete _CUST360_CACHE[cid];
+    _AR_CF_DATA = null;
+  },
+  refresh: async () => {
+    await switchCustomer360Tab('AR', true);
+    if (CURRENT_VIEW === 'ar_cashflow') loadArCashflowDashboard(true);
+  }
+});
+}
+
+async function openConfirmInvPayDateModal(singleInvNo) {
+const cid = _CUST360_ACTIVE_ID;
+const bucket = cid && _CUST360_CACHE[cid];
+const arData = (bucket && bucket.tabs && bucket.tabs['AR']) || {};
+const openInvs = (arData.invoices || []).filter(i => !i.PendingClaim);
+if (!openInvs.length) {
+  Swal.fire('ไม่มีบิลค้างชำระ', 'ไม่มีบิล INV ที่ต้องปักวันนัดโอนจริง', 'info');
+  return;
+}
+const targetInv = singleInvNo ? openInvs.find(i => String(i.InvoiceNo) === String(singleInvNo)) : null;
+const defPay = (targetInv && targetInv.ConfirmedPayDate) || (targetInv && targetInv.DueDate) || new Date().toISOString().slice(0, 10);
+const defBill = (targetInv && targetInv.BilledDate) || '';
+const defNote = (targetInv && targetInv.ScheduleNote) || '';
+
+const listHtml = openInvs.map(i => {
+  const checked = singleInvNo ? (String(i.InvoiceNo) === String(singleInvNo)) : !i.ConfirmedPayDate;
+  const existing = i.ConfirmedPayDate ? ` <span class="badge bg-primary-subtle text-primary">นัดเดิม ${esc(fmtDateTH(i.ConfirmedPayDate))}</span>` : '';
+  return `<label class="d-flex justify-content-between align-items-center p-2 border rounded mb-1 bg-white" style="cursor:pointer;">
+    <span class="small"><input type="checkbox" class="form-check-input me-2 ar-conf-chk" data-inv="${esc(i.InvoiceNo)}" ${checked ? 'checked' : ''}><span class="font-monospace fw-bold">${esc(i.InvoiceNo)}</span> <span class="text-muted">(${esc(fmtDateTH(i.InvoiceDate || ''))})</span>${existing}</span>
+    <span class="fw-bold text-danger small tabular-nums">฿${Number(i.BalanceAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+  </label>`;
+}).join('');
+
+const ask = await Swal.fire({
+  title: '📌 ปักวันนัดโอนจริงหลังบัญชีวางบิล (INV)',
+  width: 580,
+  html: `<div class="text-start small">
+    <div class="alert alert-primary py-2 px-3 small mb-2"><i class="bi bi-info-circle me-1"></i>ระบบจะใช้ <strong>วันนัดโอนจริง</strong> ที่ปักไว้เป็นอันดับแรกในการคำนวณ Cashflow และขึ้นแจ้งเตือนแดงทันทีหากเลยวันนัดแล้วยังไม่มียอดตัดใน Express</div>
+    <div class="mb-2" style="max-height:200px;overflow:auto;">${listHtml}</div>
+    <div class="row g-2">
+      <div class="col-6"><label class="form-label fw-semibold mb-1">วันที่วางบิลแล้ว (ถ้ามี)</label><input type="date" id="arConfBillDate" class="form-control form-control-sm" value="${esc(defBill)}"></div>
+      <div class="col-6"><label class="form-label fw-semibold mb-1 text-primary">วันนัดโอนจริง (Payment Date) *</label><input type="date" id="arConfPayDate" class="form-control form-control-sm border-primary" value="${esc(defPay)}"></div>
+      <div class="col-12"><label class="form-label fw-semibold mb-1">หมายเหตุ (เช่น วางบิลรอบ เม.ย. / รอเช็ค)</label><input type="text" id="arConfNote" class="form-control form-control-sm" value="${esc(defNote)}" placeholder="เช่น ลูกค้ายืนยันโอนรอบวันที่ 25"></div>
+    </div>
+  </div>`,
+  showCancelButton: true,
+  confirmButtonText: '<i class="bi bi-pin-angle-fill me-1"></i>บันทึกวันนัดโอนจริง',
+  cancelButtonText: 'ยกเลิก',
+  preConfirm: () => {
+    const chks = Array.from(document.querySelectorAll('.ar-conf-chk:checked'));
+    if (!chks.length) { Swal.showValidationMessage('กรุณาเลือกอย่างน้อย 1 บิล INV'); return false; }
+    const payDate = String((document.getElementById('arConfPayDate') || {}).value || '').trim();
+    if (!payDate) { Swal.showValidationMessage('กรุณาระบุวันนัดโอนจริง'); return false; }
+    return {
+      invoiceNumbers: chks.map(c => c.getAttribute('data-inv')),
+      billedDate: String((document.getElementById('arConfBillDate') || {}).value || '').trim(),
+      confirmedPayDate: payDate,
+      note: String((document.getElementById('arConfNote') || {}).value || '').trim()
+    };
+  }
+});
+if (!ask.isConfirmed || !ask.value) return;
+await JSV_ASYNC_SAVE.run({
+  key: 'saveInvConfPay:' + cid,
+  action: 'saveInvoiceConfirmedPayDates',
+  payload: {
+    customerId: cid,
+    invoiceNumbers: ask.value.invoiceNumbers,
+    billedDate: ask.value.billedDate,
+    confirmedPayDate: ask.value.confirmedPayDate,
+    note: ask.value.note
+  },
+  successTitle: `ปักวันนัดโอนจริง ${ask.value.invoiceNumbers.length} บิลเรียบร้อย`,
+  onSuccess: () => {
+    if (_CUST360_CACHE[cid]) delete _CUST360_CACHE[cid];
+    _AR_CF_DATA = null;
+  },
+  refresh: async () => {
+    await switchCustomer360Tab('AR', true);
+    if (CURRENT_VIEW === 'ar_cashflow') loadArCashflowDashboard(true);
+  }
+});
+}
+
 function openCustomer360ArTab(customerId) {
 if (!customerId) return;
 openCustomer360Modal(customerId);
@@ -7008,8 +7237,13 @@ tbody.innerHTML = filtered.map(c => {
 const ovBadge = c.maxOverdueDays > 15
   ? `<span class="badge bg-danger">เกิน ${c.maxOverdueDays} วัน</span>`
   : (c.maxOverdueDays > 0 ? `<span class="badge bg-warning text-dark">เกิน ${c.maxOverdueDays} วัน</span>` : '<span class="badge bg-success">ปกติ</span>');
+const missedBadge = Number(c.missedConfirmedCount || 0) > 0
+  ? `<div class="mt-1"><span class="badge bg-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i>เลยนัดโอน ${c.missedConfirmedCount} บิล</span></div>`
+  : '';
+const annTag = c.hasAnnualSchedule ? `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 ms-1">ตาราง 12 เดือน</span>` : '';
+const confTag = Number(c.confirmedInvCount || 0) > 0 ? `<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 ms-1">📌 ปักนัด ${c.confirmedInvCount} บิล</span>` : '';
 const billTag = c.billingSoon ? `<span class="badge bg-info text-dark ms-1">วางบิล ${fmtDateTH(c.nextBillingDate)}</span>` : '';
-const schedHtml = `<div class="fw-semibold">${esc(c.billingScheduleLabel)}${billTag}</div><div class="text-muted" style="font-size:.73rem;">${esc(c.paymentScheduleLabel)}${c.billingPaymentNote ? ' · ' + esc(c.billingPaymentNote) : ''}</div>`;
+const schedHtml = `<div class="fw-semibold">${esc(c.billingScheduleLabel)}${annTag}${confTag}${billTag}</div><div class="text-muted" style="font-size:.73rem;">${esc(c.paymentScheduleLabel)}${c.billingPaymentNote ? ' · ' + esc(c.billingPaymentNote) : ''}</div>`;
 return `<tr>
 <td class="font-monospace fw-bold">${esc(c.expressCode || c.customerCode || '-')}</td>
 <td><div class="fw-semibold">${esc(c.customerName)}</div><div class="text-muted" style="font-size:.72rem;">${c.invoiceCount} บิล · เครดิต ${c.creditDays} วัน</div></td>
@@ -7017,7 +7251,7 @@ return `<tr>
 <td>${schedHtml}</td>
 <td class="text-end tabular-nums fw-bold">${formatThb(c.totalBalance || 0, 2)}</td>
 <td class="text-end tabular-nums fw-bold ${c.overdueAmount > 0 ? 'text-danger' : 'text-muted'}">${formatThb(c.overdueAmount || 0, 2)}</td>
-<td class="text-center">${ovBadge}</td>
+<td class="text-center">${ovBadge}${missedBadge}</td>
 <td class="text-nowrap">${c.nextExpectedPayDate ? fmtDateTH(c.nextExpectedPayDate) : '-'}</td>
 <td class="text-end text-nowrap">${c.customerId ? `<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="openCustomer360ArTab('${esc(c.customerId)}')"><i class="bi bi-calendar2-week me-1"></i>ตั้งปฏิทิน / ดูบิล</button>` : '-'}</td>
 </tr>`;

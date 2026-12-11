@@ -419,6 +419,14 @@ function apiCall(action, payload, sessionToken) {
         requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
         data = cancelArPaymentClaim_(user, payload || {});
         break;
+      case 'saveCustomerAnnualSchedule':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        data = saveCustomerAnnualSchedule_(user, payload || {});
+        break;
+      case 'saveInvoiceConfirmedPayDates':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        data = saveInvoiceConfirmedPayDates_(user, payload || {});
+        break;
       case 'getSalesOrders':
         requirePermission_(user, 'SALES_ORDER', 'VIEW');
         data = readOrComputeViewCache_('SO', user, payload || {}, 120, function() {
@@ -13474,6 +13482,7 @@ function buildCustomerARMap_() {
     hasSheet = true;
     const rows = readSheetObjects_('ExpressARInvoices');
     const claimsByInv = getActiveArPaymentClaimsMap_();
+    const invSchedByNo = getArInvoiceSchedulesMap_();
     const byExpressCode = {};
     const todayMs = Date.now();
     rows.forEach(inv => {
@@ -13484,6 +13493,10 @@ function buildCustomerARMap_() {
       const daysOver = (!isNaN(dueMs)) ? Math.floor((todayMs - dueMs) / 86400000) : 0;
       const invNoStr = String(inv.InvoiceNo || inv.DOCNUM || '').trim();
       const claim = claimsByInv[invNoStr.toUpperCase()] || null;
+      const invSched = invSchedByNo[invNoStr.toUpperCase()] || null;
+      const confPay = invSched ? String(invSched.confirmedPayDate || '') : '';
+      const confMs = confPay ? Date.parse(confPay) : NaN;
+      const missedConfDays = (!isNaN(confMs) && !claim) ? Math.max(0, Math.floor((todayMs - confMs) / 86400000)) : 0;
       const claimedAmt = claim ? Math.min(bal, Number(claim.claimedAmount || 0)) : 0;
       const effBal = Math.max(0, Number((bal - claimedAmt).toFixed(2)));
       const item = {
@@ -13496,6 +13509,10 @@ function buildCustomerARMap_() {
         ClaimedAmount: Number(claimedAmt.toFixed(2)),
         EffectiveBalance: effBal,
         PendingClaim: claim,
+        ConfirmedPayDate: confPay,
+        BilledDate: invSched ? String(invSched.billedDate || '') : '',
+        ScheduleNote: invSched ? String(invSched.note || '') : '',
+        MissedConfirmedDays: missedConfDays,
         DaysOverdue: Math.max(0, daysOver),
         ReferenceSO: String(inv.ReferenceSO || inv.SONumber || '')
       };
@@ -14823,7 +14840,7 @@ function copySalesTargetsFromPrevMonth_(user, payload) {
 // [ZONE: PHASE 3 — AR CALENDAR, CASHFLOW FORECAST & AUTOMATED OVERDUE DIGEST]
 // ============================================================================
 
-const AR_SCHEDULE_COLUMNS_ = ['BillingCycleType', 'BillingCycleDay', 'PaymentCycleType', 'PaymentCycleDay', 'BillingPaymentNote'];
+const AR_SCHEDULE_COLUMNS_ = ['BillingCycleType', 'BillingCycleDay', 'PaymentCycleType', 'PaymentCycleDay', 'BillingPaymentNote', 'AnnualScheduleJson'];
 
 function formatScheduleLabel_(type, day, isBilling) {
   const t = String(type || '').toUpperCase();
@@ -14944,6 +14961,8 @@ function computeArCashflowCore_(user, params) {
 
   const ss = getDb_();
   const arRows = (ss && ss.getSheetByName('ExpressARInvoices')) ? readSheetObjects_('ExpressARInvoices') : [];
+  const invSchedByNo = getArInvoiceSchedulesMap_();
+  const claimsByInv = getActiveArPaymentClaimsMap_();
   const today = new Date();
   const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const todayIso = fmtIsoDateLocal_(todayMid);
@@ -14995,11 +15014,14 @@ function computeArCashflowCore_(user, params) {
     const pType = String((cust && cust.PaymentCycleType) || 'CREDIT_DAYS').toUpperCase();
     const pDay = Number((cust && cust.PaymentCycleDay) || 0) || 0;
 
-    // Expected payment date: adjust due date forward to customer's real payment cycle if configured
-    const expectedPayDateObj = (pType && pType !== 'CREDIT_DAYS')
-      ? nextCycleDateOnOrAfter_(rawDue, pType, pDay)
-      : rawDue;
+    // 3-Layer Expected Payment Date: Layer 3 (INV Confirmed) -> Layer 2 (12-Month Table) -> Layer 1 (Basic Rule)
+    const invNoKey = String(inv.InvoiceNo || '').trim().toUpperCase();
+    const invSched = invSchedByNo[invNoKey] || null;
+    const invClaim = claimsByInv[invNoKey] || null;
+    const resolvedPay = resolveInvoiceExpectedPayDate_(invDate, rawDue, cust, invSched);
+    const expectedPayDateObj = resolvedPay.dateObj;
     const expectedPayIso = fmtIsoDateLocal_(expectedPayDateObj);
+    const missedConfirmed = (resolvedPay.source === 'CONFIRMED' && !invClaim && todayMid > expectedPayDateObj);
 
     const daysOverdue = Math.floor((todayMid.getTime() - rawDue.getTime()) / 86400000);
     const daysUntilExpectedPay = Math.floor((expectedPayDateObj.getTime() - todayMid.getTime()) / 86400000);
@@ -15020,8 +15042,10 @@ function computeArCashflowCore_(user, params) {
     }
 
     if (!custAgg[cid]) {
-      const nextBillObj = (bType !== 'ON_DELIVERY') ? nextCycleDateOnOrAfter_(todayMid, bType, bDay) : null;
+      const nextAnnualBill = findNextAnnualBillingDate_(cust, todayMid);
+      const nextBillObj = nextAnnualBill || ((bType !== 'ON_DELIVERY') ? nextCycleDateOnOrAfter_(todayMid, bType, bDay) : null);
       const daysToBill = nextBillObj ? Math.floor((nextBillObj.getTime() - todayMid.getTime()) / 86400000) : 999;
+      const hasAnnual = Boolean(cust && cust.AnnualScheduleJson && String(cust.AnnualScheduleJson).length > 4);
       custAgg[cid] = {
         customerId: cust ? cust.CustomerID : '',
         expressCode: (cust && (cust.ExpressCode || cust.CustomerCode)) || ec || '-',
@@ -15034,11 +15058,14 @@ function computeArCashflowCore_(user, params) {
         paymentCycleType: pType,
         paymentCycleDay: pDay,
         billingPaymentNote: (cust && cust.BillingPaymentNote) || '',
-        hasCustomSchedule: (bType !== 'ON_DELIVERY' || pType !== 'CREDIT_DAYS'),
-        billingScheduleLabel: formatScheduleLabel_(bType, bDay, true),
-        paymentScheduleLabel: formatScheduleLabel_(pType, pDay, false),
+        hasAnnualSchedule: hasAnnual,
+        hasCustomSchedule: hasAnnual || (bType !== 'ON_DELIVERY' || pType !== 'CREDIT_DAYS'),
+        billingScheduleLabel: hasAnnual ? 'ตารางรายเดือน (12 เดือน)' : formatScheduleLabel_(bType, bDay, true),
+        paymentScheduleLabel: hasAnnual ? 'ตามตารางโอนทั้งปี' : formatScheduleLabel_(pType, pDay, false),
         nextBillingDate: nextBillObj ? fmtIsoDateLocal_(nextBillObj) : '',
         billingSoon: daysToBill >= 0 && daysToBill <= 7,
+        confirmedInvCount: 0,
+        missedConfirmedCount: 0,
         invoiceCount: 0,
         totalBalance: 0,
         overdueAmount: 0,
@@ -15049,6 +15076,8 @@ function computeArCashflowCore_(user, params) {
     }
     const ca = custAgg[cid];
     ca.invoiceCount++;
+    if (resolvedPay.source === 'CONFIRMED') ca.confirmedInvCount++;
+    if (missedConfirmed) ca.missedConfirmedCount++;
     ca.totalBalance += bal;
     if (daysOverdue > 0) ca.overdueAmount += bal;
     if (daysOverdue > 15) ca.overdueOver15Amount += bal;
@@ -15288,6 +15317,192 @@ function cancelArPaymentClaim_(user, payload) {
     writeAudit_(user.Username, user.RoleCode, 'AR_CLAIM', 'CANCEL_PAYMENT_CLAIM', 'ArPaymentClaims', claimId, '',
       'ยกเลิกแจ้งโอนบิล ' + rec.InvoiceNo + ' (฿' + rec.ClaimedAmount + ')');
     return { claimId: claimId, invoiceNo: rec.InvoiceNo, status: 'CANCELLED' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// [ZONE: 3-LAYER AR SCHEDULES — 12-MONTH TABLE & CONFIRMED INV PAY DATES]
+// ============================================================================
+const AR_INV_SCHED_HEADERS_ = [
+  'InvoiceNo', 'CustomerID', 'ExpressCode', 'BilledDate', 'ConfirmedPayDate',
+  'Note', 'UpdatedBy', 'UpdatedAt'
+];
+
+function ensureArInvoiceSchedulesSheet_() {
+  const ss = getDb_();
+  let ws = ss.getSheetByName('ArInvoiceSchedules');
+  if (!ws) {
+    ws = ss.insertSheet('ArInvoiceSchedules');
+    ws.getRange(1, 1, 1, AR_INV_SCHED_HEADERS_.length).setValues([AR_INV_SCHED_HEADERS_]);
+  } else {
+    ensureSheetColumns_('ArInvoiceSchedules', AR_INV_SCHED_HEADERS_);
+  }
+  return ws;
+}
+
+function getArInvoiceSchedulesMap_() {
+  const out = {};
+  try {
+    const ss = getDb_();
+    if (!ss || !ss.getSheetByName('ArInvoiceSchedules')) return out;
+    readSheetObjects_('ArInvoiceSchedules').forEach(function(r) {
+      const k = String(r.InvoiceNo || '').trim().toUpperCase();
+      if (!k || !String(r.ConfirmedPayDate || '').trim()) return;
+      out[k] = {
+        invoiceNo: String(r.InvoiceNo || '').trim(),
+        billedDate: String(r.BilledDate || '').trim(),
+        confirmedPayDate: String(r.ConfirmedPayDate || '').trim(),
+        note: String(r.Note || '').trim(),
+        updatedBy: String(r.UpdatedBy || '').trim()
+      };
+    });
+  } catch (_) {}
+  return out;
+}
+
+function parseCustomerAnnualSchedule_(cust) {
+  if (!cust || !cust.AnnualScheduleJson) return null;
+  try {
+    const parsed = JSON.parse(String(cust.AnnualScheduleJson));
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function findNextAnnualBillingDate_(cust, todayMid) {
+  const sched = parseCustomerAnnualSchedule_(cust);
+  if (!sched) return null;
+  let best = null;
+  Object.keys(sched).forEach(function(yr) {
+    const months = sched[yr] || {};
+    Object.keys(months).forEach(function(m) {
+      const row = months[m] || {};
+      const bDt = parseIsoDateSafe_(row.bill || row.cutoff);
+      if (bDt && bDt >= todayMid && (!best || bDt < best)) best = bDt;
+    });
+  });
+  return best;
+}
+
+function resolveInvoiceExpectedPayDate_(invDate, rawDue, cust, invSched) {
+  // Layer 3: Explicit confirmed payment date set per INV after billing verification
+  if (invSched && invSched.confirmedPayDate) {
+    const confDt = parseIsoDateSafe_(invSched.confirmedPayDate);
+    if (confDt) return { dateObj: confDt, source: 'CONFIRMED' };
+  }
+  // Layer 2: Customer 12-month annual billing/payment schedule table
+  const annual = parseCustomerAnnualSchedule_(cust);
+  if (annual) {
+    const entries = [];
+    Object.keys(annual).forEach(function(yr) {
+      const months = annual[yr] || {};
+      Object.keys(months).forEach(function(m) {
+        const r = months[m] || {};
+        const cutDt = parseIsoDateSafe_(r.cutoff || r.bill);
+        const payDt = parseIsoDateSafe_(r.pay);
+        if (cutDt && payDt) entries.push({ cutDt: cutDt, payDt: payDt });
+      });
+    });
+    entries.sort(function(a, b) { return a.cutDt.getTime() - b.cutDt.getTime(); });
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].cutDt >= invDate) {
+        return { dateObj: entries[i].payDt, source: 'ANNUAL_12M' };
+      }
+    }
+  }
+  // Layer 1: Basic customer payment cycle rule or invoice DueDate
+  const pType = String((cust && cust.PaymentCycleType) || 'CREDIT_DAYS').toUpperCase();
+  const pDay = Number((cust && cust.PaymentCycleDay) || 0) || 0;
+  const fallbackDt = (pType && pType !== 'CREDIT_DAYS') ? nextCycleDateOnOrAfter_(rawDue, pType, pDay) : rawDue;
+  return { dateObj: fallbackDt, source: 'RULE' };
+}
+
+function saveCustomerAnnualSchedule_(user, payload) {
+  const custId = String((payload && payload.customerId) || '').trim();
+  const yearKey = String((payload && payload.year) || new Date().getFullYear()).trim();
+  const monthsObj = (payload && payload.months && typeof payload.months === 'object') ? payload.months : {};
+  if (!custId) throwAppError_('INVALID_INPUT', 'ไม่พบรหัสลูกค้า');
+  const cust = assertCustomerAccess_(user, custId);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureSheetColumns_('Customers', AR_SCHEDULE_COLUMNS_);
+    const current = parseCustomerAnnualSchedule_(cust) || {};
+    const cleanYear = {};
+    for (let m = 1; m <= 12; m++) {
+      const row = monthsObj[String(m)] || monthsObj[m] || {};
+      const cutoff = String(row.cutoff || '').trim().slice(0, 10);
+      const bill = String(row.bill || '').trim().slice(0, 10);
+      const pay = String(row.pay || '').trim().slice(0, 10);
+      if (cutoff || bill || pay) cleanYear[String(m)] = { cutoff: cutoff, bill: bill, pay: pay };
+    }
+    if (Object.keys(cleanYear).length > 0) current[yearKey] = cleanYear;
+    else delete current[yearKey];
+
+    const jsonStr = Object.keys(current).length > 0 ? JSON.stringify(current) : '';
+    const now = nowIso_();
+    updateRowObjectByKey_('Customers', 'CustomerID', custId, {
+      AnnualScheduleJson: jsonStr,
+      UpdatedAt: now,
+      UpdatedBy: user.Username
+    });
+    invalidateSheetCache_('Customers');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'CUSTOMER', 'SAVE_ANNUAL_AR_SCHEDULE', 'Customers', custId, '',
+      'บันทึกตารางวางบิล-โอนรายเดือน ปี ' + yearKey + ' (' + Object.keys(cleanYear).length + ' เดือน)');
+    return { customerId: custId, year: yearKey, monthCount: Object.keys(cleanYear).length, annualScheduleJson: jsonStr };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveInvoiceConfirmedPayDates_(user, payload) {
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  const custId = String((payload && payload.customerId) || '').trim();
+  const invNos = Array.isArray(payload && payload.invoiceNumbers) ? payload.invoiceNumbers.map(x => String(x || '').trim()).filter(Boolean) : [];
+  const confirmedPayDate = String((payload && payload.confirmedPayDate) || '').trim().slice(0, 10);
+  const billedDate = String((payload && payload.billedDate) || '').trim().slice(0, 10);
+  const note = String((payload && payload.note) || '').trim().slice(0, 240);
+  if (!custId || invNos.length === 0) throwAppError_('INVALID_INPUT', 'กรุณาเลือกบิล INV อย่างน้อย 1 ใบ');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(confirmedPayDate)) throwAppError_('INVALID_DATE', 'กรุณาระบุวันนัดโอนจริง (YYYY-MM-DD)');
+  const cust = assertCustomerAccess_(user, custId);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureArInvoiceSchedulesSheet_();
+    const existing = readSheetObjects_('ArInvoiceSchedules', true);
+    const byInv = {};
+    existing.forEach(function(r) {
+      if (r.InvoiceNo) byInv[String(r.InvoiceNo).trim().toUpperCase()] = r;
+    });
+    const now = nowIso_();
+    invNos.forEach(function(invNo) {
+      const rec = {
+        InvoiceNo: invNo,
+        CustomerID: cust.CustomerID,
+        ExpressCode: cust.ExpressCode || cust.CustomerCode || '',
+        BilledDate: billedDate,
+        ConfirmedPayDate: confirmedPayDate,
+        Note: note,
+        UpdatedBy: user.Username,
+        UpdatedAt: now
+      };
+      if (byInv[invNo.toUpperCase()]) {
+        updateRowObjectByKey_('ArInvoiceSchedules', 'InvoiceNo', byInv[invNo.toUpperCase()].InvoiceNo, rec);
+      } else {
+        appendRowObject_('ArInvoiceSchedules', rec);
+      }
+    });
+    invalidateSheetCache_('ArInvoiceSchedules');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'AR_SCHEDULE', 'CONFIRM_INV_PAY_DATE', 'ArInvoiceSchedules', cust.CustomerID, '',
+      'ปักวันนัดโอนจริง ' + confirmedPayDate + ' จำนวน ' + invNos.length + ' บิล (' + invNos.join(', ') + ')');
+    return { updatedCount: invNos.length, confirmedPayDate: confirmedPayDate };
   } finally {
     lock.releaseLock();
   }
