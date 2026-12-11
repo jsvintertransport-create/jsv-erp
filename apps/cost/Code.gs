@@ -9100,8 +9100,10 @@ function syncExpressMaterialIssuesBatch_(rows, sourceTag) {
         const rawQty = toSafeNumber(item.qty || 0, 4);
         const unitCostRaw = toSafeNumber(item.unitCostRaw != null ? item.unitCostRaw : item.unitCost, 4);
         const totalCostThb = toSafeNumber(item.totalCostThb != null ? item.totalCostThb : (rawQty * unitCostRaw), 2);
+        const matNameStr = String((master && master.item_name) || item.materialName || '').trim();
         const isResin = (master && (master.item_category === 'RESIN' || master.item_category === 'ADDITIVE')) ||
-          ['00-0160-', '00-0161-', '00-0162-', '00-0478-'].indexOf(matCode) !== -1;
+          ['00-0160-', '00-0161-', '00-0162-', '00-0410-', '00-0478-'].indexOf(matCode) !== -1 ||
+          /เม็ดพลาสติก|เม็ด|LLDPE|LDPE|HDPE|RESIN|ADDITIVE|กาว|สารเติมแต่ง/i.test(matNameStr);
 
         if (isResin) {
           const dupKey = docNo.toUpperCase() + '||' + matCode.toUpperCase();
@@ -9139,13 +9141,18 @@ function syncExpressMaterialIssuesBatch_(rows, sourceTag) {
           existingIssueKeys[dupKey] = true;
           addedResin++;
         } else {
-          hasPackaging = true;
           const subCat = master ? String(master.item_category || '').toUpperCase() : '';
-          if (subCat === 'CORE' || matCode.indexOf('0167') !== -1 || matCode.indexOf('0338') !== -1 || matCode.indexOf('0340') !== -1 || unitName.indexOf('แกน') !== -1) {
+          const isCoreItem = subCat === 'CORE' || /0167|0168|0169|0170|0171|0177|0224|0331|0338|0340|0465|0556|0557|0558|0559|0575|0576/.test(matCode) || /แกน|CORE/i.test(matNameStr + ' ' + unitName);
+          const isBoxItem = !isCoreItem && (subCat === 'BOX' || /0173|0174|0175|0176|0178|0179|0181|0182|0183|0184|0218|0339/.test(matCode) || /กล่อง|BOX/i.test(matNameStr + ' ' + unitName));
+          const isPlugItem = !isCoreItem && !isBoxItem && (subCat === 'PLUG' || /0172/.test(matCode) || /จุก|PLUG/i.test(matNameStr + ' ' + unitName));
+          if (isCoreItem) {
+            hasPackaging = true;
             coreCode = matCode; coreReq += rawQty; coreIss += rawQty; coreCost = unitCostRaw; coreTotal += totalCostThb;
-          } else if (subCat === 'BOX' || matCode.indexOf('0173') !== -1 || matCode.indexOf('0178') !== -1 || matCode.indexOf('0218') !== -1 || unitName.indexOf('กล่อง') !== -1) {
+          } else if (isBoxItem) {
+            hasPackaging = true;
             boxCode = matCode; boxReq += rawQty; boxIss += rawQty; boxCost = unitCostRaw; boxTotal += totalCostThb;
-          } else {
+          } else if (isPlugItem) {
+            hasPackaging = true;
             plugCode = matCode; plugReq += rawQty; plugIss += rawQty; plugCost = unitCostRaw; plugTotal += totalCostThb;
           }
           if (master) {
@@ -9157,18 +9164,31 @@ function syncExpressMaterialIssuesBatch_(rows, sourceTag) {
       });
 
       if (hasPackaging) {
+        const cleanSoRef = (function(raw) {
+          const s = String(raw || '').trim();
+          if (!s || s === '-' || /เบิกวัตถุดิบเข้าสู่กระบวนการผลิต/.test(s)) return '-';
+          return s;
+        })(grp.remarkJobNo);
         const pkgDocId = 'PKG-' + docNo;
         const existingPkg = pkgIssues.find(function(p) {
           return p.job_issue_doc_id === pkgDocId || p.express_ref_docs === docNo;
         });
         if (existingPkg && String(existingPkg.status || '') !== 'Available') {
           skippedDuplicates++;
-        } else if (!existingPkg) {
+        } else if (existingPkg) {
+          if (cleanSoRef !== '-' && (String(existingPkg.job_no || '-') === '-' || /เบิกวัตถุดิบเข้าสู่กระบวนการผลิต/.test(String(existingPkg.job_no || '')))) {
+            existingPkg.job_no = cleanSoRef;
+            existingPkg.customer_ref = cleanSoRef;
+            updatedPkgDocs++;
+          } else {
+            skippedDuplicates++;
+          }
+        } else {
           pkgIssues.push({
             job_issue_doc_id: pkgDocId,
-            job_no: grp.remarkJobNo,
+            job_no: cleanSoRef,
             issue_date: grp.docDate,
-            customer_ref: grp.remarkJobNo,
+            customer_ref: cleanSoRef,
             core_code: coreCode, core_req_qty: coreReq, core_issued_qty: coreIss, core_unit_cost: coreCost, core_total_cost: toSafeNumber(coreTotal, 2),
             box_code: boxCode, box_req_qty: boxReq, box_issued_qty: boxIss, box_unit_cost: boxCost, box_total_cost: toSafeNumber(boxTotal, 2),
             plug_code: plugCode, plug_req_qty: plugReq, plug_issued_qty: plugIss, plug_unit_cost: plugCost, plug_total_cost: toSafeNumber(plugTotal, 2),

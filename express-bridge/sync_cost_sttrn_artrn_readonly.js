@@ -56,6 +56,26 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
   }
   if (!lineRecords.length) return [];
 
+  // Read Express extended remarks ("หมายเหตุเพิ่มเติม") from ARTRNRM.DBF / STTRNRM.DBF where SO/JOB refs are stored
+  const extraRemarksByDoc = {};
+  const rmCandidates = [
+    DATA_DIR ? path.join(DATA_DIR, 'ARTRNRM.DBF') : '',
+    DATA_DIR ? path.join(DATA_DIR, 'STTRNRM.DBF') : ''
+  ].filter(p => p && fs.existsSync(p));
+  for (const rmPath of rmCandidates) {
+    try {
+      const rmDbf = readDbfWithCopyBeforeRead(rmPath);
+      for (const rm of (rmDbf.records || [])) {
+        if (rm._deleted) continue;
+        const dKey = String(rm.DOCNUM || '').trim().toUpperCase();
+        const txt = String(rm.REMARK || '').trim();
+        if (!dKey || !txt || !/^PD/i.test(dKey)) continue;
+        if (!extraRemarksByDoc[dKey]) extraRemarksByDoc[dKey] = [];
+        extraRemarksByDoc[dKey].push(txt);
+      }
+    } catch (_) {}
+  }
+
   const cutoffMs = Date.now() - (90 * 86400000);
   const items = [];
 
@@ -81,20 +101,26 @@ function extractInternalMaterialIssues(sttrnPath, stcrdPath) {
 
     const unitCost = Number(String(r.UNITPR ?? r.AVGCOS ?? '0').replace(/[^\d.-]/g, '')) || 0;
     const totalCost = Number(String(r.TRNVAL ?? r.NETAMT ?? (qty * unitCost)).replace(/[^\d.-]/g, '')) || 0;
-    const remark = String(hdr.REMARK || r.REMARK || r.YOUREF || r.JOBCOD || r.JOBNO || '').trim();
-    const jobMatch = remark.match(/\b((?:JOB|SO)[0-9A-Z\-]+)\b/i);
+    const extRm = (extraRemarksByDoc[docNo.toUpperCase()] || []).join(' ');
+    const refPool = [extRm, hdr.YOUREF, hdr.REFNUM, r.YOUREF, r.REFNUM, r.JOBCOD, r.JOBNO, hdr.REMARK, r.REMARK]
+      .map(v => String(v || '').trim())
+      .filter(v => v && !/^เบิกวัตถุดิบเข้าสู่กระบวนการผลิต$/i.test(v))
+      .join(' ');
+    const jobMatch = refPool.match(/\b((?:JOB|SO)[0-9A-Z\-\/]+)\b/i);
+    const cleanFallback = extRm || String(hdr.YOUREF || hdr.REFNUM || r.YOUREF || r.JOBCOD || '').trim();
+    const resolvedRef = jobMatch ? jobMatch[1].toUpperCase() : (cleanFallback && !/เบิกวัตถุดิบเข้าสู่กระบวนการผลิต/.test(cleanFallback) ? cleanFallback.slice(0, 60) : '-');
 
     items.push({
       docNo: docNo,
       docDate: docDate || new Date().toISOString().slice(0, 10),
-      shiftCode: /NIGHT|ดึก|N$/i.test(String(r.SHIFT || remark)) ? 'NIGHT' : 'MORNING',
+      shiftCode: /NIGHT|ดึก|N$/i.test(String(r.SHIFT || refPool)) ? 'NIGHT' : 'MORNING',
       materialCode: matCode,
       materialName: String(r.STKDES || '').trim(),
       qty: Number(qty.toFixed(4)),
       unitName: String(r.TQUCOD || r.QUOCOD || r.UNIT || '').trim() || 'KG',
       unitCostRaw: Number(unitCost.toFixed(4)),
       totalCostThb: Number(totalCost.toFixed(2)),
-      remarkJobNo: jobMatch ? jobMatch[1].toUpperCase() : (remark || '-')
+      remarkJobNo: resolvedRef
     });
   }
   return items;
