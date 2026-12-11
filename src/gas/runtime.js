@@ -2,6 +2,7 @@ const fs = require('fs');
 const vm = require('vm');
 const crypto = require('crypto');
 const { pool, query } = require('../db');
+const notifier = require('../services/notifier');
 
 // ============================================================================
 // GAS-ON-NEON RUNTIME ENGINE
@@ -704,6 +705,11 @@ class GasAppEngine {
             atHour: () => ({ everyDays: () => ({ create: () => {} }), create: () => {} })
           })
         })
+      },
+      JSV_NOTIFY: {
+        sendJobOpened: (info) => { try { notifier.sendJobOpened(info); } catch (_) {} },
+        sendInboundPlanCreated: (info) => { try { notifier.sendInboundPlanCreated(info); } catch (_) {} },
+        sendApprovalAlert: (info) => { try { notifier.sendApprovalAlert(info); } catch (_) {} }
       }
     };
     return vm.createContext(sandbox);

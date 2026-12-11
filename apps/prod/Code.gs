@@ -3176,6 +3176,24 @@ function createSO_(user, payload, requestId) {
       });
     }
 
+    if (needsPriceApproval || needsCreditOverride) {
+      try {
+        if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+          const cat = (needsPriceApproval && needsCreditOverride) ? 'SALES_ORDER_BOTH' : (needsCreditOverride ? 'SALES_ORDER_CREDIT' : 'SALES_ORDER_PRICE');
+          JSV_NOTIFY.sendApprovalAlert({
+            category: cat,
+            docNumber: soNumber,
+            resourceId: soId,
+            customerName: cust.CustomerName,
+            amount: Number(totalAmount.toFixed(2)),
+            summary: lineObjects.length + ' รายการ · ' + totalQty + ' ม้วน',
+            reason: combinedApprovalReason || (needsCreditOverride ? 'เกินวงเงินเครดิต / ค้างชำระ' : 'ราคาขายต่ำกว่าเกณฑ์มาตรฐาน'),
+            requestedBy: user.Username
+          });
+        }
+      } catch (_) {}
+    }
+
     auditSummary = [user.Username, user.RoleCode, 'SALES', 'CREATE_SO', 'SalesOrders', soId, '', 'สร้าง ' + soNumber + ' (' + approvalStatus + (approvalType !== 'NONE' ? ' · ' + approvalType : '') + ')'];
     if (approvalStatus === 'APPROVED') {
       notifyArgs = [soNumber, payload.soDate || todayStr_(), payload.deliveryDate || '', cust.CustomerName, lineObjects];
@@ -3530,6 +3548,28 @@ function createJobFromSO_(user, payload, requestId) {
       Barcode: line.Barcode || itemMaster.Barcode || ''
     });
 
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendJobOpened === 'function') {
+        JSV_NOTIFY.sendJobOpened({
+          jobNumber: jobNumber,
+          soNumber: so.SONumber,
+          customerName: so.CustomerName,
+          itemCode: line.ItemCode,
+          itemName: line.ItemName,
+          targetQuantity: plannedQty,
+          unit: line.PackagingUnit || itemMaster.PackagingUnit || 'ม้วน',
+          targetCartons: targetCartons,
+          targetWeightKg: targetWeight,
+          productionRoute: prodRoute,
+          machineCode: String(payload.machineCode || '').trim(),
+          shiftCode: String(payload.shiftCode || '').trim(),
+          dueDate: line.DeliveryDate || so.DeliveryDate || '',
+          productionNote: prodNote,
+          createdBy: user.Username
+        });
+      }
+    } catch (_) {}
+
     const newRemForLine = Math.max(0, remainingQty - plannedQty);
     updateRowObjectByKey_('SalesOrderItems', 'SOItemID', line.SOItemID, {
       LineProductionStatus: newRemForLine === 0 ? 'PLANNED' : 'PARTIAL_PLANNED',
@@ -3645,6 +3685,19 @@ function requestOrApproveJobReopen_(user, payload, requestId) {
     Reason: reason,
     CreatedAt: now
   });
+  try {
+    if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+      JSV_NOTIFY.sendApprovalAlert({
+        category: 'REOPEN_JOB',
+        docNumber: job.JOBNumber || jobId,
+        resourceId: jobId,
+        customerName: job.CustomerName || '',
+        summary: (job.ItemCode || '') + ' ' + (job.ItemName || ''),
+        reason: reason,
+        requestedBy: user.Username
+      });
+    }
+  } catch (_) {}
   return { jobId: jobId, status: 'Reopen Pending' };
 }
 
@@ -6100,6 +6153,19 @@ function createSampleRequest_(user, payload, requestId) {
       UpdatedBy: user.Username
     });
     writeAudit_(user.Username, user.RoleCode, 'SAMPLE', 'CREATE_SAMPLE', 'SampleRequests', sampleId, purpose, 'สร้างคำขอตัวอย่าง ' + smpNo + ' อ้างอิง ' + quote.SONumber);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+        JSV_NOTIFY.sendApprovalAlert({
+          category: 'SAMPLE',
+          docNumber: smpNo,
+          resourceId: sampleId,
+          customerName: quote.CustomerName || '',
+          summary: (qLine.ItemCode || '') + ' · ' + sampleQty + ' ม้วน (' + totalSampleWeightKg + ' กก.) · คาดสั่ง ' + expectedOrderQty + ' ' + expectedOrderUnit,
+          reason: purpose || 'คำขอผลิตตัวอย่างรออนุมัติ',
+          requestedBy: user.Username
+        });
+      }
+    } catch (_) {}
     return { sampleReqId: sampleId, sampleRequestNumber: smpNo, snapshot: snapshotObj };
   } finally {
     lock.releaseLock();
@@ -10889,6 +10955,20 @@ function submitQuotationForApproval_(user, payload) {
     }
     invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'SUBMIT_FOR_APPROVAL', 'Quotations', quoteId, curStage, 'ส่งผู้จัดการอนุมัติ (Rev.' + curRev + ', ' + (qt.PricePolicyCheckStatus || 'PASS') + ')');
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+        JSV_NOTIFY.sendApprovalAlert({
+          category: 'QUOTATION',
+          docNumber: qt.QuoteNumber || quoteId,
+          resourceId: quoteId,
+          customerName: qt.CustomerName || '',
+          amount: Number(qt.GrandTotal || qt.Subtotal || 0),
+          summary: 'Rev.' + curRev + ' · เกณฑ์ราคา: ' + (qt.PricePolicyCheckStatus || 'PASS'),
+          reason: reasonText,
+          requestedBy: user.Username
+        });
+      }
+    } catch (_) {}
     return { quoteId: quoteId, quoteNumber: qt.QuoteNumber, workflowStage: 'PENDING_APPROVAL', approvalStatus: 'PENDING_APPROVAL', currentRevNo: curRev };
   } finally {
     lock.releaseLock();

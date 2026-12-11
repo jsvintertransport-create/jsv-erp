@@ -599,6 +599,54 @@ app.delete('/api/admin/users/:id', requireAuth, requireModule('admin'), async (r
   }
 });
 
+app.post('/api/admin/test-notifications', requireAuth, requireModule('admin'), async (req, res) => {
+  try {
+    const notifier = require('./services/notifier');
+    const channel = String((req.body && req.body.channel) || 'all').toLowerCase();
+    const out = {};
+    if (channel === 'all' || channel === 'prod') {
+      out.prod = await notifier.sendJobOpened({
+        jobNumber: 'JOB-TEST-0001',
+        soNumber: 'SO-TEST-0001',
+        customerName: 'ทดสอบระบบแจ้งเตือน JSV ERP',
+        itemCode: 'HR-38',
+        itemName: '15MC x 50CM x 160M',
+        targetQuantity: 60,
+        unit: 'ม้วน',
+        targetCartons: 10,
+        targetWeightKg: 66.24,
+        productionRoute: 'BLOW_AND_REWIND',
+        dueDate: new Date().toISOString().slice(0, 10),
+        createdBy: req.user.username
+      });
+    }
+    if (channel === 'all' || channel === 'ims') {
+      out.ims = await notifier.sendInboundPlanCreated({
+        poNo: 'PO-TEST-0001',
+        poDate: new Date().toISOString().slice(0, 10),
+        expectedDate: new Date().toISOString().slice(0, 10),
+        supplierName: 'ทดสอบระบบแจ้งเตือนคลัง (IMS)',
+        source: 'EXPRESS_DBF_POPRN',
+        items: [{ sku: 'TEST-SKU', name: 'รายการทดสอบแผนสินค้าเข้า', qty: 100, unit: 'ชิ้น' }]
+      });
+    }
+    if (channel === 'all' || channel === 'approval') {
+      out.approval = await notifier.sendApprovalAlert({
+        category: 'QUOTATION',
+        docNumber: 'QT-TEST-0001',
+        customerName: 'ทดสอบระบบแจ้งเตือนศูนย์อนุมัติกลาง',
+        amount: 25000,
+        summary: 'ทดสอบการเชื่อมต่อ Telegram + Email',
+        reason: 'ทดสอบระบบแจ้งเตือน (Admin Test)',
+        requestedBy: req.user.username
+      });
+    }
+    res.json({ ok: true, results: out });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ============================================================================
 // 5. CUSTOMERS MASTER DATA (SALES & MES)
 // ============================================================================

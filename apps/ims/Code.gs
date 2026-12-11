@@ -2979,6 +2979,34 @@ function saveIncomingPlan_(payload,ctx,internalOptions) {
       logIncomingAudit_(newIncomingId,'','CREATE_PLAN','PONo','',poNo,'สร้างแผนสินค้าเข้าจัดซื้อ',ctx.user.EmpId);
       logAudit_(ctx.user.EmpId,'Create Incoming Plan',poNo);
       appendNotification_(`แผนสินค้าเข้าใหม่ PO ${poNo} กำหนดเข้า ${expectedDate} (${items.length} รายการ)`, 'Info', 'ALL', 'สร้างแผนสินค้าเข้า (PO)', 'INCOMING', newIncomingId);
+      try {
+        if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendInboundPlanCreated === 'function') {
+          const supRows = getSheetData_('Suppliers');
+          const supObj = supRows.find(s => String(s.SupplierId) === String(supplierId)) || {};
+          const prodRows = getSheetData_('Products');
+          const prodById = {};
+          prodRows.forEach(pr => { prodById[String(pr.ProductId)] = pr; });
+          JSV_NOTIFY.sendInboundPlanCreated({
+            incomingId: newIncomingId,
+            poNo: poNo,
+            poDate: String(payload.PODate || ''),
+            expectedDate: expectedDate,
+            supplierId: supplierId,
+            supplierName: supObj.Name || supObj.SupplierName || supplierId || '-',
+            source: (options && options.allowCreateFromExpressImport) ? 'EXPRESS_DBF_POPRN' : 'IMS_MANUAL',
+            items: newItemRows.map(r => {
+              const pr = prodById[String(r.ProductId)] || {};
+              return {
+                productId: r.ProductId,
+                sku: pr.SKU || r.ProductId,
+                name: pr.Name || '',
+                qty: r.ScheduledQty,
+                unit: r.Unit || pr.Unit || 'ชิ้น'
+              };
+            })
+          });
+        }
+      } catch (_) {}
     } else {
       const existingHeader=headers.find(h=>String(h.IncomingId)===incomingId);
       if(!existingHeader) fail_('NOT_FOUND','ไม่พบแผนสินค้าเข้าที่ต้องการแก้ไข');
