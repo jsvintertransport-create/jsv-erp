@@ -435,6 +435,27 @@ function sendArCashflowDigest(report = {}) {
   return sendEmail({ to, subject, html });
 }
 
+function sendArPaymentClaimAlert(info = {}) {
+  const token = process.env.TG_APPROVAL_TOKEN;
+  const chatId = process.env.TG_APPROVAL_CHAT_ID;
+  const invList = Array.isArray(info.invoiceNumbers) ? info.invoiceNumbers : [];
+  const lines = [
+    `💳 <b>ฝ่ายขายแจ้งลูกค้าโอนชำระแล้ว (รอบัญชีตัด Express)</b>`,
+    `━━━━━━━━━━━━━━━━━━`,
+    `🏢 <b>ลูกค้า:</b> ${escHtml(info.customerName || '-')} (${escHtml(info.expressCode || '-')})`,
+    `📄 <b>เลขบิล (${invList.length} ใบ):</b> <code>${escHtml(invList.join(', ') || '-')}</code>`,
+    `💰 <b>ยอดแจ้งโอน:</b> <b>฿${fmtMoney(info.totalAmount)}</b>`,
+    `📅 <b>วันที่โอน:</b> ${escHtml(info.transferDate || '-')}`,
+    info.transferRef ? `🔖 <b>อ้างอิง/สลิป:</b> ${escHtml(info.transferRef)}` : '',
+    info.note ? `📝 <b>หมายเหตุ:</b> ${escHtml(info.note)}` : '',
+    `👤 <b>ผู้แจ้ง:</b> ${escHtml(info.claimedBy || '-')} · <i>${nowBangkokStr()}</i>`,
+    `<i>* ระบบปลดล็อกวงเงินเปิด SO ให้ชั่วคราว และจะตัดจบอัตโนมัติเมื่อบัญชีคีย์ตัดบิลใน Express</i>`
+  ].filter(Boolean);
+  const p = postTelegram(token, chatId, lines.join('\n'));
+  fireAndForget(p, 'AR_PAYMENT_CLAIM');
+  return p;
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -442,5 +463,6 @@ module.exports = {
   sendInboundPlanCreated,
   sendApprovalAlert,
   sendApprovalDecision,
-  sendArCashflowDigest
+  sendArCashflowDigest,
+  sendArPaymentClaimAlert
 };

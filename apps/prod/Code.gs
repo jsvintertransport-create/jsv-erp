@@ -411,6 +411,14 @@ function apiCall(action, payload, sessionToken) {
         requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
         data = sendArCashflowDigestNow_(user, payload || {});
         break;
+      case 'submitArPaymentClaim':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        data = submitArPaymentClaim_(user, payload || {});
+        break;
+      case 'cancelArPaymentClaim':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        data = cancelArPaymentClaim_(user, payload || {});
+        break;
       case 'getSalesOrders':
         requirePermission_(user, 'SALES_ORDER', 'VIEW');
         data = readOrComputeViewCache_('SO', user, payload || {}, 120, function() {
@@ -13419,6 +13427,7 @@ function buildCustomerARMap_() {
     if (!ss || !ss.getSheetByName('ExpressARInvoices')) return { hasSheet: false, byCustId: map, byExpressCode: {} };
     hasSheet = true;
     const rows = readSheetObjects_('ExpressARInvoices');
+    const claimsByInv = getActiveArPaymentClaimsMap_();
     const byExpressCode = {};
     const todayMs = Date.now();
     rows.forEach(inv => {
@@ -13427,27 +13436,35 @@ function buildCustomerARMap_() {
       const dueStr = String(inv.DueDate || '').trim();
       const dueMs = dueStr ? Date.parse(dueStr) : NaN;
       const daysOver = (!isNaN(dueMs)) ? Math.floor((todayMs - dueMs) / 86400000) : 0;
+      const invNoStr = String(inv.InvoiceNo || inv.DOCNUM || '').trim();
+      const claim = claimsByInv[invNoStr.toUpperCase()] || null;
+      const claimedAmt = claim ? Math.min(bal, Number(claim.claimedAmount || 0)) : 0;
+      const effBal = Math.max(0, Number((bal - claimedAmt).toFixed(2)));
       const item = {
-        InvoiceNo: String(inv.InvoiceNo || inv.DOCNUM || ''),
+        InvoiceNo: invNoStr,
         InvoiceDate: String(inv.InvoiceDate || inv.DOCDAT || ''),
         DueDate: dueStr,
         TotalAmount: Number(inv.TotalAmount || 0),
         PaidAmount: Number(inv.PaidAmount || 0),
         BalanceAmount: Number(bal.toFixed(2)),
+        ClaimedAmount: Number(claimedAmt.toFixed(2)),
+        EffectiveBalance: effBal,
+        PendingClaim: claim,
         DaysOverdue: Math.max(0, daysOver),
         ReferenceSO: String(inv.ReferenceSO || inv.SONumber || '')
       };
       const addBucket = function(bucket) {
-        bucket.outstanding = Number((bucket.outstanding + item.BalanceAmount).toFixed(2));
-        if (daysOver <= 0) bucket.notDue = Number((bucket.notDue + item.BalanceAmount).toFixed(2));
+        bucket.outstanding = Number((bucket.outstanding + effBal).toFixed(2));
+        bucket.pendingClaimTotal = Number(((bucket.pendingClaimTotal || 0) + claimedAmt).toFixed(2));
+        if (daysOver <= 0) bucket.notDue = Number((bucket.notDue + effBal).toFixed(2));
         else if (daysOver <= 30) {
-          bucket.overdue1_30 = Number((bucket.overdue1_30 + item.BalanceAmount).toFixed(2));
-          bucket.overdue = Number((bucket.overdue + item.BalanceAmount).toFixed(2));
-          if (daysOver > 15) bucket.overdueOver15 = Number(((bucket.overdueOver15 || 0) + item.BalanceAmount).toFixed(2));
+          bucket.overdue1_30 = Number((bucket.overdue1_30 + effBal).toFixed(2));
+          bucket.overdue = Number((bucket.overdue + effBal).toFixed(2));
+          if (daysOver > 15) bucket.overdueOver15 = Number(((bucket.overdueOver15 || 0) + effBal).toFixed(2));
         } else {
-          bucket.overdue31Plus = Number((bucket.overdue31Plus + item.BalanceAmount).toFixed(2));
-          bucket.overdue = Number((bucket.overdue + item.BalanceAmount).toFixed(2));
-          bucket.overdueOver15 = Number(((bucket.overdueOver15 || 0) + item.BalanceAmount).toFixed(2));
+          bucket.overdue31Plus = Number((bucket.overdue31Plus + effBal).toFixed(2));
+          bucket.overdue = Number((bucket.overdue + effBal).toFixed(2));
+          bucket.overdueOver15 = Number(((bucket.overdueOver15 || 0) + effBal).toFixed(2));
         }
         bucket.invoices.push(item);
       };
@@ -14031,6 +14048,26 @@ function syncExpressARInvoicesBatch_(items, sourceTag) {
     });
 
     invalidateSheetCache_('ExpressARInvoices');
+    // Auto-reconcile any PENDING_EXPRESS payment claims whose Express invoice is now PAID (Balance <= 0.01)
+    try {
+      const ss = getDb_();
+      if (ss && ss.getSheetByName('ArPaymentClaims')) {
+        const claims = readSheetObjects_('ArPaymentClaims', true);
+        let matchedClaims = 0;
+        claims.forEach(function(cl) {
+          if (String(cl.Status || '').toUpperCase() !== 'PENDING_EXPRESS') return;
+          const invRec = byInvNo[String(cl.InvoiceNo || '').trim()];
+          if (invRec && (Number(invRec.BalanceAmount || 0) <= 0.01 || String(invRec.Status || '').toUpperCase() === 'PAID')) {
+            updateRowObjectByKey_('ArPaymentClaims', 'ClaimID', cl.ClaimID, {
+              Status: 'MATCHED_EXPRESS',
+              MatchedAt: now
+            });
+            matchedClaims++;
+          }
+        });
+        if (matchedClaims > 0) invalidateSheetCache_('ArPaymentClaims');
+      }
+    } catch (_) {}
     invalidateProdCacheVersion_();
     writeAudit_(actor, 'SYSTEM', 'AR_SYNC', 'SYNC_EXPRESS_AR', 'ExpressARInvoices', actor, '', 'ซิงก์บิลลูกหนี้ Express ' + list.length + ' ใบ (อัปเดต ' + updatedCount + ', เพิ่มใหม่ ' + insertedCount + ')');
     return { totalParsed: list.length, insertedCount: insertedCount, updatedCount: updatedCount };
@@ -15035,4 +15072,177 @@ function sendArCashflowDigestNow_(user, payload) {
   writeAudit_(user.Username, user.RoleCode, 'AR_CASHFLOW', 'SEND_DIGEST_EMAIL', 'ExpressARInvoices', report.asOfDate, '',
     'ส่งอีเมลสรุป AR & Cashflow (ค้างรวม ฿' + report.kpi.totalOutstanding + ', เกิน 15 วัน ฿' + report.kpi.overdueOver15Amount + ')');
   return { sent: true, asOfDate: report.asOfDate, kpi: report.kpi };
+}
+
+// ============================================================================
+// [ZONE: PROVISIONAL AR PAYMENT CLAIMS — แจ้งโอนรอบัญชีตัด Express]
+// ============================================================================
+const AR_CLAIM_HEADERS_ = [
+  'ClaimID', 'CustomerID', 'ExpressCode', 'CustomerName', 'InvoiceNo',
+  'ClaimedAmount', 'TransferDate', 'TransferRef', 'Note',
+  'Status', 'ClaimedBy', 'ClaimedAt', 'CancelledBy', 'CancelledAt', 'MatchedAt'
+];
+
+function ensureArPaymentClaimsSheet_() {
+  const ss = getDb_();
+  let ws = ss.getSheetByName('ArPaymentClaims');
+  if (!ws) {
+    ws = ss.insertSheet('ArPaymentClaims');
+    ws.getRange(1, 1, 1, AR_CLAIM_HEADERS_.length).setValues([AR_CLAIM_HEADERS_]);
+  } else {
+    ensureSheetColumns_('ArPaymentClaims', AR_CLAIM_HEADERS_);
+  }
+  return ws;
+}
+
+function getActiveArPaymentClaimsMap_() {
+  const out = {};
+  try {
+    const ss = getDb_();
+    if (!ss || !ss.getSheetByName('ArPaymentClaims')) return out;
+    const rows = readSheetObjects_('ArPaymentClaims');
+    const nowMs = Date.now();
+    rows.forEach(function(r) {
+      if (String(r.Status || '').toUpperCase() !== 'PENDING_EXPRESS') return;
+      const invKey = String(r.InvoiceNo || '').trim().toUpperCase();
+      if (!invKey) return;
+      const claimedMs = r.ClaimedAt ? Date.parse(String(r.ClaimedAt)) : NaN;
+      const daysPending = !isNaN(claimedMs) ? Math.max(0, Math.floor((nowMs - claimedMs) / 86400000)) : 0;
+      const amt = Number(r.ClaimedAmount || 0);
+      if (!out[invKey]) {
+        out[invKey] = {
+          claimId: r.ClaimID,
+          claimedAmount: Number(amt.toFixed(2)),
+          transferDate: String(r.TransferDate || ''),
+          transferRef: String(r.TransferRef || ''),
+          note: String(r.Note || ''),
+          claimedBy: String(r.ClaimedBy || ''),
+          claimedAt: String(r.ClaimedAt || ''),
+          daysPending: daysPending,
+          isStale3d: daysPending >= 3
+        };
+      } else {
+        out[invKey].claimedAmount = Number((out[invKey].claimedAmount + amt).toFixed(2));
+        if (daysPending > out[invKey].daysPending) {
+          out[invKey].daysPending = daysPending;
+          out[invKey].isStale3d = daysPending >= 3;
+        }
+      }
+    });
+  } catch (_) {}
+  return out;
+}
+
+function submitArPaymentClaim_(user, payload) {
+  const custId = String((payload && payload.customerId) || '').trim();
+  const invList = Array.isArray(payload && payload.invoices) ? payload.invoices : [];
+  if (!custId || invList.length === 0) throwAppError_('INVALID_INPUT', 'กรุณาเลือกลูกค้าและบิลที่ต้องการแจ้งโอนอย่างน้อย 1 ใบ');
+  const cust = assertCustomerAccess_(user, custId);
+
+  const transferDate = String(payload.transferDate || todayStr_()).trim().slice(0, 10);
+  const transferRef = String(payload.transferRef || '').trim().slice(0, 120);
+  const note = String(payload.note || '').trim().slice(0, 300);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureArPaymentClaimsSheet_();
+    const existing = readSheetObjects_('ArPaymentClaims', true);
+    const pendingInvSet = {};
+    existing.forEach(function(r) {
+      if (String(r.Status || '').toUpperCase() === 'PENDING_EXPRESS') {
+        pendingInvSet[String(r.InvoiceNo || '').trim().toUpperCase()] = true;
+      }
+    });
+
+    const now = nowIso_();
+    const created = [];
+    let totalClaimed = 0;
+
+    invList.forEach(function(it) {
+      const invNo = String((it && it.invoiceNo) || '').trim();
+      const amt = Number((it && it.amount) || 0);
+      if (!invNo || !Number.isFinite(amt) || amt <= 0) return;
+      if (pendingInvSet[invNo.toUpperCase()]) return;
+      const claimId = generateUuid_('ARC');
+      appendRowObject_('ArPaymentClaims', {
+        ClaimID: claimId,
+        CustomerID: cust.CustomerID,
+        ExpressCode: cust.ExpressCode || cust.CustomerCode || '',
+        CustomerName: cust.CustomerName || '',
+        InvoiceNo: invNo,
+        ClaimedAmount: Number(amt.toFixed(2)),
+        TransferDate: transferDate,
+        TransferRef: transferRef,
+        Note: note,
+        Status: 'PENDING_EXPRESS',
+        ClaimedBy: user.Username,
+        ClaimedAt: now,
+        CancelledBy: '',
+        CancelledAt: '',
+        MatchedAt: ''
+      });
+      pendingInvSet[invNo.toUpperCase()] = true;
+      totalClaimed += amt;
+      created.push({ claimId: claimId, invoiceNo: invNo, amount: Number(amt.toFixed(2)) });
+    });
+
+    if (created.length === 0) {
+      throwAppError_('ALREADY_CLAIMED', 'บิลที่เลือกมีการแจ้งโอนรอบัญชีตัดอยู่แล้ว');
+    }
+
+    invalidateSheetCache_('ArPaymentClaims');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'AR_CLAIM', 'SUBMIT_PAYMENT_CLAIM', 'ArPaymentClaims', cust.CustomerID, '',
+      'แจ้งโอนรอบัญชีตัด Express ' + created.length + ' บิล (' + created.map(c => c.invoiceNo).join(', ') + ') รวม ฿' + totalClaimed.toFixed(2));
+
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendArPaymentClaimAlert === 'function') {
+        JSV_NOTIFY.sendArPaymentClaimAlert({
+          customerName: cust.CustomerName || '',
+          expressCode: cust.ExpressCode || cust.CustomerCode || '',
+          invoiceNumbers: created.map(c => c.invoiceNo),
+          totalAmount: Number(totalClaimed.toFixed(2)),
+          transferDate: transferDate,
+          transferRef: transferRef,
+          note: note,
+          claimedBy: user.FullName || user.Username
+        });
+      }
+    } catch (_) {}
+
+    return { createdCount: created.length, totalClaimed: Number(totalClaimed.toFixed(2)), claims: created };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function cancelArPaymentClaim_(user, payload) {
+  const claimId = String((payload && payload.claimId) || '').trim();
+  if (!claimId) throwAppError_('INVALID_INPUT', 'ไม่พบรหัสการแจ้งโอน');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureArPaymentClaimsSheet_();
+    const rec = readSheetObjects_('ArPaymentClaims', true).find(r => String(r.ClaimID) === claimId);
+    if (!rec) throwAppError_('NOT_FOUND', 'ไม่พบรายการแจ้งโอน');
+    const role = String(user.RoleCode || '').toUpperCase();
+    const isMgr = ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].indexOf(role) >= 0;
+    if (!isMgr && String(rec.ClaimedBy || '').toLowerCase() !== String(user.Username || '').toLowerCase()) {
+      throwAppError_('FORBIDDEN', 'ไม่มีสิทธิ์ยกเลิกรายการแจ้งโอนของผู้อื่น');
+    }
+    const now = nowIso_();
+    updateRowObjectByKey_('ArPaymentClaims', 'ClaimID', claimId, {
+      Status: 'CANCELLED',
+      CancelledBy: user.Username,
+      CancelledAt: now
+    });
+    invalidateSheetCache_('ArPaymentClaims');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'AR_CLAIM', 'CANCEL_PAYMENT_CLAIM', 'ArPaymentClaims', claimId, '',
+      'ยกเลิกแจ้งโอนบิล ' + rec.InvoiceNo + ' (฿' + rec.ClaimedAmount + ')');
+    return { claimId: claimId, invoiceNo: rec.InvoiceNo, status: 'CANCELLED' };
+  } finally {
+    lock.releaseLock();
+  }
 }

@@ -6233,14 +6233,29 @@ const syncBanner = data && data.arSourcedFromExpress
 ? ''
 : `<div class="alert alert-info py-2 small mb-3"><i class="bi bi-clock-history me-2"></i><strong>รอซิงก์บิล INV จาก Express:</strong> ขณะนี้แสดงเฉพาะ <strong>ยอด SO ค้างผลิต / รอส่งในระบบ (MES)</strong> ที่นำไปคำนวณหลอดเครดิต เมื่อเปิดใช้ Express Sync ยอดลูกหนี้ค้างชำระจะเติมเข้าตารางนี้อัตโนมัติ</div>`;
 
-const invRows = invs.map(i => `<tr>
+const curUserRole = String((CURRENT_USER && CURRENT_USER.RoleCode) || '').toUpperCase();
+const curUserName = String((CURRENT_USER && CURRENT_USER.Username) || '').toLowerCase();
+const isMgrRole = ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].includes(curUserRole);
+const unclaimedInvs = invs.filter(i => !i.PendingClaim);
+const invRows = invs.map(i => {
+const cl = i.PendingClaim || null;
+const canCancelCl = cl && (isMgrRole || String(cl.claimedBy || '').toLowerCase() === curUserName);
+const statusCell = cl
+  ? `<div><span class="badge ${cl.isStale3d ? 'bg-danger' : 'bg-info text-dark'}"><i class="bi bi-clock-history me-1"></i>${cl.isStale3d ? 'เกิน 3 วันยังไม่ตัด Express' : 'แจ้งโอนแล้ว · รอบัญชีตัด Express'}</span></div>
+     <div class="text-muted" style="font-size:.7rem;">โอน ${esc(fmtDateTH(cl.transferDate || ''))}${cl.transferRef ? (' · ' + esc(cl.transferRef)) : ''} (${esc(cl.claimedBy || '-')})${canCancelCl ? ` · <a href="#" class="text-danger text-decoration-none fw-semibold" onclick="event.preventDefault();cancelArPaymentClaimUI('${esc(cl.claimId)}','${esc(i.InvoiceNo)}')">ยกเลิก</a>` : ''}</div>`
+  : (Number(i.DaysOverdue || 0) > 0 ? `<span class="badge bg-danger">เกิน ${i.DaysOverdue} วัน</span>` : '<span class="badge bg-success">ยังไม่ครบกำหนด</span>');
+const actBtn = cl
+  ? ''
+  : `<button type="button" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size:.72rem;" onclick="openArPaymentClaimModal('${esc(i.InvoiceNo)}',${Number(i.BalanceAmount || 0)})"><i class="bi bi-cash-coin me-1"></i>แจ้งโอน</button>`;
+return `<tr class="${cl ? 'table-info bg-opacity-25' : ''}">
 <td class="font-monospace fw-bold">${esc(i.InvoiceNo || '-')}</td>
 <td>${esc(fmtDateTH(i.InvoiceDate || ''))}</td>
 <td>${esc(fmtDateTH(i.DueDate || ''))}</td>
-<td class="text-end tabular-nums">${formatThb(i.TotalAmount || 0, 2)}</td>
-<td class="text-end tabular-nums fw-bold text-danger">${formatThb(i.BalanceAmount || 0, 2)}</td>
-<td>${Number(i.DaysOverdue || 0) > 0 ? `<span class="badge bg-danger">เกิน ${i.DaysOverdue} วัน</span>` : '<span class="badge bg-success">ยังไม่ครบกำหนด</span>'}</td>
-</tr>`).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">ไม่มีบิลค้างชำระจาก Express</td></tr>';
+<td class="text-end tabular-nums fw-bold ${cl ? 'text-muted text-decoration-line-through' : 'text-danger'}">${formatThb(i.BalanceAmount || 0, 2)}</td>
+<td>${statusCell}</td>
+<td class="text-end text-nowrap">${actBtn}</td>
+</tr>`;
+}).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">ไม่มีบิลค้างชำระจาก Express</td></tr>';
 
 const openSoRows = openOrders.map(o => `<tr>
 <td class="font-monospace fw-bold text-primary">${esc(o.SONumber)}</td>
@@ -6309,9 +6324,12 @@ bodyEl.innerHTML = `${syncBanner}
 <div class="bg-white rounded-3 border p-3 shadow-sm h-100">
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
 <h6 class="fw-bold mb-0 small text-danger"><i class="bi bi-receipt-cutoff me-1"></i>รายละเอียดบิลค้างชำระ (Express AR)</h6>
-${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-semibold" onclick="printCustomerArStatementPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>พิมพ์ใบแจ้งยอด (PDF)</button>` : ''}
+<div class="d-flex flex-wrap gap-1">
+${unclaimedInvs.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" onclick="openArPaymentClaimModal('',0)"><i class="bi bi-check2-all me-1"></i>แจ้งโอนหลายบิล</button>` : ''}
+${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-semibold" onclick="printCustomerArStatementPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>ใบแจ้งยอด (แคป / PDF)</button>` : ''}
 </div>
-<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลขบิล</th><th>วันที่บิล</th><th>ครบกำหนด</th><th class="text-end">ยอดบิล</th><th class="text-end">คงค้าง</th><th>อายุหนี้</th></tr></thead><tbody>${invRows}</tbody></table></div>
+</div>
+<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลขบิล</th><th>วันที่บิล</th><th>ครบกำหนด</th><th class="text-end">คงค้าง</th><th>สถานะ / แจ้งโอน</th><th class="text-end">จัดการ</th></tr></thead><tbody>${invRows}</tbody></table></div>
 </div>
 </div>
 <div class="col-12 col-lg-6">
@@ -6587,110 +6605,256 @@ if (na !== nb) return na - nb;
 return ca.localeCompare(cb);
 }
 
+async function openArPaymentClaimModal(singleInvNo, singleAmt) {
+const cid = _CUST360_ACTIVE_ID;
+const bucket = cid && _CUST360_CACHE[cid];
+const arData = (bucket && bucket.tabs && bucket.tabs['AR']) || {};
+const unclaimed = (arData.invoices || []).filter(i => !i.PendingClaim);
+if (!unclaimed.length) {
+Swal.fire('ไม่มีบิลค้างแจ้งโอน', 'บิลทั้งหมดถูกแจ้งโอนรอบัญชีตัดแล้ว', 'info');
+return;
+}
+const todayIso = new Date().toISOString().slice(0, 10);
+const listHtml = unclaimed.map((i, idx) => {
+const checked = singleInvNo ? (String(i.InvoiceNo) === String(singleInvNo)) : true;
+return `<label class="d-flex justify-content-between align-items-center p-2 border rounded mb-1 bg-white" style="cursor:pointer;">
+<span class="small"><input type="checkbox" class="form-check-input me-2 ar-claim-chk" data-inv="${esc(i.InvoiceNo)}" data-amt="${Number(i.BalanceAmount || 0)}" ${checked ? 'checked' : ''}><span class="font-monospace fw-bold">${esc(i.InvoiceNo)}</span> <span class="text-muted">(${esc(fmtDateTH(i.InvoiceDate || ''))})</span></span>
+<span class="fw-bold text-danger small tabular-nums">฿${Number(i.BalanceAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+</label>`;
+}).join('');
+
+const ask = await Swal.fire({
+title: 'แจ้งลูกค้าโอนชำระแล้ว (รอบัญชีตัด Express)',
+width: 540,
+html: `<div class="text-start small">
+<div class="alert alert-info py-2 px-3 small mb-2"><i class="bi bi-info-circle me-1"></i>ระบบจะปลดล็อกวงเงินให้เปิด SO ต่อได้ชั่วคราว และจะตัดจบอัตโนมัติทันทีที่บัญชีคีย์รับชำระใน Express</div>
+<div class="mb-2" style="max-height:190px;overflow:auto;">${listHtml}</div>
+<div class="row g-2">
+<div class="col-6"><label class="form-label fw-semibold mb-1">วันที่โอนเงิน *</label><input type="date" id="arClaimDate" class="form-control form-control-sm" value="${todayIso}"></div>
+<div class="col-6"><label class="form-label fw-semibold mb-1">เลขอ้างอิงสลิป / ธนาคาร *</label><input type="text" id="arClaimRef" class="form-control form-control-sm" placeholder="เช่น โอน KBANK 13:45"></div>
+<div class="col-12"><label class="form-label fw-semibold mb-1">หมายเหตุเพิ่มเติม</label><input type="text" id="arClaimNote" class="form-control form-control-sm" placeholder="เช่น ลูกค้าส่งสลิปทาง LINE แล้ว"></div>
+</div>
+</div>`,
+showCancelButton: true,
+confirmButtonColor: '#059669',
+confirmButtonText: '<i class="bi bi-check-circle me-1"></i>ยืนยันแจ้งโอน (รอบัญชีตัด)',
+cancelButtonText: 'ยกเลิก',
+preConfirm: () => {
+const checked = Array.from(document.querySelectorAll('.ar-claim-chk:checked')).map(el => ({
+invoiceNo: el.getAttribute('data-inv'),
+amount: Number(el.getAttribute('data-amt') || 0)
+}));
+const ref = String((document.getElementById('arClaimRef') || {}).value || '').trim();
+if (!checked.length) { Swal.showValidationMessage('กรุณาเลือกบิลอย่างน้อย 1 ใบ'); return false; }
+if (!ref) { Swal.showValidationMessage('กรุณาระบุเลขอ้างอิงสลิปหรือข้อมูลการโอน'); return false; }
+return {
+customerId: cid,
+invoices: checked,
+transferDate: (document.getElementById('arClaimDate') || {}).value || todayIso,
+transferRef: ref,
+note: String((document.getElementById('arClaimNote') || {}).value || '').trim()
+};
+}
+});
+if (!ask.isConfirmed || !ask.value) return;
+await JSV_ASYNC_SAVE.run({
+key: 'submitArClaim:' + cid,
+action: 'submitArPaymentClaim',
+payload: ask.value,
+successTitle: 'บันทึกแจ้งโอนเรียบร้อย (รอบัญชีตัด Express)',
+onSuccess: () => {
+if (_CUST360_CACHE[cid]) delete _CUST360_CACHE[cid];
+_MY_CUST_ALL = null;
+_AR_CF_DATA = null;
+},
+refresh: async () => {
+await switchCustomer360Tab('AR', true);
+if (CURRENT_VIEW === 'my_customers') loadMyCustomers(1, true);
+}
+});
+}
+
+async function cancelArPaymentClaimUI(claimId, invNo) {
+const cid = _CUST360_ACTIVE_ID;
+const ask = await Swal.fire({
+icon: 'warning',
+title: `ยกเลิกแจ้งโอนบิล ${invNo}?`,
+text: 'ยอดค้างของบิลนี้จะกลับมานับรวมในวงเงินเครดิตและเกณฑ์เปิด SO ตามปกติ',
+showCancelButton: true,
+confirmButtonColor: '#dc2626',
+confirmButtonText: 'ยืนยันยกเลิก',
+cancelButtonText: 'ปิด'
+});
+if (!ask.isConfirmed) return;
+await JSV_ASYNC_SAVE.run({
+key: 'cancelArClaim:' + claimId,
+action: 'cancelArPaymentClaim',
+payload: { claimId: claimId },
+successTitle: 'ยกเลิกรายการแจ้งโอนแล้ว',
+onSuccess: () => {
+if (_CUST360_CACHE[cid]) delete _CUST360_CACHE[cid];
+_MY_CUST_ALL = null;
+_AR_CF_DATA = null;
+},
+refresh: async () => {
+await switchCustomer360Tab('AR', true);
+if (CURRENT_VIEW === 'my_customers') loadMyCustomers(1, true);
+}
+});
+}
+
 function printCustomerArStatementPDF() {
 const cid = _CUST360_ACTIVE_ID;
 const bucket = cid && _CUST360_CACHE[cid];
 const h = (bucket && bucket.header) || {};
 const arData = (bucket && bucket.tabs && bucket.tabs['AR']) || {};
-const invs = (arData.invoices || []).slice().sort((a, b) => String(a.InvoiceDate || '').localeCompare(String(b.InvoiceDate || '')));
-if (!invs.length) {
+const rawInvs = (arData.invoices || []).slice().sort((a, b) => String(a.InvoiceDate || '').localeCompare(String(b.InvoiceDate || '')));
+if (!rawInvs.length) {
 Swal.fire('ไม่พบรายการ', 'ลูกค้านี้ไม่มีบิลค้างชำระสำหรับออกใบแจ้งยอด', 'info');
 return;
 }
-const totalOrig = invs.reduce((s, i) => s + Number(i.TotalAmount || 0), 0);
-const totalBal = invs.reduce((s, i) => s + Number(i.BalanceAmount || 0), 0);
-const totalOverdue = invs.filter(i => Number(i.DaysOverdue || 0) > 0).reduce((s, i) => s + Number(i.BalanceAmount || 0), 0);
-const todayTh = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Bangkok' });
+const todayTh = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Bangkok' });
 const logoUrl = (window.JSV_COMPANY_LOGO_URL || '/img/jsv-logo.png');
-const rowsHtml = invs.map((i, idx) => {
-const ov = Number(i.DaysOverdue || 0);
-return `<tr>
-<td style="text-align:center;">${idx + 1}</td>
-<td style="font-family:monospace;font-weight:700;">${esc(i.InvoiceNo || '-')}</td>
-<td style="text-align:center;">${esc(fmtDateTH(i.InvoiceDate || ''))}</td>
-<td style="text-align:center;">${esc(fmtDateTH(i.DueDate || ''))}</td>
-<td style="text-align:right;">${Number(i.TotalAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-<td style="text-align:right;font-weight:700;color:${ov > 0 ? '#b91c1c' : '#0f172a'};">${Number(i.BalanceAmount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-<td style="text-align:center;font-weight:600;color:${ov > 0 ? '#b91c1c' : '#059669'};">${ov > 0 ? ('เกินกำหนด ' + ov + ' วัน') : 'ยังไม่ครบกำหนด'}</td>
-</tr>`;
-}).join('');
+const invJson = JSON.stringify(rawInvs.map(i => ({
+no: i.InvoiceNo || '-',
+invDate: fmtDateTH(i.InvoiceDate || ''),
+dueDate: fmtDateTH(i.DueDate || ''),
+bal: Number(i.BalanceAmount || 0),
+ov: Number(i.DaysOverdue || 0),
+claimed: Boolean(i.PendingClaim)
+}))).replace(/</g, '\\u003c');
 
-const w = window.open('', '_blank', 'width=900,height=780');
-if (!w) { Swal.fire('Pop-up ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์ใบแจ้งยอด PDF', 'warning'); return; }
+const w = window.open('', '_blank', 'width=680,height=780');
+if (!w) { Swal.fire('Pop-up ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อเปิดใบแจ้งยอด', 'warning'); return; }
 w.document.open();
-w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ใบแจ้งยอดค้างชำระ - ${esc(h.CustomerName || '')}</title>
+w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ใบแจ้งยอด - ${esc(h.CustomerName || '')}</title>
 <style>
-@page { size: A4; margin: 14mm 14mm; }
-body { font-family: 'Sarabun','Segoe UI',Tahoma,sans-serif; color: #1e293b; font-size: 13px; line-height: 1.5; margin: 0; }
-.hdr { display:flex; align-items:center; justify-content:space-between; border-bottom: 3px solid #1e3a8a; padding-bottom: 12px; margin-bottom: 16px; }
-.hdr-left { display:flex; align-items:center; gap: 14px; }
-.hdr-left img { height: 56px; object-fit: contain; }
-.co-th { font-size: 17px; font-weight: 800; color: #0f172a; }
-.co-en { font-size: 12px; font-weight: 700; color: #1d4ed8; }
-.co-addr { font-size: 11px; color: #475569; }
-.doc-title { text-align:right; }
-.doc-title h1 { margin:0; font-size: 19px; color:#1e3a8a; }
-.doc-title .sub { font-size: 11.5px; color:#64748b; }
-.info-box { display:flex; justify-content:space-between; gap:16px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px 14px; margin-bottom:16px; }
-table { width:100%; border-collapse:collapse; margin-bottom:14px; }
-th, td { border:1px solid #cbd5e1; padding:7px 8px; }
-th { background:#1e3a8a; color:#ffffff; font-weight:700; font-size:12.5px; }
-tfoot td { background:#f1f5f9; font-weight:800; font-size:13.5px; }
-.sum-cards { display:flex; gap:12px; margin-bottom:16px; }
-.sum-card { flex:1; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; }
-.note-box { background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; font-size:12px; color:#78350f; margin-bottom:24px; }
-.sign-row { display:flex; justify-content:space-between; margin-top:34px; text-align:center; font-size:12.5px; }
-.sign-col { width:40%; }
-.sign-line { border-bottom:1px dotted #64748b; height:28px; margin-bottom:6px; }
-.no-print { text-align:right; margin-bottom:10px; }
-@media print { .no-print { display:none !important; } }
+@page { size: A4; margin: 10mm; }
+* { box-sizing: border-box; }
+body { font-family: 'Sarabun','Segoe UI',Tahoma,sans-serif; background:#e2e8f0; color:#0f172a; margin:0; padding:14px; font-size:12.5px; }
+.toolbar { max-width:590px; margin:0 auto 10px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.toolbar button { border:1px solid #cbd5e1; background:#fff; color:#1e293b; padding:5px 11px; border-radius:7px; font-size:12px; font-weight:700; cursor:pointer; }
+.toolbar button.active { background:#1e3a8a; color:#fff; border-color:#1e3a8a; }
+.toolbar button.btn-print { background:#059669; color:#fff; border-color:#059669; }
+.card { max-width:590px; margin:0 auto; background:#ffffff; border-radius:14px; box-shadow:0 8px 28px rgba(15,23,42,.12); overflow:hidden; border:1px solid #cbd5e1; }
+.hdr { background:linear-gradient(135deg,#0f172a,#1e3a8a); color:#fff; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.hdr-l { display:flex; align-items:center; gap:10px; }
+.hdr-l img { height:38px; background:#fff; padding:3px 6px; border-radius:7px; object-fit:contain; }
+.co-name { font-size:14.5px; font-weight:800; line-height:1.25; }
+.co-sub { font-size:11px; opacity:.85; }
+.hdr-r { text-align:right; white-space:nowrap; }
+.doc-tag { font-size:14px; font-weight:800; }
+.doc-dt { font-size:11px; opacity:.85; }
+.body { padding:14px 18px; }
+.cust-row { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding-bottom:10px; border-bottom:1px solid #e2e8f0; margin-bottom:10px; }
+.cust-name { font-size:14px; font-weight:800; color:#0f172a; }
+.cust-meta { font-size:11.5px; color:#475569; }
+.kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+.kpi { border-radius:9px; padding:8px 12px; border:1px solid #e2e8f0; }
+.kpi-red { background:#fef2f2; border-color:#fecaca; }
+.kpi-blue { background:#eff6ff; border-color:#bfdbfe; }
+.kpi-lbl { font-size:11px; color:#475569; }
+.kpi-val { font-size:17px; font-weight:800; margin-top:1px; }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+th { background:#f1f5f9; color:#334155; font-weight:700; padding:6px 6px; border-bottom:1.5px solid #cbd5e1; text-align:left; }
+td { padding:6px 6px; border-bottom:1px solid #f1f5f9; }
+tfoot td { background:#f8fafc; font-weight:800; font-size:13px; border-top:1.5px solid #94a3b8; border-bottom:none; padding:8px 6px; }
+.pill { display:inline-block; padding:1px 7px; border-radius:99px; font-size:10.5px; font-weight:700; white-space:nowrap; }
+.pill-red { background:#fee2e2; color:#b91c1c; }
+.pill-grn { background:#dcfce7; color:#15803d; }
+.pill-blu { background:#dbeafe; color:#1d4ed8; }
+.bank-box { margin-top:12px; background:#f0fdf4; border:1px solid #86efac; border-radius:10px; padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.bank-title { font-size:11.5px; font-weight:800; color:#166534; }
+.bank-acc { font-size:15px; font-weight:800; color:#0f172a; letter-spacing:0.5px; font-family:monospace; }
+.bank-name { font-size:11.5px; color:#334155; }
+.foot-note { margin-top:8px; font-size:11px; color:#64748b; text-align:center; }
+@media print { body { background:#fff; padding:0; } .toolbar { display:none !important; } .card { box-shadow:none; border:1px solid #cbd5e1; } }
 </style></head><body>
-<div class="no-print"><button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:8px 18px;border-radius:6px;font-weight:700;cursor:pointer;">🖨️ พิมพ์ / บันทึกเป็น PDF</button></div>
+<div class="toolbar">
+<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+<button id="btnModeAll" class="active" onclick="setMode('ALL')">ทุกบิล</button>
+<button id="btnModeOv" onclick="setMode('OVERDUE')">เฉพาะเกินกำหนด</button>
+<label style="font-size:11.5px;color:#334155;display:flex;align-items:center;gap:4px;margin-left:4px;cursor:pointer;"><input type="checkbox" id="chkHideClaim" checked onchange="render()"> ซ่อนบิลแจ้งโอนแล้ว</label>
+</div>
+<button class="btn-print" onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button>
+</div>
+<div class="card">
 <div class="hdr">
-<div class="hdr-left">
+<div class="hdr-l">
 <img src="${esc(logoUrl)}" onerror="this.style.display='none'">
 <div>
-<div class="co-th">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (สำนักงานใหญ่)</div>
-<div class="co-en">JSV INTERPRODUCTS COMPANY LIMITED (HEAD OFFICE)</div>
-<div class="co-addr">2/9 หมู่ 3 ตำบลมาบไผ่ อำเภอบ้านบึง จังหวัดชลบุรี 20170 · โทร. 038-206168 · เลขประจำตัวผู้เสียภาษี 0 2055 63027 78 1</div>
+<div class="co-name">บจก. เจเอสวี อินเตอร์โปรดักส์</div>
+<div class="co-sub">โทร. 038-206168 · อีเมล jsvinterproducts@gmail.com</div>
 </div>
 </div>
-<div class="doc-title">
-<h1>ใบแจ้งยอดลูกหนี้ค้างชำระ</h1>
-<div class="sub">STATEMENT OF ACCOUNT</div>
-<div class="sub">วันที่พิมพ์: ${esc(todayTh)}</div>
+<div class="hdr-r">
+<div class="doc-tag">ใบแจ้งยอดค้างชำระ</div>
+<div class="doc-dt">ณ ${esc(todayTh)}</div>
 </div>
 </div>
-<div class="info-box">
+<div class="body">
+<div class="cust-row">
 <div>
-<div><strong>เรียน (ลูกค้า):</strong> ${esc(h.CustomerName || '-')}</div>
-<div><strong>รหัสลูกค้า:</strong> ${esc(h.ExpressCode || h.CustomerCode || '-')} ${h.TaxID ? ('· <strong>เลขผู้เสียภาษี:</strong> ' + esc(h.TaxID)) : ''}</div>
-<div><strong>ที่อยู่:</strong> ${esc(h.BillingAddress || h.ShippingAddress || '-')}</div>
+<div class="cust-name">${esc(h.CustomerName || '-')}</div>
+<div class="cust-meta">รหัสลูกค้า: <strong>${esc(h.ExpressCode || h.CustomerCode || '-')}</strong>${h.ContactPerson ? (' · คุณ' + esc(String(h.ContactPerson).replace(/^คุณ/, ''))) : ''}${h.Phone ? (' · ' + esc(h.Phone)) : ''}</div>
 </div>
-<div style="text-align:right;white-space:nowrap;">
-<div><strong>ผู้ติดต่อ:</strong> ${esc(h.ContactPerson || '-')}</div>
-<div><strong>โทรศัพท์:</strong> ${esc(h.Phone || '-')}</div>
-<div><strong>เครดิตเทอม:</strong> ${Number(h.CreditDays || 0) > 0 ? (h.CreditDays + ' วัน') : 'เงินสด'}</div>
+<div class="cust-meta" style="text-align:right;white-space:nowrap;">เครดิต ${Number(h.CreditDays || 0) > 0 ? (h.CreditDays + ' วัน') : 'เงินสด'}</div>
 </div>
-</div>
-<div class="sum-cards">
-<div class="sum-card"><div style="font-size:11px;color:#64748b;">จำนวนเอกสารค้างชำระ</div><div style="font-size:18px;font-weight:800;">${invs.length} ฉบับ</div></div>
-<div class="sum-card"><div style="font-size:11px;color:#b91c1c;">ยอดเกินกำหนดชำระ</div><div style="font-size:18px;font-weight:800;color:#b91c1c;">฿${totalOverdue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div></div>
-<div class="sum-card" style="background:#eff6ff;border-color:#93c5fd;"><div style="font-size:11px;color:#1e40af;">ยอดคงค้างสุทธิทั้งหมด</div><div style="font-size:18px;font-weight:800;color:#1e3a8a;">฿${totalBal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div></div>
+<div class="kpis">
+<div class="kpi kpi-red"><div class="kpi-lbl" id="kpiOvLbl">เกินกำหนดชำระ</div><div class="kpi-val" style="color:#dc2626;" id="kpiOvVal">฿0.00</div></div>
+<div class="kpi kpi-blue"><div class="kpi-lbl" id="kpiTotLbl">ยอดคงค้างรวม</div><div class="kpi-val" style="color:#1e3a8a;" id="kpiTotVal">฿0.00</div></div>
 </div>
 <table>
-<thead><tr><th style="width:40px;">ลำดับ</th><th>เลขที่ใบแจ้งหนี้ / ใบกำกับภาษี</th><th>วันที่เอกสาร</th><th>วันครบกำหนด</th><th style="text-align:right;">ยอดตามบิล (บาท)</th><th style="text-align:right;">ยอดคงค้าง (บาท)</th><th>สถานะ</th></tr></thead>
-<tbody>${rowsHtml}</tbody>
-<tfoot><tr><td colspan="4" style="text-align:right;">รวมทั้งสิ้น (${invs.length} ฉบับ)</td><td style="text-align:right;">${totalOrig.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td style="text-align:right;color:#1e3a8a;">${totalBal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td></td></tr></tfoot>
+<thead><tr><th>เลขที่บิล</th><th style="text-align:center;">วันที่บิล</th><th style="text-align:center;">ครบกำหนด</th><th style="text-align:right;">ยอดคงค้าง</th><th style="text-align:center;">สถานะ</th></tr></thead>
+<tbody id="stBody"></tbody>
+<tfoot><tr><td colspan="3" id="stFootLbl">รวมทั้งสิ้น</td><td style="text-align:right;color:#1e3a8a;" id="stFootVal">฿0.00</td><td></td></tr></tfoot>
 </table>
-<div class="note-box">
-<strong>หมายเหตุ:</strong> กรุณาตรวจสอบรายการเอกสารข้างต้น หากท่านได้ชำระเงินเรียบร้อยแล้ว โปรดส่งหลักฐานการโอนเงินกลับมายังฝ่ายบัญชี บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (โทร. 038-206168 / อีเมล jsvinterproducts@gmail.com) และขออภัยมา ณ ที่นี้
-${h.BillingPaymentNote ? ('<br><strong>เงื่อนไขวางบิล/รับเช็ค:</strong> ' + esc(h.BillingPaymentNote)) : ''}
+<div class="bank-box">
+<div>
+<div class="bank-title">🏦 ช่องทางโอนชำระเงิน · ธนาคารกสิกรไทย (KBANK)</div>
+<div class="bank-name">ชื่อบัญชี: <strong>บจก. เจเอสวี อินเตอร์โปรดักส์</strong></div>
 </div>
-<div class="sign-row">
-<div class="sign-col"><div class="sign-line"></div><div>ผู้จัดทำเอกสาร / ฝ่ายบัญชีและการเงิน</div><div>วันที่ ${esc(todayTh)}</div></div>
-<div class="sign-col"><div class="sign-line"></div><div>ผู้รับเอกสาร / ฝ่ายบัญชีลูกค้า</div><div>วันที่ ......... / ......... / .............</div></div>
+<div style="text-align:right;">
+<div style="font-size:10.5px;color:#166534;">เลขที่บัญชี</div>
+<div class="bank-acc">142-8-43299-8</div>
 </div>
+</div>
+<div class="foot-note">หากท่านได้โอนชำระเงินแล้ว กรุณาส่งหลักฐานการโอนให้ฝ่ายขายหรือฝ่ายบัญชี (038-206168) และขออภัยมา ณ ที่นี้</div>
+</div>
+</div>
+<script>
+const INVS = ${invJson};
+let MODE = 'ALL';
+function fmt(n){ return Number(n||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function setMode(m){
+MODE = m;
+document.getElementById('btnModeAll').classList.toggle('active', m==='ALL');
+document.getElementById('btnModeOv').classList.toggle('active', m==='OVERDUE');
+render();
+}
+function render(){
+const hideClaim = document.getElementById('chkHideClaim').checked;
+const list = INVS.filter(i => {
+if (hideClaim && i.claimed) return false;
+if (MODE === 'OVERDUE' && !(i.ov > 0)) return false;
+return true;
+});
+const ovList = list.filter(i => i.ov > 0);
+const ovSum = ovList.reduce((s,i)=>s+i.bal, 0);
+const totSum = list.reduce((s,i)=>s+i.bal, 0);
+document.getElementById('kpiOvLbl').textContent = 'เกินกำหนดชำระ (' + ovList.length + ' ใบ)';
+document.getElementById('kpiOvVal').textContent = '฿' + fmt(ovSum);
+document.getElementById('kpiTotLbl').textContent = 'ยอดที่ต้องชำระรวม (' + list.length + ' ใบ)';
+document.getElementById('kpiTotVal').textContent = '฿' + fmt(totSum);
+document.getElementById('stFootLbl').textContent = 'รวมยอดที่ต้องชำระ (' + list.length + ' ฉบับ)';
+document.getElementById('stFootVal').textContent = '฿' + fmt(totSum);
+document.getElementById('stBody').innerHTML = list.map(i => {
+const st = i.claimed ? '<span class="pill pill-blu">แจ้งโอนแล้ว</span>' : (i.ov > 0 ? '<span class="pill pill-red">เกิน ' + i.ov + ' วัน</span>' : '<span class="pill pill-grn">ยังไม่ครบ</span>');
+return '<tr><td style="font-family:monospace;font-weight:700;">' + i.no + '</td><td style="text-align:center;">' + i.invDate + '</td><td style="text-align:center;">' + i.dueDate + '</td><td style="text-align:right;font-weight:700;color:' + (i.ov>0?'#b91c1c':'#0f172a') + ';">' + fmt(i.bal) + '</td><td style="text-align:center;">' + st + '</td></tr>';
+}).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:16px;">ไม่มีรายการบิลตามตัวกรองที่เลือก</td></tr>';
+}
+render();
+<\/script>
 </body></html>`);
 w.document.close();
 }
