@@ -709,7 +709,8 @@ class GasAppEngine {
       JSV_NOTIFY: {
         sendJobOpened: (info) => { try { notifier.sendJobOpened(info); } catch (_) {} },
         sendInboundPlanCreated: (info) => { try { notifier.sendInboundPlanCreated(info); } catch (_) {} },
-        sendApprovalAlert: (info) => { try { notifier.sendApprovalAlert(info); } catch (_) {} }
+        sendApprovalAlert: (info) => { try { notifier.sendApprovalAlert(info); } catch (_) {} },
+        sendApprovalDecision: (info) => { try { notifier.sendApprovalDecision(info); } catch (_) {} }
       }
     };
     return vm.createContext(sandbox);

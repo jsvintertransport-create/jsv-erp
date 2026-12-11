@@ -3266,11 +3266,25 @@ function decidePriceApproval_(user, payload, requestId) {
   });
   writeAudit_(user.Username, user.RoleCode, 'SALES', 'PRICE_APPROVAL_' + decision, 'SalesOrders', soId, reason, 'อนุมัติคำขอ SO (' + decision + ')');
   invalidateProdCacheVersion_();
+  const soForNotify = readSheetObjects_('SalesOrders').find(s => String(s.SOID) === soId) || {};
   if (decision === 'APPROVED') {
-    const so = readSheetObjects_('SalesOrders').find(s => String(s.SOID) === soId) || {};
     const soLines = readSheetObjects_('SalesOrderItems').filter(l => String(l.SOID) === soId);
-    notifyImsPackagingForSO_(so.SONumber || payload.soNumber || soId, so.SODate || todayStr_(), so.DeliveryDate || '', so.CustomerName || '', soLines);
+    notifyImsPackagingForSO_(soForNotify.SONumber || payload.soNumber || soId, soForNotify.SODate || todayStr_(), soForNotify.DeliveryDate || '', soForNotify.CustomerName || '', soLines);
   }
+  try {
+    if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalDecision === 'function') {
+      JSV_NOTIFY.sendApprovalDecision({
+        category: 'SALES_ORDER',
+        decision: decision,
+        docNumber: soForNotify.SONumber || payload.soNumber || soId,
+        resourceId: soId,
+        customerName: soForNotify.CustomerName || '',
+        amount: Number(soForNotify.TotalAmount || 0),
+        remark: reason,
+        decidedBy: user.FullName || user.Username
+      });
+    }
+  } catch (_) {}
   return { soId: soId, approvalStatus: decision };
 }
 
@@ -6212,6 +6226,19 @@ function decideSampleRequest_(user, payload, requestId) {
       RequestID: requestId
     });
     writeAudit_(user.Username, user.RoleCode, 'SAMPLE', 'DECIDE_SAMPLE', 'SampleRequests', id, remark, decision + ' ' + smp.SampleRequestNumber);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalDecision === 'function') {
+        JSV_NOTIFY.sendApprovalDecision({
+          category: 'SAMPLE',
+          decision: decision.toUpperCase(),
+          docNumber: smp.SampleRequestNumber || id,
+          resourceId: id,
+          customerName: smp.CustomerName || '',
+          remark: remark,
+          decidedBy: user.FullName || user.Username
+        });
+      }
+    } catch (_) {}
     return { sampleReqId: id, sampleRequestNumber: smp.SampleRequestNumber, approvalStatus: decision, decidedBy: user.FullName || user.Username, decidedAt: now };
   } finally {
     lock.releaseLock();
@@ -11011,6 +11038,20 @@ function approveQuotation_(user, payload) {
     });
     invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'APPROVE_QUOTATION', 'Quotations', quoteId, curStage, decision + (remark ? ': ' + remark : ''));
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalDecision === 'function') {
+        JSV_NOTIFY.sendApprovalDecision({
+          category: 'QUOTATION',
+          decision: decision,
+          docNumber: qt.QuoteNumber || quoteId,
+          resourceId: quoteId,
+          customerName: qt.CustomerName || '',
+          amount: Number(qt.GrandTotal || qt.Subtotal || 0),
+          remark: remark,
+          decidedBy: user.FullName || user.Username
+        });
+      }
+    } catch (_) {}
     return { quoteId: quoteId, quoteNumber: qt.QuoteNumber, workflowStage: decision, approvalStatus: decision };
   } finally {
     lock.releaseLock();

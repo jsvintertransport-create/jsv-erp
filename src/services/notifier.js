@@ -259,10 +259,79 @@ function sendApprovalAlert(info = {}) {
   return p;
 }
 
+function sendApprovalDecision(info = {}) {
+  const token = process.env.TG_APPROVAL_TOKEN;
+  const chatId = process.env.TG_APPROVAL_CHAT_ID;
+  const salesEmailTo = String(info.emailTo || process.env.SALES_EMAIL_TO || 'jsvsale@gmail.com').trim();
+  const appUrl = getAppUrl();
+
+  const decUpper = String(info.decision || 'APPROVED').toUpperCase();
+  const isApproved = decUpper === 'APPROVED' || decUpper === 'APPROVE';
+  const statusIcon = isApproved ? '✅' : '❌';
+  const statusText = isApproved ? 'อนุมัติแล้ว' : 'ไม่อนุมัติ';
+  const headerBg = isApproved ? 'linear-gradient(135deg,#065f46,#10b981)' : 'linear-gradient(135deg,#991b1b,#ef4444)';
+  const statusColor = isApproved ? '#059669' : '#dc2626';
+
+  const categoryMap = {
+    QUOTATION: 'ใบเสนอราคา (FM-MK-01)',
+    SALES_ORDER: 'ใบสั่งขาย (SO)',
+    SAMPLE: 'คำขอผลิตตัวอย่าง (Sample Request)',
+    REOPEN_JOB: 'ขอเปิดใบสั่งผลิตซ้ำ (Reopen JOB)'
+  };
+  const typeLabel = info.categoryLabel || categoryMap[String(info.category || '').toUpperCase()] || String(info.category || 'รายการอนุมัติ');
+  const docNo = String(info.docNumber || info.resourceId || '-');
+  const amtText = info.amount != null && Number(info.amount) > 0 ? `฿${fmtMoney(info.amount)}` : '';
+
+  const tgLines = [
+    `${statusIcon} <b>ผลการอนุมัติ: ${statusText}</b>`,
+    `━━━━━━━━━━━━━━━━━━`,
+    `📌 <b>ประเภท:</b> ${escHtml(typeLabel)}`,
+    `📄 <b>เลขที่เอกสาร:</b> <code>${escHtml(docNo)}</code>`,
+    info.customerName ? `🏢 <b>ลูกค้า:</b> ${escHtml(info.customerName)}` : '',
+    amtText ? `💰 <b>มูลค่า:</b> <b>${amtText}</b>` : '',
+    info.remark ? `💬 <b>หมายเหตุผู้อนุมัติ:</b> ${escHtml(info.remark)}` : '',
+    `👤 <b>ผู้อนุมัติ:</b> ${escHtml(info.decidedBy || '-')} · <i>${nowBangkokStr()}</i>`
+  ].filter(Boolean);
+
+  const emailSubject = `[JSV ERP ${statusText}] ${typeLabel} · ${docNo}${info.customerName ? ' — ' + info.customerName : ''}`;
+  const emailHtml = `
+    <div style="font-family:'Segoe UI',Tahoma,sans-serif;max-width:600px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#ffffff;">
+      <div style="background:${headerBg};color:#ffffff;padding:18px 22px;">
+        <div style="font-size:12px;letter-spacing:0.6px;opacity:0.9;">JSV INTERPRODUCTS · APPROVAL RESULT</div>
+        <h2 style="margin:6px 0 0;font-size:18px;">${statusIcon} แจ้งผลการอนุมัติ: ${statusText}</h2>
+      </div>
+      <div style="padding:20px 22px;color:#1e293b;font-size:14px;line-height:1.6;">
+        <table style="width:100%;border-collapse:collapse;">
+          <tr><td style="padding:7px 0;color:#64748b;width:140px;">สถานะ</td><td style="padding:7px 0;font-weight:700;color:${statusColor};">${statusIcon} ${statusText}</td></tr>
+          <tr><td style="padding:7px 0;color:#64748b;">ประเภทเอกสาร</td><td style="padding:7px 0;font-weight:700;">${escHtml(typeLabel)}</td></tr>
+          <tr><td style="padding:7px 0;color:#64748b;">เลขที่เอกสาร</td><td style="padding:7px 0;font-weight:700;">${escHtml(docNo)}</td></tr>
+          ${info.customerName ? `<tr><td style="padding:7px 0;color:#64748b;">ลูกค้า</td><td style="padding:7px 0;">${escHtml(info.customerName)}</td></tr>` : ''}
+          ${amtText ? `<tr><td style="padding:7px 0;color:#64748b;">มูลค่า</td><td style="padding:7px 0;font-weight:700;color:#0f766e;">${amtText}</td></tr>` : ''}
+          ${info.remark ? `<tr><td style="padding:7px 0;color:#64748b;">หมายเหตุผู้อนุมัติ</td><td style="padding:7px 0;">${escHtml(info.remark)}</td></tr>` : ''}
+          <tr><td style="padding:7px 0;color:#64748b;">ดำเนินการโดย</td><td style="padding:7px 0;">${escHtml(info.decidedBy || '-')} (${nowBangkokStr()})</td></tr>
+        </table>
+        ${appUrl ? `<div style="margin-top:20px;text-align:center;"><a href="${escHtml(appUrl)}" style="display:inline-block;background:${statusColor};color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:8px;">เปิดดูเอกสารในระบบ JSV ERP</a></div>` : ''}
+      </div>
+      <div style="background:#f8fafc;padding:12px 22px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;">
+        ข้อความอัตโนมัติจากระบบ JSV Interproducts ERP
+      </div>
+    </div>
+  `;
+
+  const p = Promise.all([
+    postTelegram(token, chatId, tgLines.join('\n')),
+    sendEmail({ to: salesEmailTo, subject: emailSubject, html: emailHtml })
+  ]).then(([tg, email]) => ({ tg, email }));
+
+  fireAndForget(p, 'APPROVAL_DECISION');
+  return p;
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
   sendJobOpened,
   sendInboundPlanCreated,
-  sendApprovalAlert
+  sendApprovalAlert,
+  sendApprovalDecision
 };
