@@ -4016,13 +4016,13 @@ function recordRewind_(user, payload, requestId) {
 
     let jumbo = null;
     const allJumbos = isDirectBlow ? [] : readSheetObjects_('JumboProduction', true);
-    let rawSplits = Array.isArray(payload.jumboSplits) ? payload.jumboSplits.filter(s => s && String(s.jumboLot || '').trim()) : [];
-    if (!isDirectBlow && rawSplits.length === 0) {
-      const singleLot = String(payload.jumboLot || '').trim();
-      if (!singleLot) throwAppError_('JUMBO_NOT_FOUND', 'กรุณาเลือก Jumbo LOT ที่ใช้');
-      rawSplits = [{ jumboLot: singleLot, usedKg: 0 }];
+    let rawSplits = Array.isArray(payload.jumboSplits) ? payload.jumboSplits.filter(s => s && String(s.jumboLot || '').trim() && String(s.jumboLot || '').trim().toUpperCase() !== 'AUTO_FIFO') : [];
+    const singleLotRaw = String(payload.jumboLot || '').trim();
+    const isAutoFifo = !isDirectBlow && rawSplits.length === 0 && (payload.autoFifo === true || !singleLotRaw || singleLotRaw.toUpperCase() === 'AUTO_FIFO');
+    if (!isDirectBlow && !isAutoFifo && rawSplits.length === 0) {
+      rawSplits = [{ jumboLot: singleLotRaw, usedKg: 0 }];
     }
-    if (!isDirectBlow) {
+    if (!isDirectBlow && !isAutoFifo) {
       jumbo = allJumbos.find(j => String(j.JumboLOT) === String(rawSplits[0].jumboLot));
       if (!jumbo) throwAppError_('JUMBO_NOT_FOUND', 'ไม่พบ Jumbo LOT: ' + rawSplits[0].jumboLot);
     }
@@ -4062,7 +4062,49 @@ function recordRewind_(user, payload, requestId) {
 
     let remJumbo = 0;
     const resolvedSplits = [];
-    if (!isDirectBlow) {
+    if (!isDirectBlow && isAutoFifo) {
+      // Auto-FIFO: match job micron (MC) and deduct oldest available Jumbo LOTs continuously
+      const parseMicronVal_ = (val, text) => {
+        const n = Number(val || 0);
+        if (Number.isFinite(n) && n > 0) return n;
+        const m = String(text || '').match(/(\d+(?:\.\d+)?)\s*MC/i);
+        return m ? Number(m[1]) : 0;
+      };
+      const jobMc = parseMicronVal_(job.Micron || job.ThicknessMicron, (job.ItemName || '') + ' ' + (job.Specification || ''));
+      const candidates = allJumbos.filter(j => {
+        const rem = Number(j.RemainingWeightKg || 0);
+        if (rem <= 0.01) return false;
+        if (String(j.RewindStatus || '').toUpperCase() === 'TO_REGRIND') return false;
+        if (String(j.Status || '').toUpperCase() === 'CANCELLED') return false;
+        if (jobMc > 0) {
+          const jMc = parseMicronVal_(j.ThicknessMicron || j.Micron, (j.SpecName || '') + ' ' + (j.FilmSpec || ''));
+          if (jMc > 0 && Math.abs(jMc - jobMc) > 0.5) return false;
+        }
+        return true;
+      }).sort((a, b) => {
+        const da = String(a.ProductionDate || a.CreatedAt || '').slice(0, 10);
+        const db = String(b.ProductionDate || b.CreatedAt || '').slice(0, 10);
+        if (da !== db) return da.localeCompare(db);
+        return String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || ''));
+      });
+
+      const availSum = candidates.reduce((s, j) => s + Number(j.RemainingWeightKg || 0), 0);
+      if (candidates.length === 0 || availSum + 0.01 < totalUsedJumbo) {
+        const mcText = jobMc > 0 ? ('ขนาด ' + jobMc + 'MC ') : '';
+        throwAppError_('JUMBO_OVERUSE', 'สต็อกจัมโบ้ (FIFO) ' + mcText + 'คงเหลือไม่เพียงพอ: มี ' + availSum.toFixed(2) + ' กก. แต่ต้องการ ' + totalUsedJumbo.toFixed(2) + ' กก. (กรุณาบันทึกจัมโบ้เพิ่มหรือเลือก LOT เอง)');
+      }
+
+      let left = totalUsedJumbo;
+      for (let ci = 0; ci < candidates.length && left > 0.005; ci++) {
+        const jRec = candidates[ci];
+        const rem = Number(jRec.RemainingWeightKg || 0);
+        const take = Math.min(rem, left);
+        resolvedSplits.push({ jumbo: jRec, jumboLot: String(jRec.JumboLOT), usedKg: Number(take.toFixed(2)), remKg: rem });
+        left = Number((left - take).toFixed(4));
+      }
+      jumbo = resolvedSplits[0].jumbo;
+      remJumbo = resolvedSplits[0].remKg;
+    } else if (!isDirectBlow) {
       const seenLots = {};
       const mapped = rawSplits.map(s => {
         const lotKey = String(s.jumboLot || '').trim();
@@ -14272,15 +14314,15 @@ function buildSalesRosterAndCustomerMap_() {
   customers.forEach(function(c) {
     if (c.IsActive === false || String(c.Status || 'ACTIVE').toUpperCase() === 'INACTIVE') return;
     const cid = String(c.CustomerID || '').trim();
-    let key = custIdToKey[cid] || null;
-    if (!key) {
-      const ownerUname = String(c.AssignedSalesUsername || '').trim();
-      const ownerCode = String(c.SalesCode || c.OwnerCode || '').trim();
-      const ownerName = String(c.SalesName || c.SalesOwner || c.SourceSalesOwner || '').trim();
-      if (ownerUname || ownerCode || ownerName) {
-        key = upsertRep({ username: ownerUname, salesCode: ownerCode, salesName: ownerName });
-      }
+    const ownerUname = String(c.AssignedSalesUsername || '').trim();
+    const ownerCode = String(c.SalesCode || c.OwnerCode || '').trim();
+    const ownerName = String(c.SalesName || c.SalesOwner || c.SourceSalesOwner || '').trim();
+    // Always prioritize Customers.AssignedSalesUsername / SalesCode (synced live from Express) over stale CustomerAssignments
+    let key = null;
+    if (ownerUname || ownerCode || ownerName) {
+      key = upsertRep({ username: ownerUname, salesCode: ownerCode, salesName: ownerName });
     }
+    if (!key) key = custIdToKey[cid] || null;
     if (key) {
       if (cid) custIdToKey[cid] = key;
       const rawEc = String(c.ExpressCode || '').trim();

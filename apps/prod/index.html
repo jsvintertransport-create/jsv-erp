@@ -2329,7 +2329,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 <div class="p-3">
-<form id="rewindForm" onsubmit="submitRewind(event)" class="row g-2 align-items-end">
+<form id="rewindForm" onsubmit="submitRewind(event)" novalidate class="row g-2 align-items-end">
 <div class="col-12 col-md-3">
 <label class="form-label small fw-semibold mb-1" for="rwJobComboInput">ใบสั่งผลิต (JOB) *</label>
 <div class="jsv-single-combo" id="rwJobComboWrap">
@@ -2337,19 +2337,19 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <i class="bi bi-chevron-down jsv-single-combo-caret"></i>
 <div id="rwJobComboList" class="jsv-single-combo-list d-none"></div>
 </div>
-<select id="rwJob" class="form-select d-none" required onchange="onRewindJobSelectChange()"></select>
+<select id="rwJob" class="form-select d-none" onchange="onRewindJobSelectChange()"></select>
 </div>
 <div class="col-12 col-md-3" id="rwJumboCol">
 <label class="form-label small fw-semibold mb-1 d-flex justify-content-between align-items-center" for="rwJumboComboInput">
-<span>Jumbo LOT ที่ใช้ *</span>
+<span>Jumbo LOT ที่ใช้ (ออโต้ FIFO)</span>
 <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size:11px;" onclick="addExtraRewindJumbo_()" title="ใช้จัมโบ้มากกว่า 1 LOT ในรอบกรอเดียว"><i class="bi bi-plus-circle me-1"></i>เพิ่มจัมโบ้</button>
 </label>
 <div class="jsv-single-combo" id="rwJumboComboWrap">
-<input type="text" id="rwJumboComboInput" class="form-control" placeholder="พิมพ์ค้นหาเลข JMB-..." autocomplete="off">
+<input type="text" id="rwJumboComboInput" class="form-control" placeholder="⚡ ออโต้ FIFO (ตัดจัมโบ้ตรง MC อัตโนมัติ)" autocomplete="off">
 <i class="bi bi-chevron-down jsv-single-combo-caret"></i>
 <div id="rwJumboComboList" class="jsv-single-combo-list d-none"></div>
 </div>
-<select id="rwJumbo" class="form-select d-none" required onchange="renderMultiJumboSplitBox_()"></select>
+<select id="rwJumbo" class="form-select d-none" onchange="renderMultiJumboSplitBox_()"></select>
 </div>
 <div class="col-12 col-md-3 d-none" id="rwDirectSpecCol">
 <div class="row g-1">
@@ -4639,9 +4639,18 @@ if (prevJ && Array.from(rwJobEl.options).some(o => o.value === prevJ)) rwJobEl.v
 if (typeof syncPlanSingleComboDisplay_ === 'function') syncPlanSingleComboDisplay_('rwJob', 'rwJobComboInput');
 }
 if (rwJmbEl) {
-const prevJm = rwJmbEl.value;
-rwJmbEl.innerHTML = '<option value="">-- เลือก Jumbo LOT --</option>' + (res.jumbos.items || []).filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND').map(j => `<option value="${esc(j.JumboLOT)}">${esc(j.JumboLOT)} (คงเหลือ ${Number(j.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`).join('');
-if (prevJm && Array.from(rwJmbEl.options).some(o => o.value === prevJm)) rwJmbEl.value = prevJm;
+const prevJm = rwJmbEl.value || 'AUTO_FIFO';
+const fifoJumbos = (res.jumbos.items || [])
+  .filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND')
+  .slice()
+  .sort((a, b) => String(a.ProductionDate || a.CreatedAt || '').localeCompare(String(b.ProductionDate || b.CreatedAt || '')) || String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || '')));
+rwJmbEl.innerHTML = '<option value="AUTO_FIFO">⚡ ออโต้ FIFO (ตัดจัมโบ้ตรง MC เก่าสุดก่อนอัตโนมัติ)</option>' +
+  fifoJumbos.map(j => {
+    const mc = Number(j.ThicknessMicron || j.Micron || 0);
+    const mcTag = mc > 0 ? ` · ${mc}MC` : '';
+    return `<option value="${esc(j.JumboLOT)}">${esc(j.JumboLOT)}${mcTag} (คงเหลือ ${Number(j.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`;
+  }).join('');
+rwJmbEl.value = Array.from(rwJmbEl.options).some(o => o.value === prevJm) ? prevJm : 'AUTO_FIFO';
 if (typeof syncPlanSingleComboDisplay_ === 'function') syncPlanSingleComboDisplay_('rwJumbo', 'rwJumboComboInput');
 }
 }
@@ -8299,8 +8308,9 @@ callApi('getJumboRuns', { pageSize: 100 })
 ]);
 document.getElementById('rwJob').innerHTML = '<option value="">-- เลือก JOB --</option>' +
 jobs.items.filter(j => j.JobStatus !== 'Closed').map(j => `<option value="${j.JobID}">${j.JOBNumber} | ${j.ItemCode} (${j.CustomerName})</option>`).join('');
-document.getElementById('rwJumbo').innerHTML = '<option value="">-- เลือก Jumbo LOT --</option>' +
-jumbos.items.filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND').map(j => `<option value="${j.JumboLOT}">${j.JumboLOT} (คงเหลือ ${j.RemainingWeightKg} กก.)</option>`).join('');
+document.getElementById('rwJumbo').innerHTML = '<option value="AUTO_FIFO">⚡ ออโต้ FIFO (ตัดจัมโบ้ตรง MC เก่าสุดก่อนอัตโนมัติ)</option>' +
+jumbos.items.filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND').slice().sort((a, b) => String(a.ProductionDate || a.CreatedAt || '').localeCompare(String(b.ProductionDate || b.CreatedAt || '')) || String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || ''))).map(j => { const mc = Number(j.ThicknessMicron || j.Micron || 0); return `<option value="${esc(j.JumboLOT)}">${esc(j.JumboLOT)}${mc > 0 ? (' · ' + mc + 'MC') : ''} (คงเหลือ ${Number(j.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`; }).join('');
+document.getElementById('rwJumbo').value = 'AUTO_FIFO';
 }
 let _rwScanBusy = false;
 let _rwHtml5Qr = null;
@@ -9294,11 +9304,12 @@ async function submitRewind(e) {
 e.preventDefault();
 const isDirect = window._rwEntryMode === 'DIRECT_BLOW';
 const rwJobVal = String((document.getElementById('rwJob') || {}).value || '').trim();
-const rwJumboVal = String((document.getElementById('rwJumbo') || {}).value || '').trim();
+const rwJumboRaw = String((document.getElementById('rwJumbo') || {}).value || '').trim();
+const rwJumboVal = isDirect ? '' : (rwJumboRaw || 'AUTO_FIFO');
+const isAutoFifoMode = !isDirect && rwJumboVal === 'AUTO_FIFO';
 const rwMachineVal = String((document.getElementById('rwMachine') || {}).value || '').trim();
 const rwShiftVal = String((document.getElementById('rwShift') || {}).value || '').trim();
 if (!rwJobVal) return Swal.fire('กรุณาเลือกใบสั่งผลิต (JOB)', 'ค้นหาหรือสแกนเลขที่ JOB ก่อนบันทึก', 'warning');
-if (!isDirect && !rwJumboVal) return Swal.fire('กรุณาเลือก Jumbo LOT', 'เลือก Jumbo LOT ที่ใช้กรอ หรือสลับเป็นโหมด “เป่าจบหน้าเครื่อง”', 'warning');
 if (!rwMachineVal) return Swal.fire('กรุณาเลือกเครื่องจักร', isDirect ? 'ระบุเครื่องเป่า (EXT) ที่ผลิตจริง' : 'ระบุเครื่องกรอ/สลิตที่ผลิตจริงเพื่ออัปเดตใบ JOB', 'warning');
 if (!rwShiftVal) return Swal.fire('กรุณาเลือกกะผลิต', 'ระบุกะที่ผลิตจริงเพื่ออัปเดตใบ JOB', 'warning');
 
@@ -9338,7 +9349,8 @@ payload: {
 entryMode: isDirect ? 'DIRECT_BLOW' : 'REWIND_SLIT',
 jobId: rwJobVal,
 jumboLot: isDirect ? '' : rwJumboVal,
-jumboSplits: jumboSplits,
+autoFifo: isAutoFifoMode,
+jumboSplits: isAutoFifoMode ? [] : jumboSplits,
 directBlowFormula: isDirect ? ((document.getElementById('rwDirectFormula') || {}).value || 'STANDARD') : '',
 directBlowCoreInch: isDirect ? ((document.getElementById('rwDirectCoreInch') || {}).value || '3') : '',
 mixRunRef: isDirect ? ((document.getElementById('rwMixRunRef') || {}).value || '') : '',
