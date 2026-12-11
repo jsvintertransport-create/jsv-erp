@@ -939,7 +939,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <aside class="sidebar" id="sidebar" aria-label="เมนูหลักระบบผลิต">
 <nav class="nav flex-column nav-scroll" id="sideNav">
 <div class="nav-group-label grp-overview">OVERVIEW &amp; APPROVAL</div>
-<a class="nav-link active" data-view="dashboard" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('dashboard')"><i class="bi bi-speedometer2"></i><span class="nav-label">แดชบอร์ด</span></a>
+<a class="nav-link active" data-view="dashboard" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('dashboard')"><i class="bi bi-speedometer2"></i><span class="nav-label">แดชบอร์ด</span></a>
 <a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_MGR,PROD_SUP" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <div class="nav-group-label grp-sales">SALES &amp; CRM</div>
 <a class="nav-link" data-view="sales_dash" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_dash')"><i class="bi bi-graph-up-arrow"></i><span class="nav-label">แดชบอร์ดฝ่ายขาย</span></a>
@@ -947,18 +947,18 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <a class="nav-link" data-view="price_list" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('price_list')"><i class="bi bi-tags-fill"></i><span class="nav-label">ราคาขายอัพเดท</span></a>
 <a class="nav-link" data-view="quotations" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('quotations')"><i class="bi bi-file-earmark-text-fill"></i><span class="nav-label">ใบเสนอราคา</span></a>
 <a class="nav-link" data-view="sales" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales')"><i class="bi bi-cart-check"></i><span class="nav-label">รับคำสั่งซื้อ (SO)</span> <span id="sbBadge-sales" class="badge rounded-pill bg-warning text-dark ms-auto sb-badge d-none">0</span></a>
-<a class="nav-link" data-view="sample" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES,PROD_MGR,PROD_SUP" onclick="switchView('sample')"><i class="bi bi-gift"></i><span class="nav-label">ขออนุมัติตัวอย่าง</span></a>
+<a class="nav-link" data-view="sample" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('sample')"><i class="bi bi-gift"></i><span class="nav-label">ขออนุมัติตัวอย่าง</span></a>
 <a class="nav-link" data-view="my_customers" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_customers')"><i class="bi bi-building-check"></i><span class="nav-label">ลูกค้าของฉัน</span></a>
 <a class="nav-link" data-view="ar_cashflow" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR" onclick="switchView('ar_cashflow')"><i class="bi bi-calendar2-check-fill"></i><span class="nav-label">AR &amp; แผนรับเงิน (Cashflow)</span></a>
 <a class="nav-link" data-view="my_items" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_items')"><i class="bi bi-box-seam"></i><span class="nav-label">ItemDetails ของฉัน</span></a>
 <div class="nav-group-label grp-mes">PRODUCTION MES</div>
-<a class="nav-link" data-view="planning" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('planning')"><i class="bi bi-calendar2-week"></i><span class="nav-label">1. วางแผน &amp; ใบสั่งผลิต (JOB)</span> <span id="sbBadge-planning" class="badge rounded-pill bg-info text-dark ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link" data-view="planning" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('planning')"><i class="bi bi-calendar2-week"></i><span class="nav-label">1. วางแผน &amp; ใบสั่งผลิต (JOB)</span> <span id="sbBadge-planning" class="badge rounded-pill bg-info text-dark ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="daily_resin_req" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('daily_resin_req')"><i class="bi bi-send-plus"></i><span class="nav-label">2. แจ้งเบิก &amp; ผสมเม็ดพลาสติก</span> <span id="sbBadge-daily_resin_req" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="jumbo_daily" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('jumbo_daily')"><i class="bi bi-disc-fill"></i><span class="nav-label">3. จัมโบ้รายวัน &amp; สต็อกจัมโบ้</span></a>
 <a class="nav-link" data-view="rewind" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('rewind')"><i class="bi bi-arrow-repeat"></i><span class="nav-label">4. กรอ / สลิต &amp; LOT</span></a>
 <div class="nav-group-label grp-wh">WAREHOUSE &amp; REPORTS</div>
-<a class="nav-link" data-view="transfer" data-group="Warehouse &amp; IMS" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,PLANNER" onclick="switchView('transfer')"><i class="bi bi-truck"></i><span class="nav-label">ส่งมอบเข้าคลัง (IMS)</span> <span id="sbBadge-transfer" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
-<a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
+<a class="nav-link" data-view="transfer" data-group="Warehouse &amp; IMS" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,OPERATOR,PLANNER" onclick="switchView('transfer')"><i class="bi bi-truck"></i><span class="nav-label">ส่งมอบเข้าคลัง (IMS)</span> <span id="sbBadge-transfer" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
 <div class="nav-group-label grp-sys">SYSTEM &amp; MASTER</div>
 <a class="nav-link" data-view="master" data-group="System" data-roles="ADMIN,EXECUTIVE" onclick="switchView('master')"><i class="bi bi-database"></i><span class="nav-label">ข้อมูลสินค้า (Master Data)</span></a>
 <a class="nav-link" data-view="users" data-group="System" data-roles="ADMIN" onclick="switchView('users')"><i class="bi bi-people-fill"></i><span class="nav-label">จัดการพนักงาน &amp; สิทธิ์</span></a>
@@ -3039,7 +3039,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <!-- MODAL: CUSTOMER 360° PROFILE (STICKY HEADER + 6 LAZY TABS) -->
 <div class="modal fade jsv-modal-25d" id="modalCustomer360" tabindex="-1" data-bs-focus="false" aria-hidden="true">
 <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-lg-down">
-<div class="modal-content border-0 shadow-lg overflow-hidden">
+<div class="modal-content border-0 shadow-lg overflow-hidden" style="height:88vh;max-height:860px;">
 <div class="modal-header text-white border-0 py-2 px-3 px-md-4" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 60%,#0284c7 100%);">
 <div class="d-flex align-items-center gap-2">
 <span class="rounded-circle bg-white bg-opacity-25 d-inline-flex align-items-center justify-content-center" style="width:36px;height:36px;"><i class="bi bi-building-check fs-5"></i></span>
@@ -4117,7 +4117,6 @@ return rolesAttr.split(',').map(r => r.trim().toUpperCase()).includes(role);
 function getDefaultViewForRole(roleCode) {
 const role = String(roleCode || '').toUpperCase();
 if (role === 'SALES') return 'sales_dash';
-if (role === 'OPERATOR') return 'daily_resin_req';
 if (role === 'PLANNER' || role === 'PURCHASING') return 'planning';
 if (isRoleAllowedForView('dashboard', role)) return 'dashboard';
 const firstAllowed = Array.from(document.querySelectorAll('#sideNav .nav-link[data-view]'))
@@ -6369,24 +6368,22 @@ bodyEl.innerHTML = `${syncBanner}
 </div>
 </div>
 </div>
-<div class="row g-3">
-<div class="col-12 col-lg-6">
-<div class="bg-white rounded-3 border p-3 shadow-sm h-100">
-<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-<h6 class="fw-bold mb-0 small text-danger"><i class="bi bi-receipt-cutoff me-1"></i>รายละเอียดบิลค้างชำระ (Express AR)</h6>
-<div class="d-flex flex-wrap gap-1">
+<div class="bg-white rounded-3 border p-3 shadow-sm">
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2 border-bottom pb-2">
+<ul class="nav nav-pills nav-sm gap-1" id="c360ArSubTabNav">
+<li class="nav-item"><button type="button" class="nav-link active py-1 px-3 small fw-semibold" id="c360ArTabBtnInv" onclick="switchC360ArSubTab('INV')"><i class="bi bi-receipt-cutoff me-1"></i>รายละเอียดบิลค้างชำระ (Express AR) <span class="badge bg-white text-primary ms-1">${invs.length}</span></button></li>
+<li class="nav-item"><button type="button" class="nav-link py-1 px-3 small fw-semibold" id="c360ArTabBtnSo" onclick="switchC360ArSubTab('SO')"><i class="bi bi-hourglass-split me-1"></i>รายการ SO ที่นับรวมในภาระวงเงิน <span class="badge bg-secondary ms-1">${openOrders.length}</span></button></li>
+</ul>
+<div class="d-flex flex-wrap gap-1" id="c360ArInvTools">
 ${unclaimedInvs.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" onclick="openArPaymentClaimModal('',0)"><i class="bi bi-check2-all me-1"></i>แจ้งโอนหลายบิล</button>` : ''}
 ${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-semibold" onclick="printCustomerArStatementPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>ใบแจ้งยอด (แคป / PDF)</button>` : ''}
 </div>
 </div>
+<div id="c360ArSubPaneInv">
 <div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลขบิล</th><th>วันที่บิล</th><th>ครบกำหนด</th><th class="text-end">คงค้าง</th><th>สถานะ / แจ้งโอน</th><th class="text-end">จัดการ</th></tr></thead><tbody>${invRows}</tbody></table></div>
 </div>
-</div>
-<div class="col-12 col-lg-6">
-<div class="bg-white rounded-3 border p-3 shadow-sm h-100">
-<h6 class="fw-bold mb-2 small text-primary"><i class="bi bi-hourglass-split me-1"></i>รายการ SO ที่นับรวมในภาระวงเงิน (${openOrders.length} ใบ)</h6>
+<div id="c360ArSubPaneSo" class="d-none">
 <div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลข SO</th><th>วันที่สั่ง</th><th>กำหนดส่ง</th><th>สถานะ</th><th class="text-end">ยอดเงิน</th></tr></thead><tbody>${openSoRows}</tbody></table></div>
-</div>
 </div>
 </div>`;
 return;
@@ -6653,6 +6650,20 @@ const na = /^\d+$/.test(ca) ? Number(ca) : 99999999;
 const nb = /^\d+$/.test(cb) ? Number(cb) : 99999999;
 if (na !== nb) return na - nb;
 return ca.localeCompare(cb);
+}
+
+function switchC360ArSubTab(sub) {
+const isSo = sub === 'SO';
+const pInv = document.getElementById('c360ArSubPaneInv');
+const pSo = document.getElementById('c360ArSubPaneSo');
+const bInv = document.getElementById('c360ArTabBtnInv');
+const bSo = document.getElementById('c360ArTabBtnSo');
+const tools = document.getElementById('c360ArInvTools');
+if (pInv) pInv.classList.toggle('d-none', isSo);
+if (pSo) pSo.classList.toggle('d-none', !isSo);
+if (bInv) bInv.classList.toggle('active', !isSo);
+if (bSo) bSo.classList.toggle('active', isSo);
+if (tools) tools.classList.toggle('d-none', isSo);
 }
 
 async function openArPaymentClaimModal(singleInvNo, singleAmt) {
@@ -14903,9 +14914,11 @@ loadTransfers(1);
 function updateSampleKpiCards() {
 const list = window._SAMPLE_CACHE || [];
 const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+const isSmpPending_ = (st) => { const u = String(st || '').trim().toUpperCase(); return u === 'PENDING APPROVAL' || u === 'PENDING_APPROVAL' || u === 'PENDING'; };
+const isSmpApproved_ = (st) => { const u = String(st || '').trim().toUpperCase(); return u === 'APPROVED'; };
 setT('smpKpiAll', list.length);
-setT('smpKpiPending', list.filter(s => String(s.ApprovalStatus || '') === 'Pending Approval').length);
-setT('smpKpiApproved', list.filter(s => String(s.ApprovalStatus || '') === 'Approved').length);
+setT('smpKpiPending', list.filter(s => isSmpPending_(s.ApprovalStatus)).length);
+setT('smpKpiApproved', list.filter(s => isSmpApproved_(s.ApprovalStatus)).length);
 }
 function setSampleStatusFilter(mode) {
 window._SAMPLE_STATUS_FILTER = mode || 'ALL';
@@ -14915,8 +14928,12 @@ if (m[mode] && document.getElementById(m[mode])) document.getElementById(m[mode]
 const tb = document.getElementById('sampleBody');
 if (!tb) return;
 Array.from(tb.querySelectorAll('tr[data-status]')).forEach(tr => {
-const st = String(tr.dataset.status || '');
-tr.style.display = (mode === 'ALL' || st === mode) ? '' : 'none';
+const st = String(tr.dataset.status || '').trim().toUpperCase();
+const show = mode === 'ALL'
+  || (mode === 'Pending Approval' && (st === 'PENDING APPROVAL' || st === 'PENDING_APPROVAL' || st === 'PENDING'))
+  || (mode === 'Approved' && st === 'APPROVED')
+  || st === String(mode || '').toUpperCase();
+tr.style.display = show ? '' : 'none';
 });
 }
 </script>

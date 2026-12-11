@@ -27,7 +27,7 @@ const ROLE_MODULE_MATRIX = {
   PLANNER:    { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW','CREATE','EDIT'], JUMBO: ['VIEW'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW'], TRANSFER: ['VIEW'], OT: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'] },
   PROD_MGR:   { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW','CREATE','EDIT','APPROVE'], JUMBO: ['VIEW','CREATE','EDIT'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW','CREATE','EDIT','APPROVE'], TRANSFER: ['VIEW','CREATE','APPROVE'], APPROVAL_CENTER: ['VIEW','APPROVE'], SAMPLE: ['VIEW','APPROVE'], AUDIT: ['VIEW'], OT: ['VIEW','CREATE','EDIT','APPROVE'], QUALITY: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'], COSTING_SYNC: ['VIEW','CREATE'] },
   PROD_SUP:   { PRODUCTION_JOB: ['VIEW','CREATE','EDIT'], JUMBO: ['VIEW','CREATE','EDIT'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW','CREATE','EDIT','APPROVE'], TRANSFER: ['VIEW','CREATE','APPROVE'], APPROVAL_CENTER: ['VIEW','APPROVE'], SAMPLE: ['VIEW','EDIT'], OT: ['VIEW','CREATE','EDIT'], QUALITY: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'], COSTING_SYNC: ['VIEW','CREATE'] },
-  OPERATOR:   { PRODUCTION_JOB: ['VIEW'], JUMBO: ['VIEW','CREATE'], RESIN_MIXING: ['VIEW','CREATE'], REWIND: ['VIEW','CREATE','EDIT'], QUALITY: ['VIEW','CREATE'] },
+  OPERATOR:   { PRODUCTION_JOB: ['VIEW','CREATE','EDIT'], JUMBO: ['VIEW','CREATE','EDIT'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW','CREATE','EDIT'], TRANSFER: ['VIEW','CREATE'], SAMPLE: ['VIEW'], QUALITY: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'] },
   PURCHASING: { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW'], RESIN_MIXING: ['VIEW'], REPORTS: ['VIEW'] }
 };
 
@@ -5772,7 +5772,10 @@ function getApprovalCenter_(user) {
   });
 
   // 4. SAMPLE (shows exact submitted approval snapshot)
-  readSheetObjects_('SampleRequests').filter(s => String(s.ApprovalStatus) === 'Pending Approval').forEach(s => {
+  readSheetObjects_('SampleRequests').filter(s => {
+    const st = String(s.ApprovalStatus || '').trim().toUpperCase();
+    return st === 'PENDING APPROVAL' || st === 'PENDING_APPROVAL' || st === 'PENDING';
+  }).forEach(s => {
     let snap = null;
     try { snap = s.SnapshotJson ? JSON.parse(String(s.SnapshotJson)) : null; } catch (e) {}
     const qNo = (snap && snap.quoteNumber) || s.QuoteNumber || '-';
@@ -6227,7 +6230,8 @@ function decideSampleRequest_(user, payload, requestId) {
     const id = String(payload.sampleReqId || '').trim();
     const smp = readSheetObjects_('SampleRequests', true).find(s => String(s.SampleReqID) === id);
     if (!smp) throwAppError_('NOT_FOUND', 'ไม่พบคำขอตัวอย่าง');
-    if (String(smp.ApprovalStatus || '') !== 'Pending Approval') {
+    const curSmpSt = String(smp.ApprovalStatus || '').trim().toUpperCase();
+    if (curSmpSt !== 'PENDING APPROVAL' && curSmpSt !== 'PENDING_APPROVAL' && curSmpSt !== 'PENDING') {
       throwAppError_('ALREADY_DECIDED', 'คำขอตัวอย่างนี้ถูกตัดสินไปแล้ว (' + smp.ApprovalStatus + ')');
     }
     const rawDec = String(payload.decision || 'APPROVE').toUpperCase();
