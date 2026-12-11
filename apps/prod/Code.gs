@@ -404,7 +404,7 @@ function apiCall(action, payload, sessionToken) {
         data = saveCustomerBillingSchedule_(user, payload || {});
         break;
       case 'getArCashflowDashboard':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
         data = getArCashflowDashboard_(user, payload || {});
         break;
       case 'sendArCashflowDigestNow':
@@ -14981,7 +14981,12 @@ function computeArCashflowCore_(user, params) {
     c.overdueOver15Amount = Number(c.overdueOver15Amount.toFixed(2));
     return c;
   }).sort(function(a, b) {
-    return (b.overdueOver15Amount - a.overdueOver15Amount) || (b.overdueAmount - a.overdueAmount) || (b.totalBalance - a.totalBalance);
+    const ca = String(a.expressCode || a.customerCode || '').trim();
+    const cb = String(b.expressCode || b.customerCode || '').trim();
+    const na = /^\d+$/.test(ca) ? Number(ca) : 99999999;
+    const nb = /^\d+$/.test(cb) ? Number(cb) : 99999999;
+    if (na !== nb) return na - nb;
+    return ca.localeCompare(cb);
   });
 
   weeks.forEach(function(w) { w.expectedAmount = Number(w.expectedAmount.toFixed(2)); });
