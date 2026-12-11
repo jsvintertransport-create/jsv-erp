@@ -1456,25 +1456,40 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </section>
 <!-- [VIEW: AR CALENDAR & CASHFLOW FORECAST (PHASE 3)] -->
 <section id="view-ar_cashflow" class="view-section d-none">
+<style>
+.arcf-3d-card { position:relative; border-radius:18px; padding:18px 20px; color:#fff; overflow:hidden; box-shadow:0 12px 26px -8px rgba(15,23,42,.28), inset 0 1px 0 rgba(255,255,255,.35); transition:transform .18s ease, box-shadow .18s ease; }
+.arcf-3d-card:hover { transform:translateY(-3px); box-shadow:0 16px 32px -8px rgba(15,23,42,.36), inset 0 1px 0 rgba(255,255,255,.45); }
+.arcf-3d-card::after { content:''; position:absolute; right:-24px; top:-24px; width:108px; height:108px; border-radius:50%; background:rgba(255,255,255,.14); pointer-events:none; }
+.arcf-3d-navy { background:linear-gradient(135deg,#1e3a8a 0%,#2563eb 55%,#3b82f6 100%); }
+.arcf-3d-red { background:linear-gradient(135deg,#991b1b 0%,#dc2626 55%,#f43f5e 100%); }
+.arcf-3d-green { background:linear-gradient(135deg,#065f46 0%,#059669 55%,#10b981 100%); }
+.arcf-3d-cyan { background:linear-gradient(135deg,#0c4a6e 0%,#0284c7 55%,#06b6d4 100%); }
+.arcf-3d-icon { width:40px; height:40px; border-radius:12px; background:rgba(255,255,255,.22); backdrop-filter:blur(4px); display:inline-flex; align-items:center; justify-content:center; font-size:1.15rem; box-shadow:0 4px 10px rgba(0,0,0,.15); }
+.arcf-3d-lbl { font-size:.82rem; font-weight:700; letter-spacing:.2px; opacity:.92; }
+.arcf-3d-num { font-size:1.75rem; font-weight:800; line-height:1.15; letter-spacing:-.5px; text-shadow:0 2px 6px rgba(0,0,0,.18); }
+.arcf-3d-sub { font-size:.76rem; opacity:.88; margin-top:4px; }
+.arcf-wk-3d { border-radius:14px; padding:12px 14px; background:linear-gradient(180deg,#ffffff 0%,#f8fafc 100%); border:1px solid #e2e8f0; box-shadow:0 6px 16px -6px rgba(15,23,42,.12), inset 0 1px 0 #fff; transition:transform .16s ease, box-shadow .16s ease; }
+.arcf-wk-3d:hover { transform:translateY(-2px); box-shadow:0 10px 22px -6px rgba(15,23,42,.18); }
+.arcf-wk-3d.is-now { border-color:#86efac; background:linear-gradient(180deg,#f0fdf4 0%,#ffffff 100%); }
+</style>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <div>
-<h5 class="fw-bold mb-0"><i class="bi bi-calendar2-check-fill text-primary me-2"></i>AR Calendar &amp; คาดการณ์กระแสเงินสดรับ (Cashflow)</h5>
-<div class="small text-muted">วิเคราะห์บิลลูกหนี้ Express ผสานรอบวางบิลและรอบการจ่ายจริงของลูกค้าแต่ละราย</div>
+<h5 class="fw-bold mb-0"><i class="bi bi-calendar2-check-fill text-primary me-2"></i>AR &amp; แผนรับเงิน (Cashflow)</h5>
 </div>
 <div class="d-flex flex-wrap gap-2">
-<button type="button" id="btnSendArDigest" class="btn btn-sm btn-primary fw-semibold d-none" onclick="sendArDigestNowUI()"><i class="bi bi-envelope-paper-fill me-1"></i>ส่งอีเมลสรุป AR &amp; Cashflow</button>
+<button type="button" id="btnSendArDigest" class="btn btn-sm btn-primary fw-semibold d-none" onclick="sendArDigestNowUI()"><i class="bi bi-envelope-paper-fill me-1"></i>ส่งอีเมลสรุป AR</button>
 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadArCashflowDashboard(true)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช</button>
 </div>
 </div>
 <div class="row g-3 mb-3" id="arCfKpiRow">
-<div class="col-6 col-xl-3"><div class="card-jsv p-3 h-100 border-start border-4 border-primary"><div class="small text-muted">ลูกหนี้ค้างรับทั้งหมด</div><div class="fs-4 fw-bold text-dark tabular-nums" id="arCfKpiTotal">-</div><div class="small text-muted" id="arCfKpiTotalSub">-</div></div></div>
-<div class="col-6 col-xl-3"><div class="card-jsv p-3 h-100 border-start border-4 border-danger"><div class="small text-danger fw-semibold">เกินกำหนด &gt;15 วัน (ติดตามด่วน)</div><div class="fs-4 fw-bold text-danger tabular-nums" id="arCfKpiOver15">-</div><div class="small text-muted" id="arCfKpiOver15Sub">-</div></div></div>
-<div class="col-6 col-xl-3"><div class="card-jsv p-3 h-100 border-start border-4 border-success"><div class="small text-success fw-semibold">คาดรับเงิน 7 วันนี้</div><div class="fs-4 fw-bold text-success tabular-nums" id="arCfKpiNext7">-</div><div class="small text-muted">คำนวณตามรอบจ่ายจริง</div></div></div>
-<div class="col-6 col-xl-3"><div class="card-jsv p-3 h-100 border-start border-4 border-info"><div class="small text-primary fw-semibold">คาดรับเงิน 30 วันนี้</div><div class="fs-4 fw-bold text-primary tabular-nums" id="arCfKpiNext30">-</div><div class="small text-muted" id="arCfKpiBillSoonSub">-</div></div></div>
+<div class="col-6 col-xl-3"><div class="arcf-3d-card arcf-3d-navy h-100"><div class="d-flex justify-content-between align-items-start mb-2"><span class="arcf-3d-lbl">ค้างรับรวม</span><span class="arcf-3d-icon"><i class="bi bi-wallet2"></i></span></div><div class="arcf-3d-num tabular-nums" id="arCfKpiTotal">-</div><div class="arcf-3d-sub" id="arCfKpiTotalSub">-</div></div></div>
+<div class="col-6 col-xl-3"><div class="arcf-3d-card arcf-3d-red h-100"><div class="d-flex justify-content-between align-items-start mb-2"><span class="arcf-3d-lbl">เกิน &gt;15 วัน</span><span class="arcf-3d-icon"><i class="bi bi-exclamation-triangle-fill"></i></span></div><div class="arcf-3d-num tabular-nums" id="arCfKpiOver15">-</div><div class="arcf-3d-sub" id="arCfKpiOver15Sub">-</div></div></div>
+<div class="col-6 col-xl-3"><div class="arcf-3d-card arcf-3d-green h-100"><div class="d-flex justify-content-between align-items-start mb-2"><span class="arcf-3d-lbl">รับเงิน 7 วัน</span><span class="arcf-3d-icon"><i class="bi bi-cash-stack"></i></span></div><div class="arcf-3d-num tabular-nums" id="arCfKpiNext7">-</div><div class="arcf-3d-sub">สัปดาห์นี้</div></div></div>
+<div class="col-6 col-xl-3"><div class="arcf-3d-card arcf-3d-cyan h-100"><div class="d-flex justify-content-between align-items-start mb-2"><span class="arcf-3d-lbl">รับเงิน 30 วัน</span><span class="arcf-3d-icon"><i class="bi bi-graph-up-arrow"></i></span></div><div class="arcf-3d-num tabular-nums" id="arCfKpiNext30">-</div><div class="arcf-3d-sub" id="arCfKpiBillSoonSub">-</div></div></div>
 </div>
 <div class="card-jsv p-3 mb-3">
 <div class="d-flex justify-content-between align-items-center mb-2">
-<h6 class="fw-bold mb-0 small"><i class="bi bi-bar-chart-line-fill text-success me-1"></i>คาดการณ์กระแสเงินสดรับรายสัปดาห์ (6 สัปดาห์ข้างหน้า)</h6>
+<h6 class="fw-bold mb-0 small"><i class="bi bi-bar-chart-line-fill text-success me-1"></i>แผนรับเงินรายสัปดาห์ (6 สัปดาห์)</h6>
 <span class="small text-muted" id="arCfAsOfLabel">-</span>
 </div>
 <div class="row g-2" id="arCfWeeklyGrid"></div>
@@ -7023,11 +7038,11 @@ const setT = (id, v) => { const el = document.getElementById(id); if (el) el.tex
 setT('arCfKpiTotal', formatThb(k.totalOutstanding || 0, 2));
 setT('arCfKpiTotalSub', `${Number(k.customerCount || 0).toLocaleString()} ราย · ${Number(k.openInvoiceCount || 0).toLocaleString()} บิล`);
 setT('arCfKpiOver15', formatThb(k.overdueOver15Amount || 0, 2));
-setT('arCfKpiOver15Sub', `${Number(k.overdueOver15Customers || 0).toLocaleString()} ราย (เกินกำหนดรวม ${Number(k.overdueCustomers || 0)} ราย)`);
+setT('arCfKpiOver15Sub', `${Number(k.overdueOver15Customers || 0).toLocaleString()} ราย · เกินรวม ${Number(k.overdueCustomers || 0)} ราย`);
 setT('arCfKpiNext7', formatThb(k.dueNext7DaysAmount || 0, 2));
 setT('arCfKpiNext30', formatThb(k.dueNext30DaysAmount || 0, 2));
-setT('arCfKpiBillSoonSub', `ถึงรอบวางบิล 7 วัน: ${Number(k.billingSoonCount || 0)} ราย`);
-setT('arCfAsOfLabel', res && res.asOfDate ? ('ข้อมูล ณ ' + fmtDateTH(res.asOfDate)) : '');
+setT('arCfKpiBillSoonSub', `วางบิล 7 วัน: ${Number(k.billingSoonCount || 0)} ราย`);
+setT('arCfAsOfLabel', res && res.asOfDate ? ('ณ ' + fmtDateTH(res.asOfDate)) : '');
 const btnDigest = document.getElementById('btnSendArDigest');
 if (btnDigest) btnDigest.classList.toggle('d-none', !(res && res.canSendDigest));
 
@@ -7035,13 +7050,16 @@ const wkEl = document.getElementById('arCfWeeklyGrid');
 if (wkEl) {
 const weeks = (res && res.weeklyForecast) || [];
 const maxAmt = Math.max(1, ...weeks.map(w => Number(w.expectedAmount || 0)));
-wkEl.innerHTML = weeks.map(w => {
+wkEl.innerHTML = weeks.map((w, idx) => {
 const pct = Math.min(100, Math.round((Number(w.expectedAmount || 0) / maxAmt) * 100));
-return `<div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded-3 border bg-light bg-opacity-50 h-100">
-<div class="small fw-semibold text-truncate" title="${esc(w.label)}">${esc(w.label)}</div>
-<div class="fw-bold text-success tabular-nums mt-1">${formatThb(w.expectedAmount || 0, 0)}</div>
-<div class="progress mt-1" style="height:5px;"><div class="progress-bar bg-success" style="width:${pct}%"></div></div>
-<div class="text-muted mt-1" style="font-size:.72rem;">${Number(w.invoiceCount || 0)} บิล</div>
+const parts = String(w.label || '').match(/^([^(]+)\(([^)]+)\)/);
+const wkTitle = parts ? parts[1].trim() : (w.label || '-');
+const wkRange = parts ? parts[2].trim() : '';
+return `<div class="col-6 col-md-4 col-xl-2"><div class="arcf-wk-3d${idx === 0 ? ' is-now' : ''} h-100">
+<div class="d-flex justify-content-between align-items-center gap-1"><span class="fw-bold small ${idx === 0 ? 'text-success' : 'text-dark'}">${esc(wkTitle)}</span><span class="badge bg-light text-secondary border" style="font-size:.66rem;">${esc(wkRange)}</span></div>
+<div class="fs-5 fw-bold ${idx === 0 ? 'text-success' : 'text-primary'} tabular-nums mt-2">${formatThb(w.expectedAmount || 0, 0)}</div>
+<div class="progress mt-2 rounded-pill" style="height:6px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${idx === 0 ? 'bg-success' : 'bg-primary'}" style="width:${pct}%"></div></div>
+<div class="text-muted mt-1 fw-semibold" style="font-size:.72rem;">${Number(w.invoiceCount || 0)} บิล</div>
 </div></div>`;
 }).join('');
 }
