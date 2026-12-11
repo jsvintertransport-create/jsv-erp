@@ -25,10 +25,10 @@ const ROLE_MODULE_MATRIX = {
   SALES_MGR:  { SALES_ORDER: ['VIEW','CREATE','EDIT','APPROVE'], PRODUCTION_JOB: ['VIEW'], AUDIT: ['VIEW'], APPROVAL_CENTER: ['VIEW','APPROVE'], SAMPLE: ['VIEW','CREATE','EDIT','APPROVE'], REPORTS: ['VIEW'] },
   SALES:      { SALES_ORDER: ['VIEW','CREATE','EDIT'], SAMPLE: ['VIEW','CREATE','EDIT'] },
   PLANNER:    { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW','CREATE','EDIT'], JUMBO: ['VIEW'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW'], TRANSFER: ['VIEW'], OT: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'] },
-  PROD_MGR:   { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW','CREATE','EDIT','APPROVE'], JUMBO: ['VIEW','CREATE','EDIT'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW','CREATE','EDIT','APPROVE'], TRANSFER: ['VIEW','CREATE','APPROVE'], AUDIT: ['VIEW'], OT: ['VIEW','CREATE','EDIT','APPROVE'], QUALITY: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'], COSTING_SYNC: ['VIEW','CREATE'] },
+  PROD_MGR:   { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW','CREATE','EDIT','APPROVE'], JUMBO: ['VIEW','CREATE','EDIT'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW','CREATE','EDIT','APPROVE'], TRANSFER: ['VIEW','CREATE','APPROVE'], APPROVAL_CENTER: ['VIEW','APPROVE'], SAMPLE: ['VIEW','APPROVE'], AUDIT: ['VIEW'], OT: ['VIEW','CREATE','EDIT','APPROVE'], QUALITY: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'], COSTING_SYNC: ['VIEW','CREATE'] },
   PROD_SUP:   { PRODUCTION_JOB: ['VIEW','CREATE','EDIT'], JUMBO: ['VIEW','CREATE','EDIT'], RESIN_MIXING: ['VIEW','CREATE','EDIT'], REWIND: ['VIEW','CREATE','EDIT','APPROVE'], TRANSFER: ['VIEW','CREATE','APPROVE'], APPROVAL_CENTER: ['VIEW','APPROVE'], SAMPLE: ['VIEW','EDIT'], OT: ['VIEW','CREATE','EDIT'], QUALITY: ['VIEW','CREATE','EDIT'], REPORTS: ['VIEW'], COSTING_SYNC: ['VIEW','CREATE'] },
   OPERATOR:   { PRODUCTION_JOB: ['VIEW'], JUMBO: ['VIEW','CREATE'], RESIN_MIXING: ['VIEW','CREATE'], REWIND: ['VIEW','CREATE','EDIT'], QUALITY: ['VIEW','CREATE'] },
-  PURCHASING: { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW'], REPORTS: ['VIEW'] }
+  PURCHASING: { SALES_ORDER: ['VIEW'], PRODUCTION_JOB: ['VIEW'], RESIN_MIXING: ['VIEW'], REPORTS: ['VIEW'] }
 };
 
 // ============================================================================
@@ -5794,11 +5794,23 @@ function getApprovalCenter_(user) {
     });
   });
 
+  // Strict role-based filtering so each approver only sees items they are authorized to decide
+  const roleUpper = String((user && user.RoleCode) || '').toUpperCase();
+  const allowedApprovalTypesByRole = {
+    ADMIN: ['SO_PRICE', 'SO_CREDIT', 'QUOTATION', 'JOB_REOPEN', 'BACKDATED_REWIND', 'SAMPLE'],
+    EXECUTIVE: ['SO_PRICE', 'SO_CREDIT', 'QUOTATION', 'JOB_REOPEN', 'BACKDATED_REWIND', 'SAMPLE'],
+    SALES_MGR: ['SO_PRICE', 'SO_CREDIT', 'QUOTATION', 'SAMPLE'],
+    PROD_MGR: ['JOB_REOPEN', 'BACKDATED_REWIND', 'SAMPLE'],
+    PROD_SUP: ['JOB_REOPEN', 'BACKDATED_REWIND']
+  };
+  const allowedTypes = allowedApprovalTypesByRole[roleUpper] || [];
+  const visibleItems = items.filter(it => allowedTypes.indexOf(it.itemType) >= 0);
+
   // (OT removed from Approval Center per approved scope)
-  items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  const counts = { ALL: items.length, SO_PRICE: 0, SO_CREDIT: 0, QUOTATION: 0, JOB_REOPEN: 0, BACKDATED_REWIND: 0, SAMPLE: 0 };
-  items.forEach(it => { if (counts[it.itemType] !== undefined) counts[it.itemType]++; });
-  return { items: items, counts: counts };
+  visibleItems.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const counts = { ALL: visibleItems.length, SO_PRICE: 0, SO_CREDIT: 0, QUOTATION: 0, JOB_REOPEN: 0, BACKDATED_REWIND: 0, SAMPLE: 0 };
+  visibleItems.forEach(it => { if (counts[it.itemType] !== undefined) counts[it.itemType]++; });
+  return { items: visibleItems, counts: counts };
 }
 
 function decideApprovalCenterItem_(user, payload, requestId) {

@@ -939,25 +939,25 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <aside class="sidebar" id="sidebar" aria-label="เมนูหลักระบบผลิต">
 <nav class="nav flex-column nav-scroll" id="sideNav">
 <div class="nav-group-label grp-overview">OVERVIEW &amp; APPROVAL</div>
-<a class="nav-link active" data-view="dashboard" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('dashboard')"><i class="bi bi-speedometer2"></i><span class="nav-label">แดชบอร์ด</span></a>
-<a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_SUP" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link active" data-view="dashboard" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('dashboard')"><i class="bi bi-speedometer2"></i><span class="nav-label">แดชบอร์ด</span></a>
+<a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_MGR,PROD_SUP" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <div class="nav-group-label grp-sales">SALES &amp; CRM</div>
 <a class="nav-link" data-view="sales_dash" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_dash')"><i class="bi bi-graph-up-arrow"></i><span class="nav-label">แดชบอร์ดฝ่ายขาย</span></a>
 <a class="nav-link" data-view="sales_targets" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_targets')"><i class="bi bi-bullseye"></i><span class="nav-label">เป้าขาย &amp; KPI ฝ่ายขาย</span></a>
 <a class="nav-link" data-view="price_list" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('price_list')"><i class="bi bi-tags-fill"></i><span class="nav-label">ราคาขายอัพเดท</span></a>
 <a class="nav-link" data-view="quotations" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('quotations')"><i class="bi bi-file-earmark-text-fill"></i><span class="nav-label">ใบเสนอราคา</span></a>
 <a class="nav-link" data-view="sales" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales')"><i class="bi bi-cart-check"></i><span class="nav-label">รับคำสั่งซื้อ (SO)</span> <span id="sbBadge-sales" class="badge rounded-pill bg-warning text-dark ms-auto sb-badge d-none">0</span></a>
-<a class="nav-link" data-view="sample" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES,PROD_SUP" onclick="switchView('sample')"><i class="bi bi-gift"></i><span class="nav-label">ขออนุมัติตัวอย่าง</span></a>
+<a class="nav-link" data-view="sample" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES,PROD_MGR,PROD_SUP" onclick="switchView('sample')"><i class="bi bi-gift"></i><span class="nav-label">ขออนุมัติตัวอย่าง</span></a>
 <a class="nav-link" data-view="my_customers" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_customers')"><i class="bi bi-building-check"></i><span class="nav-label">ลูกค้าของฉัน</span></a>
 <a class="nav-link" data-view="my_items" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_items')"><i class="bi bi-box-seam"></i><span class="nav-label">ItemDetails ของฉัน</span></a>
 <div class="nav-group-label grp-mes">PRODUCTION MES</div>
-<a class="nav-link" data-view="planning" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP" onclick="switchView('planning')"><i class="bi bi-calendar2-week"></i><span class="nav-label">1. วางแผน &amp; ใบสั่งผลิต (JOB)</span> <span id="sbBadge-planning" class="badge rounded-pill bg-info text-dark ms-auto sb-badge d-none">0</span></a>
-<a class="nav-link" data-view="daily_resin_req" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('daily_resin_req')"><i class="bi bi-send-plus"></i><span class="nav-label">2. แจ้งเบิก &amp; ผสมเม็ดพลาสติก</span> <span id="sbBadge-daily_resin_req" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link" data-view="planning" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('planning')"><i class="bi bi-calendar2-week"></i><span class="nav-label">1. วางแผน &amp; ใบสั่งผลิต (JOB)</span> <span id="sbBadge-planning" class="badge rounded-pill bg-info text-dark ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link" data-view="daily_resin_req" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('daily_resin_req')"><i class="bi bi-send-plus"></i><span class="nav-label">2. แจ้งเบิก &amp; ผสมเม็ดพลาสติก</span> <span id="sbBadge-daily_resin_req" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="jumbo_daily" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('jumbo_daily')"><i class="bi bi-disc-fill"></i><span class="nav-label">3. จัมโบ้รายวัน &amp; สต็อกจัมโบ้</span></a>
-<a class="nav-link" data-view="rewind" data-group="Production MES" data-roles="ADMIN,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('rewind')"><i class="bi bi-arrow-repeat"></i><span class="nav-label">4. กรอ / สลิต &amp; LOT</span></a>
+<a class="nav-link" data-view="rewind" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('rewind')"><i class="bi bi-arrow-repeat"></i><span class="nav-label">4. กรอ / สลิต &amp; LOT</span></a>
 <div class="nav-group-label grp-wh">WAREHOUSE &amp; REPORTS</div>
-<a class="nav-link" data-view="transfer" data-group="Warehouse &amp; IMS" data-roles="ADMIN,PROD_MGR,PROD_SUP,PLANNER" onclick="switchView('transfer')"><i class="bi bi-truck"></i><span class="nav-label">ส่งมอบเข้าคลัง (IMS)</span> <span id="sbBadge-transfer" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
-<a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
+<a class="nav-link" data-view="transfer" data-group="Warehouse &amp; IMS" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,PLANNER" onclick="switchView('transfer')"><i class="bi bi-truck"></i><span class="nav-label">ส่งมอบเข้าคลัง (IMS)</span> <span id="sbBadge-transfer" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
 <div class="nav-group-label grp-sys">SYSTEM &amp; MASTER</div>
 <a class="nav-link" data-view="master" data-group="System" data-roles="ADMIN,EXECUTIVE" onclick="switchView('master')"><i class="bi bi-database"></i><span class="nav-label">ข้อมูลสินค้า (Master Data)</span></a>
 <a class="nav-link" data-view="users" data-group="System" data-roles="ADMIN" onclick="switchView('users')"><i class="bi bi-people-fill"></i><span class="nav-label">จัดการพนักงาน &amp; สิทธิ์</span></a>
@@ -4064,6 +4064,8 @@ return rolesAttr.split(',').map(r => r.trim().toUpperCase()).includes(role);
 function getDefaultViewForRole(roleCode) {
 const role = String(roleCode || '').toUpperCase();
 if (role === 'SALES') return 'sales_dash';
+if (role === 'OPERATOR') return 'daily_resin_req';
+if (role === 'PLANNER' || role === 'PURCHASING') return 'planning';
 if (isRoleAllowedForView('dashboard', role)) return 'dashboard';
 const firstAllowed = Array.from(document.querySelectorAll('#sideNav .nav-link[data-view]'))
 .find(el => isRoleAllowedForView(el.dataset.view, role));
