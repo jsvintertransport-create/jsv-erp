@@ -327,11 +327,120 @@ function sendApprovalDecision(info = {}) {
   return p;
 }
 
+function sendArCashflowDigest(report = {}) {
+  const to = String(report.emailTo || process.env.AR_DIGEST_EMAIL_TO || process.env.APPROVAL_EMAIL_TO || process.env.SMTP_USER || '').trim();
+  const appUrl = getAppUrl();
+  const kpi = report.kpi || {};
+  const overdueTop = Array.isArray(report.overdueCustomers) ? report.overdueCustomers.slice(0, 15) : [];
+  const billingSoon = Array.isArray(report.billingSoonCustomers) ? report.billingSoonCustomers.slice(0, 12) : [];
+  const weekly = Array.isArray(report.weeklyForecast) ? report.weeklyForecast.slice(0, 6) : [];
+
+  const overdueRows = overdueTop.map((c, idx) => `
+    <tr style="border-bottom:1px solid #f1f5f9;">
+      <td style="padding:7px 8px;color:#64748b;">${idx + 1}</td>
+      <td style="padding:7px 8px;font-family:monospace;">${escHtml(c.expressCode || c.customerCode || '-')}</td>
+      <td style="padding:7px 8px;font-weight:600;">${escHtml(c.customerName || '-')}</td>
+      <td style="padding:7px 8px;color:#475569;">${escHtml(c.salesOwner || '-')}</td>
+      <td style="padding:7px 8px;text-align:right;font-weight:700;color:#dc2626;">฿${fmtMoney(c.overdueAmount)}</td>
+      <td style="padding:7px 8px;text-align:center;"><span style="background:#fee2e2;color:#b91c1c;padding:2px 7px;border-radius:10px;font-size:12px;font-weight:700;">${fmtNum(c.maxOverdueDays)} วัน</span></td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" style="padding:12px;text-align:center;color:#64748b;">ไม่มีลูกค้าค้างชำระเกินกำหนด 🎉</td></tr>';
+
+  const billingRows = billingSoon.map((c) => `
+    <tr style="border-bottom:1px solid #f1f5f9;">
+      <td style="padding:6px 8px;font-family:monospace;">${escHtml(c.expressCode || c.customerCode || '-')}</td>
+      <td style="padding:6px 8px;font-weight:600;">${escHtml(c.customerName || '-')}</td>
+      <td style="padding:6px 8px;">${escHtml(c.billingScheduleLabel || '-')}</td>
+      <td style="padding:6px 8px;text-align:right;font-weight:700;color:#1d4ed8;">฿${fmtMoney(c.totalBalance)}</td>
+      <td style="padding:6px 8px;">${escHtml(c.nextBillingDate || '-')}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="padding:10px;text-align:center;color:#64748b;">ไม่มีรายการถึงรอบวางบิลใน 7 วันนี้</td></tr>';
+
+  const weekRows = weekly.map((w) => `
+    <tr style="border-bottom:1px solid #f1f5f9;">
+      <td style="padding:6px 8px;font-weight:600;">${escHtml(w.label || '-')}</td>
+      <td style="padding:6px 8px;text-align:center;">${fmtNum(w.invoiceCount)} บิล</td>
+      <td style="padding:6px 8px;text-align:right;font-weight:700;color:#059669;">฿${fmtMoney(w.expectedAmount)}</td>
+    </tr>
+  `).join('');
+
+  const subject = `[JSV ERP สรุป AR & Cashflow] ค้างเกินกำหนด ฿${fmtMoney(kpi.overdueOver15Amount || kpi.overdueAmount)} · คาดรับ 7 วัน ฿${fmtMoney(kpi.dueNext7DaysAmount)}`;
+  const html = `
+    <div style="font-family:'Segoe UI',Tahoma,sans-serif;max-width:740px;margin:0 auto;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#ffffff;">
+      <div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#ffffff;padding:20px 24px;">
+        <div style="font-size:12px;letter-spacing:0.6px;opacity:0.85;">JSV INTERPRODUCTS · AR &amp; CASHFLOW FORECAST</div>
+        <h2 style="margin:6px 0 0;font-size:19px;">📊 รายงานสรุปลูกหนี้ค้างชำระ &amp; คาดการณ์เงินเข้า (Cashflow)</h2>
+        <div style="font-size:12px;opacity:0.8;margin-top:4px;">ข้อมูล ณ ${nowBangkokStr()}</div>
+      </div>
+      <div style="padding:20px 24px;color:#1e293b;font-size:13px;line-height:1.5;">
+        <table style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px 18px;">
+          <tr>
+            <td style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#64748b;">ลูกหนี้ค้างรับทั้งหมด</div>
+              <div style="font-size:16px;font-weight:800;color:#0f172a;margin-top:2px;">฿${fmtMoney(kpi.totalOutstanding)}</div>
+              <div style="font-size:11px;color:#64748b;">${fmtNum(kpi.openInvoiceCount)} บิล</div>
+            </td>
+            <td style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#991b1b;">เกินกำหนด &gt;15 วัน (ด่วน)</div>
+              <div style="font-size:16px;font-weight:800;color:#dc2626;margin-top:2px;">฿${fmtMoney(kpi.overdueOver15Amount)}</div>
+              <div style="font-size:11px;color:#991b1b;">${fmtNum(kpi.overdueOver15Customers)} ราย</div>
+            </td>
+            <td style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#065f46;">คาดรับเงิน 7 วันนี้</div>
+              <div style="font-size:16px;font-weight:800;color:#059669;margin-top:2px;">฿${fmtMoney(kpi.dueNext7DaysAmount)}</div>
+              <div style="font-size:11px;color:#065f46;">ตามรอบจ่ายจริง</div>
+            </td>
+            <td style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#1e40af;">คาดรับเงิน 30 วันนี้</div>
+              <div style="font-size:16px;font-weight:800;color:#1d4ed8;margin-top:2px;">฿${fmtMoney(kpi.dueNext30DaysAmount)}</div>
+              <div style="font-size:11px;color:#1e40af;">วางบิล 7 วัน: ${fmtNum(kpi.billingSoonCount)} ราย</div>
+            </td>
+          </tr>
+        </table>
+
+        <h3 style="margin:14px 0 8px;font-size:15px;color:#b91c1c;">⚠️ ลูกค้าค้างชำระเกินกำหนดที่ต้องติดตาม (Top ${overdueTop.length})</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e2e8f0;">
+          <thead><tr style="background:#f8fafc;color:#475569;text-align:left;">
+            <th style="padding:7px 8px;">#</th><th style="padding:7px 8px;">รหัส</th><th style="padding:7px 8px;">ชื่อลูกค้า</th><th style="padding:7px 8px;">ผู้ดูแล</th><th style="padding:7px 8px;text-align:right;">ยอดเกินกำหนด</th><th style="padding:7px 8px;text-align:center;">ค้างสูงสุด</th>
+          </tr></thead>
+          <tbody>${overdueRows}</tbody>
+        </table>
+
+        ${billingSoon.length ? `
+          <h3 style="margin:18px 0 8px;font-size:15px;color:#1d4ed8;">📅 ลูกค้าถึงรอบวางบิลใน 7 วันข้างหน้า (${billingSoon.length} ราย)</h3>
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e2e8f0;">
+            <thead><tr style="background:#f8fafc;color:#475569;text-align:left;">
+              <th style="padding:6px 8px;">รหัส</th><th style="padding:6px 8px;">ชื่อลูกค้า</th><th style="padding:6px 8px;">รอบวางบิล</th><th style="padding:6px 8px;text-align:right;">ยอดค้างรวม</th><th style="padding:6px 8px;">วันวางบิลถัดไป</th>
+            </tr></thead>
+            <tbody>${billingRows}</tbody>
+          </table>` : ''}
+
+        ${weekly.length ? `
+          <h3 style="margin:18px 0 8px;font-size:15px;color:#059669;">💵 คาดการณ์กระแสเงินสดรับ (Cashflow 6 สัปดาห์ข้างหน้า)</h3>
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e2e8f0;">
+            <thead><tr style="background:#f8fafc;color:#475569;text-align:left;">
+              <th style="padding:6px 8px;">ช่วงสัปดาห์</th><th style="padding:6px 8px;text-align:center;">จำนวนบิล</th><th style="padding:6px 8px;text-align:right;">ยอดคาดรับเงิน</th>
+            </tr></thead>
+            <tbody>${weekRows}</tbody>
+          </table>` : ''}
+
+        ${appUrl ? `<div style="margin-top:20px;text-align:center;"><a href="${escHtml(appUrl)}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:8px;">เปิดดูรายละเอียด AR &amp; Cashflow ในระบบ JSV ERP</a></div>` : ''}
+      </div>
+      <div style="background:#f8fafc;padding:12px 24px;font-size:11.5px;color:#64748b;border-top:1px solid #e2e8f0;">
+        รายงานอัตโนมัติจากระบบ JSV Interproducts ERP (ข้อมูลบิลลูกหนี้ซิงก์จาก Express ARTRN)
+      </div>
+    </div>
+  `;
+
+  return sendEmail({ to, subject, html });
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
   sendJobOpened,
   sendInboundPlanCreated,
   sendApprovalAlert,
-  sendApprovalDecision
+  sendApprovalDecision,
+  sendArCashflowDigest
 };

@@ -399,6 +399,18 @@ function apiCall(action, payload, sessionToken) {
         requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
         data = copySalesTargetsFromPrevMonth_(user, payload || {});
         break;
+      case 'saveCustomerBillingSchedule':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        data = saveCustomerBillingSchedule_(user, payload || {});
+        break;
+      case 'getArCashflowDashboard':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        data = getArCashflowDashboard_(user, payload || {});
+        break;
+      case 'sendArCashflowDigestNow':
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        data = sendArCashflowDigestNow_(user, payload || {});
+        break;
       case 'getSalesOrders':
         requirePermission_(user, 'SALES_ORDER', 'VIEW');
         data = readOrComputeViewCache_('SO', user, payload || {}, 120, function() {
@@ -14722,4 +14734,300 @@ function copySalesTargetsFromPrevMonth_(user, payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ============================================================================
+// [ZONE: PHASE 3 — AR CALENDAR, CASHFLOW FORECAST & AUTOMATED OVERDUE DIGEST]
+// ============================================================================
+
+const AR_SCHEDULE_COLUMNS_ = ['BillingCycleType', 'BillingCycleDay', 'PaymentCycleType', 'PaymentCycleDay', 'BillingPaymentNote'];
+
+function formatScheduleLabel_(type, day, isBilling) {
+  const t = String(type || '').toUpperCase();
+  const d = Number(day || 0);
+  const wdNames = { 1: 'จันทร์', 2: 'อังคาร', 3: 'พุธ', 4: 'พฤหัสบดี', 5: 'ศุกร์' };
+  if (t === 'MONTHLY_DAY' && d >= 1 && d <= 31) return (isBilling ? 'วางบิลทุกวันที่ ' : 'จ่ายทุกวันที่ ') + d;
+  if (t === 'END_OF_MONTH') return isBilling ? 'วางบิลสิ้นเดือน' : 'จ่ายสิ้นเดือน';
+  if (t === 'BIWEEKLY') return isBilling ? 'วางบิลวันที่ 15 & สิ้นเดือน' : 'จ่ายวันที่ 15 & สิ้นเดือน';
+  if (t === 'WEEKLY_DAY' && wdNames[d]) return (isBilling ? 'วางบิลทุกวัน' : 'จ่ายทุกวัน') + wdNames[d];
+  if (isBilling) return 'วางบิลพร้อมส่งของ';
+  return 'ตามเครดิตเทอมบิล';
+}
+
+function parseIsoDateSafe_(str) {
+  const s = String(str || '').replace(/^'+/, '').trim().slice(0, 10);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  let y = Number(m[1]);
+  if (y > 2400) y -= 543;
+  const dt = new Date(y, Number(m[2]) - 1, Number(m[3]));
+  return isNaN(dt.getTime()) ? null : dt;
+}
+
+function fmtIsoDateLocal_(dt) {
+  if (!dt || isNaN(dt.getTime())) return '';
+  return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+}
+
+function nextCycleDateOnOrAfter_(baseDate, cycleType, cycleDay) {
+  const base = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const t = String(cycleType || '').toUpperCase();
+  const d = Number(cycleDay || 0);
+  if (t === 'MONTHLY_DAY' && d >= 1 && d <= 31) {
+    const lastCur = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+    const cand1 = new Date(base.getFullYear(), base.getMonth(), Math.min(d, lastCur));
+    if (cand1 >= base) return cand1;
+    const lastNext = new Date(base.getFullYear(), base.getMonth() + 2, 0).getDate();
+    return new Date(base.getFullYear(), base.getMonth() + 1, Math.min(d, lastNext));
+  }
+  if (t === 'END_OF_MONTH') {
+    return new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  }
+  if (t === 'BIWEEKLY') {
+    const mid = new Date(base.getFullYear(), base.getMonth(), 15);
+    if (mid >= base) return mid;
+    return new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  }
+  if (t === 'WEEKLY_DAY' && d >= 1 && d <= 5) {
+    const curDow = base.getDay(); // 0=Sun..6=Sat
+    let diff = (d - curDow + 7) % 7;
+    return new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff);
+  }
+  return base;
+}
+
+function saveCustomerBillingSchedule_(user, payload) {
+  const custId = String((payload && payload.customerId) || '').trim();
+  if (!custId) throwAppError_('INVALID_INPUT', 'ไม่พบรหัสลูกค้า');
+  const cust = assertCustomerAccess_(user, custId);
+
+  const bType = String(payload.billingCycleType || 'ON_DELIVERY').trim().toUpperCase();
+  const bDay = Math.max(0, Math.min(31, Number(payload.billingCycleDay || 0) || 0));
+  const pType = String(payload.paymentCycleType || 'CREDIT_DAYS').trim().toUpperCase();
+  const pDay = Math.max(0, Math.min(31, Number(payload.paymentCycleDay || 0) || 0));
+  const note = String(payload.billingPaymentNote || '').trim().slice(0, 300);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureSheetColumns_('Customers', AR_SCHEDULE_COLUMNS_);
+    const now = nowIso_();
+    updateRowObjectByKey_('Customers', 'CustomerID', custId, {
+      BillingCycleType: bType,
+      BillingCycleDay: bDay || '',
+      PaymentCycleType: pType,
+      PaymentCycleDay: pDay || '',
+      BillingPaymentNote: note,
+      UpdatedAt: now,
+      UpdatedBy: user.Username
+    });
+    invalidateSheetCache_('Customers');
+    invalidateProdCacheVersion_();
+    writeAudit_(user.Username, user.RoleCode, 'CUSTOMER', 'UPDATE_AR_SCHEDULE', 'Customers', custId, '',
+      'ตั้งค่าปฏิทินวางบิล/รับเงิน: ' + formatScheduleLabel_(bType, bDay, true) + ' · ' + formatScheduleLabel_(pType, pDay, false));
+    return {
+      customerId: custId,
+      billingCycleType: bType,
+      billingCycleDay: bDay,
+      paymentCycleType: pType,
+      paymentCycleDay: pDay,
+      billingPaymentNote: note,
+      billingLabel: formatScheduleLabel_(bType, bDay, true),
+      paymentLabel: formatScheduleLabel_(pType, pDay, false)
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function computeArCashflowCore_(user, params) {
+  params = params || {};
+  const role = user ? String(user.RoleCode || '').toUpperCase() : 'ADMIN';
+  const restrictToSales = user && role === 'SALES';
+  const allowedCustIds = restrictToSales ? getAccessibleCustomerIdSet_(user, true) : null;
+
+  const custs = readCachedMasterSheet_('Customers', 180);
+  const custById = {};
+  const custByExp = {};
+  custs.forEach(function(c) {
+    const cid = String(c.CustomerID || '').trim();
+    if (cid) custById[cid] = c;
+    const ec = String(c.ExpressCode || c.CustomerCode || '').trim();
+    if (ec) {
+      custByExp[ec] = c;
+      if (/^\d{1,4}$/.test(ec)) custByExp[ec.padStart(4, '0')] = c;
+    }
+  });
+
+  const ss = getDb_();
+  const arRows = (ss && ss.getSheetByName('ExpressARInvoices')) ? readSheetObjects_('ExpressARInvoices') : [];
+  const today = new Date();
+  const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayIso = fmtIsoDateLocal_(todayMid);
+
+  // Prepare 6 weekly forecast buckets starting today
+  const weeks = [];
+  for (let w = 0; w < 6; w++) {
+    const ws = new Date(todayMid.getFullYear(), todayMid.getMonth(), todayMid.getDate() + w * 7);
+    const we = new Date(todayMid.getFullYear(), todayMid.getMonth(), todayMid.getDate() + w * 7 + 6);
+    weeks.push({
+      index: w,
+      startDate: fmtIsoDateLocal_(ws),
+      endDate: fmtIsoDateLocal_(we),
+      label: (w === 0 ? 'สัปดาห์นี้' : ('สัปดาห์ +' + w)) + ' (' + String(ws.getDate()).padStart(2, '0') + '/' + String(ws.getMonth() + 1).padStart(2, '0') + '–' + String(we.getDate()).padStart(2, '0') + '/' + String(we.getMonth() + 1).padStart(2, '0') + ')',
+      invoiceCount: 0,
+      expectedAmount: 0
+    });
+  }
+
+  let totalOutstanding = 0;
+  let overdueAmount = 0;
+  let overdueOver15Amount = 0;
+  let dueNext7DaysAmount = 0;
+  let dueNext30DaysAmount = 0;
+  let openInvoiceCount = 0;
+
+  const custAgg = {};
+
+  arRows.forEach(function(inv) {
+    const bal = Number(inv.BalanceAmount || 0);
+    if (!Number.isFinite(bal) || bal <= 0.01) return;
+    const st = String(inv.Status || '').toUpperCase();
+    if (st === 'PAID' || st === 'CANCELLED') return;
+
+    const ec = String(inv.ExpressCode || inv.CustomerCode || '').trim();
+    const cust = custById[String(inv.CustomerID || '').trim()]
+      || custByExp[ec]
+      || (/^\d{1,4}$/.test(ec) ? custByExp[ec.padStart(4, '0')] : null)
+      || null;
+    const cid = cust ? String(cust.CustomerID) : ('EXP-' + (ec || inv.InvoiceNo));
+    if (restrictToSales && (!cust || !allowedCustIds[cid])) return;
+
+    const invDate = parseIsoDateSafe_(inv.InvoiceDate) || todayMid;
+    const creditDays = Math.max(0, Number((cust && cust.CreditDays) || 30));
+    const rawDue = parseIsoDateSafe_(inv.DueDate) || new Date(invDate.getFullYear(), invDate.getMonth(), invDate.getDate() + creditDays);
+
+    const bType = String((cust && cust.BillingCycleType) || 'ON_DELIVERY').toUpperCase();
+    const bDay = Number((cust && cust.BillingCycleDay) || 0) || 0;
+    const pType = String((cust && cust.PaymentCycleType) || 'CREDIT_DAYS').toUpperCase();
+    const pDay = Number((cust && cust.PaymentCycleDay) || 0) || 0;
+
+    // Expected payment date: adjust due date forward to customer's real payment cycle if configured
+    const expectedPayDateObj = (pType && pType !== 'CREDIT_DAYS')
+      ? nextCycleDateOnOrAfter_(rawDue, pType, pDay)
+      : rawDue;
+    const expectedPayIso = fmtIsoDateLocal_(expectedPayDateObj);
+
+    const daysOverdue = Math.floor((todayMid.getTime() - rawDue.getTime()) / 86400000);
+    const daysUntilExpectedPay = Math.floor((expectedPayDateObj.getTime() - todayMid.getTime()) / 86400000);
+
+    openInvoiceCount++;
+    totalOutstanding += bal;
+    if (daysOverdue > 0) overdueAmount += bal;
+    if (daysOverdue > 15) overdueOver15Amount += bal;
+
+    // Cashflow forecast: overdue invoices that haven't been paid yet are expected in Week 0 if expectedPay <= today+6
+    const effectiveDays = Math.max(0, daysUntilExpectedPay);
+    if (effectiveDays <= 6) dueNext7DaysAmount += bal;
+    if (effectiveDays <= 29) dueNext30DaysAmount += bal;
+    const wkIdx = Math.floor(effectiveDays / 7);
+    if (wkIdx >= 0 && wkIdx < 6) {
+      weeks[wkIdx].invoiceCount++;
+      weeks[wkIdx].expectedAmount += bal;
+    }
+
+    if (!custAgg[cid]) {
+      const nextBillObj = (bType !== 'ON_DELIVERY') ? nextCycleDateOnOrAfter_(todayMid, bType, bDay) : null;
+      const daysToBill = nextBillObj ? Math.floor((nextBillObj.getTime() - todayMid.getTime()) / 86400000) : 999;
+      custAgg[cid] = {
+        customerId: cust ? cust.CustomerID : '',
+        expressCode: (cust && (cust.ExpressCode || cust.CustomerCode)) || ec || '-',
+        customerCode: (cust && cust.CustomerCode) || ec || '-',
+        customerName: (cust && cust.CustomerName) || inv.CustomerName || '-',
+        salesOwner: (cust && (cust.AssignedSalesUsername || cust.SalesOwner || cust.SalesCode)) || '-',
+        creditDays: creditDays,
+        billingCycleType: bType,
+        billingCycleDay: bDay,
+        paymentCycleType: pType,
+        paymentCycleDay: pDay,
+        billingPaymentNote: (cust && cust.BillingPaymentNote) || '',
+        hasCustomSchedule: (bType !== 'ON_DELIVERY' || pType !== 'CREDIT_DAYS'),
+        billingScheduleLabel: formatScheduleLabel_(bType, bDay, true),
+        paymentScheduleLabel: formatScheduleLabel_(pType, pDay, false),
+        nextBillingDate: nextBillObj ? fmtIsoDateLocal_(nextBillObj) : '',
+        billingSoon: daysToBill >= 0 && daysToBill <= 7,
+        invoiceCount: 0,
+        totalBalance: 0,
+        overdueAmount: 0,
+        overdueOver15Amount: 0,
+        maxOverdueDays: 0,
+        nextExpectedPayDate: ''
+      };
+    }
+    const ca = custAgg[cid];
+    ca.invoiceCount++;
+    ca.totalBalance += bal;
+    if (daysOverdue > 0) ca.overdueAmount += bal;
+    if (daysOverdue > 15) ca.overdueOver15Amount += bal;
+    if (daysOverdue > ca.maxOverdueDays) ca.maxOverdueDays = daysOverdue;
+    if (!ca.nextExpectedPayDate || (expectedPayIso && expectedPayIso < ca.nextExpectedPayDate)) {
+      ca.nextExpectedPayDate = expectedPayIso;
+    }
+  });
+
+  const customerList = Object.values(custAgg).map(function(c) {
+    c.totalBalance = Number(c.totalBalance.toFixed(2));
+    c.overdueAmount = Number(c.overdueAmount.toFixed(2));
+    c.overdueOver15Amount = Number(c.overdueOver15Amount.toFixed(2));
+    return c;
+  }).sort(function(a, b) {
+    return (b.overdueOver15Amount - a.overdueOver15Amount) || (b.overdueAmount - a.overdueAmount) || (b.totalBalance - a.totalBalance);
+  });
+
+  weeks.forEach(function(w) { w.expectedAmount = Number(w.expectedAmount.toFixed(2)); });
+
+  const overdueCustomers = customerList.filter(c => c.overdueAmount > 0);
+  const overdueOver15Customers = customerList.filter(c => c.overdueOver15Amount > 0);
+  const billingSoonCustomers = customerList.filter(c => c.billingSoon);
+
+  return {
+    asOfDate: todayIso,
+    canSendDigest: !restrictToSales,
+    kpi: {
+      totalOutstanding: Number(totalOutstanding.toFixed(2)),
+      overdueAmount: Number(overdueAmount.toFixed(2)),
+      overdueOver15Amount: Number(overdueOver15Amount.toFixed(2)),
+      dueNext7DaysAmount: Number(dueNext7DaysAmount.toFixed(2)),
+      dueNext30DaysAmount: Number(dueNext30DaysAmount.toFixed(2)),
+      openInvoiceCount: openInvoiceCount,
+      customerCount: customerList.length,
+      overdueCustomers: overdueCustomers.length,
+      overdueOver15Customers: overdueOver15Customers.length,
+      billingSoonCount: billingSoonCustomers.length
+    },
+    weeklyForecast: weeks,
+    customers: customerList,
+    overdueCustomers: overdueCustomers.slice(0, 20),
+    billingSoonCustomers: billingSoonCustomers.slice(0, 20)
+  };
+}
+
+function getArCashflowDashboard_(user, params) {
+  return computeArCashflowCore_(user, params || {});
+}
+
+function buildArCashflowReportForDigest_(params) {
+  return computeArCashflowCore_(null, params || {});
+}
+
+function sendArCashflowDigestNow_(user, payload) {
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  const report = computeArCashflowCore_(null, payload || {});
+  if (payload && payload.emailTo) report.emailTo = String(payload.emailTo).trim();
+  if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendArCashflowDigest === 'function') {
+    JSV_NOTIFY.sendArCashflowDigest(report);
+  }
+  writeAudit_(user.Username, user.RoleCode, 'AR_CASHFLOW', 'SEND_DIGEST_EMAIL', 'ExpressARInvoices', report.asOfDate, '',
+    'ส่งอีเมลสรุป AR & Cashflow (ค้างรวม ฿' + report.kpi.totalOutstanding + ', เกิน 15 วัน ฿' + report.kpi.overdueOver15Amount + ')');
+  return { sent: true, asOfDate: report.asOfDate, kpi: report.kpi };
 }

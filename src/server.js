@@ -647,6 +647,25 @@ app.post('/api/admin/test-notifications', requireAuth, requireModule('admin'), a
   }
 });
 
+// Scheduled / On-demand AR & Cashflow Email Digest (Cloud Scheduler or Admin trigger)
+app.post('/api/cron/ar-digest', async (req, res) => {
+  try {
+    const cronSecret = String(process.env.CRON_SECRET || process.env.SYNC_API_KEY || '').trim();
+    const hdrSecret = String(req.headers['x-cron-secret'] || req.headers['x-sync-key'] || '').trim();
+    if (!cronSecret || !hdrSecret || !timingSafeEqualStr(cronSecret, hdrSecret)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized cron trigger' });
+    }
+    const { getEngine } = require('./routes/gasApps');
+    const prodEngine = getEngine('prod');
+    const report = await prodEngine.runFunction('buildArCashflowReportForDigest_', [{}], 'cron@jsv.local');
+    const notifier = require('./services/notifier');
+    const mailRes = await notifier.sendArCashflowDigest(report);
+    res.json({ ok: true, email: mailRes, kpi: report && report.kpi });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ============================================================================
 // 5. CUSTOMERS MASTER DATA (SALES & MES)
 // ============================================================================
