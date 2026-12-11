@@ -5,3 +5,4 @@ node_modules/
 express-bridge/.env.sync
 *.log
 .DS_Store
+express-bridge/logs/

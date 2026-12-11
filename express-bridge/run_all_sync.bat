@@ -6,7 +6,7 @@ REM Reads settings from express-bridge\.env.sync (not tracked by Git)
 
 set "SCRIPT_DIR=%~dp0"
 set "ENV_FILE=%SCRIPT_DIR%.env.sync"
-set "LOG_DIR=%LOCALAPPDATA%\JSV-Express-Sync"
+set "LOG_DIR=%SCRIPT_DIR%logs"
 if not exist "%LOG_DIR%" mkdir "%LOG_DIR%" >nul 2>&1
 set "LOG_FILE=%LOG_DIR%\sync.log"
 
