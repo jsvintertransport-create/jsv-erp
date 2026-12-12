@@ -3048,8 +3048,18 @@ function createSO_(user, payload, requestId) {
     const totalQty = ev.totalQty;
     const totalCartons = ev.totalCartons;
     const totalAmount = ev.totalAmount;
-    const needsPriceApproval = ev.needsPriceApproval;
+    let needsPriceApproval = ev.needsPriceApproval;
     const priceWarnParts = ev.priceWarnParts;
+    // 1:1 Approved Quotation Price Binding: if converted from an APPROVED QT, skip redundant 2nd price approval
+    const srcQuoteId = String(payload.sourceQuoteId || '').trim();
+    if (needsPriceApproval && srcQuoteId && payload.approvedQuotePriceBypass === true) {
+      try {
+        const srcQt = readSheetObjects_('Quotations', true).find(q => String(q.QuoteID) === srcQuoteId);
+        if (srcQt && String(srcQt.ApprovalStatus || '').toUpperCase() === 'APPROVED') {
+          needsPriceApproval = false;
+        }
+      } catch (_eQtBypass) {}
+    }
     const payTermUpper = String(payload.paymentTerm || 'CREDIT').toUpperCase() === 'CASH' ? 'CASH' : 'CREDIT';
 
     // Route 1 Guardrail: Live Credit & Express AR Check with Manager Override support
@@ -10982,6 +10992,22 @@ function markQuotationSentToCustomer_(user, payload) {
   }
 }
 
+function parseFilmSpecFromText_(text) {
+  const s = String(text || '');
+  let micron = '';
+  let widthMm = '';
+  let lengthM = '';
+  const mMic = s.match(/(\d+(?:\.\d+)?)\s*(?:mc|mic|micron|ไมครอน)/i);
+  if (mMic) micron = Number(mMic[1]);
+  const mWcm = s.match(/(\d+(?:\.\d+)?)\s*(?:cm|ซม\.?)/i);
+  const mWmm = s.match(/(\d+(?:\.\d+)?)\s*(?:mm|มม\.?)/i);
+  if (mWmm) widthMm = Number(mWmm[1]);
+  else if (mWcm) widthMm = Math.round(Number(mWcm[1]) * 10);
+  const mLen = s.match(/(?:x|\*|×|\s)\s*(\d+(?:\.\d+)?)\s*(?:m|ม\.?)(?!\w)/i);
+  if (mLen) lengthM = Number(mLen[1]);
+  return { micron: micron, widthMm: widthMm, lengthM: lengthM };
+}
+
 function recordQuotationCustomerAcceptance_(user, payload) {
   const quoteId = String((payload && payload.quoteId) || '').trim();
   const note = String((payload && payload.note) || '').trim();
@@ -10999,9 +11025,90 @@ function recordQuotationCustomerAcceptance_(user, payload) {
     }
     const now = nowIso_();
     const revNo = Math.max(1, Number(qt.CurrentRevNo || 1));
+    const qLines = readSheetObjects_('QuotationItems', true).filter(l => String(l.QuoteID) === quoteId);
+    const hasBelowPolicyLine = qLines.some(l => {
+      const minP = Number(l.MinPolicyPrice || 0);
+      const qty = Number(l.Quantity || 0);
+      const eff = qty > 0 ? ((qty * Number(l.UnitPrice || 0) - Number(l.Discount || 0)) / qty) : Number(l.UnitPrice || 0);
+      return l.PolicyPass === false || String(l.PolicyPass).toUpperCase() === 'FALSE' || (minP > 0 && eff < minP - 0.001);
+    });
+    const isBelowMin = String(qt.PricePolicyCheckStatus || 'PASS').toUpperCase() === 'FAIL_BELOW_MIN' || hasBelowPolicyLine;
+
+    // Anti-Bypass Guardrail #4: Silent Price Drop Alert if quoted price/kg is >5% below customer's previous price
+    const priceDropWarnings = [];
+    try {
+      const itemMap = {};
+      readCachedMasterSheet_('ItemDetails', 180).forEach(it => {
+        if (it.ItemID) itemMap[String(it.ItemID)] = it;
+      });
+      qLines.forEach(l => {
+        const it = l.ItemID ? itemMap[String(l.ItemID)] : null;
+        const prevPkg = it ? Number(it.PricePerKg || 0) : 0;
+        if (prevPkg <= 0) return;
+        const qty = Number(l.Quantity || 0);
+        const effUnit = qty > 0 ? ((qty * Number(l.UnitPrice || 0) - Number(l.Discount || 0)) / qty) : Number(l.UnitPrice || 0);
+        const netKg = Number(l.NetFilmWeightKg || it.NetFilmWeightKg || 0);
+        const curPkg = String(l.Unit || '').trim() === 'กก.' ? effUnit : (netKg > 0 ? (effUnit / netKg) : 0);
+        if (curPkg > 0 && curPkg < prevPkg * 0.95) {
+          const dropPct = (((prevPkg - curPkg) / prevPkg) * 100).toFixed(1);
+          priceDropWarnings.push((l.ItemCode || l.ItemName) + ': ' + prevPkg.toFixed(2) + ' → ' + curPkg.toFixed(2) + ' ฿/กก. (-' + dropPct + '%)');
+        }
+      });
+    } catch (_eDrop) {}
+
+    if (!isBelowMin) {
+      // Exception-Only Fast-Track: PASS price floor -> Auto-Approve immediately!
+      updateRowObjectByKey_('Quotations', 'QuoteID', quoteId, {
+        WorkflowStage: 'APPROVED',
+        ApprovalStatus: 'APPROVED',
+        ApprovedBy: 'AUTO_PRICE_POLICY',
+        ApprovedAt: now,
+        ApprovalNote: 'ผ่านเกณฑ์ราคาขั้นต่ำ — อนุมัติอัตโนมัติเมื่อลูกค้าตกลง (Rev.' + revNo + ')',
+        CurrentRevNo: revNo,
+        SentToCustomerAt: qt.SentToCustomerAt || now,
+        SentToCustomerBy: qt.SentToCustomerBy || user.Username,
+        CustomerAcceptedRev: revNo,
+        CustomerAcceptedAt: now,
+        CustomerAcceptedBy: user.Username,
+        CustomerAcceptanceNote: note || ('ลูกค้าตกลงฉบับที่ ' + revNo),
+        UpdatedAt: now,
+        UpdatedBy: user.Username
+      });
+      invalidateProdCacheVersion_();
+      writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'AUTO_APPROVED_ON_ACCEPT', 'Quotations', quoteId, curStage, 'ลูกค้าตกลงฉบับที่ ' + revNo + ' → ผ่านเกณฑ์ราคา อนุมัติอัตโนมัติ' + (priceDropWarnings.length ? ' [แจ้งเตือนลดราคา: ' + priceDropWarnings.join('; ') + ']' : ''));
+      if (priceDropWarnings.length > 0) {
+        try {
+          if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+            JSV_NOTIFY.sendApprovalAlert({
+              category: 'PRICE_DROP_WATCH',
+              docNumber: qt.QuoteNumber || quoteId,
+              resourceId: quoteId,
+              customerName: qt.CustomerName || '',
+              amount: Number(qt.GrandTotal || qt.Subtotal || 0),
+              summary: '⚠️ เสนอราคาผ่านเกณฑ์ขั้นต่ำ แต่ต่ำกว่าราคาเดิมของลูกค้า >5%',
+              reason: priceDropWarnings.join(' | '),
+              requestedBy: user.Username
+            });
+          }
+        } catch (_eNotifyDrop) {}
+      }
+      return {
+        quoteId: quoteId,
+        quoteNumber: qt.QuoteNumber,
+        workflowStage: 'APPROVED',
+        approvalStatus: 'APPROVED',
+        autoApproved: true,
+        priceDropAlertCount: priceDropWarnings.length,
+        customerAcceptedRev: revNo
+      };
+    }
+
+    // Below Price Floor -> Auto-submit straight to Manager Approval (1-click, no separate submit step)
+    const reasonText = note || qt.PriceOverrideReason || 'ราคาบางรายการต่ำกว่าเกณฑ์ขั้นต่ำ — ลูกค้าตกลงแล้ว ส่งผู้จัดการอนุมัติ';
     updateRowObjectByKey_('Quotations', 'QuoteID', quoteId, {
-      WorkflowStage: 'CUSTOMER_ACCEPTED',
-      ApprovalStatus: 'CUSTOMER_ACCEPTED',
+      WorkflowStage: 'PENDING_APPROVAL',
+      ApprovalStatus: 'PENDING_APPROVAL',
+      PriceOverrideReason: reasonText,
       CurrentRevNo: revNo,
       SentToCustomerAt: qt.SentToCustomerAt || now,
       SentToCustomerBy: qt.SentToCustomerBy || user.Username,
@@ -11009,12 +11116,52 @@ function recordQuotationCustomerAcceptance_(user, payload) {
       CustomerAcceptedAt: now,
       CustomerAcceptedBy: user.Username,
       CustomerAcceptanceNote: note || ('ลูกค้าตกลงฉบับที่ ' + revNo),
+      SubmittedForApprovalAt: now,
+      SubmittedForApprovalBy: user.Username,
       UpdatedAt: now,
       UpdatedBy: user.Username
     });
+    const aprs = readSheetObjects_('ApprovalRequests', true);
+    const pendingApr = aprs.find(a => String(a.ResourceID) === quoteId && String(a.Status || '').toUpperCase() === 'PENDING');
+    if (pendingApr) {
+      updateRowObjectByKey_('ApprovalRequests', 'ApprovalID', pendingApr.ApprovalID, { Reason: reasonText });
+    } else {
+      appendRowObject_('ApprovalRequests', {
+        ApprovalID: generateUuid_('APR'),
+        ResourceType: 'QUOTATION',
+        ResourceID: quoteId,
+        Action: 'QUOTE_MANAGER_APPROVAL',
+        RequestedBy: user.Username,
+        ApproverRole: 'SALES_MGR',
+        Status: 'PENDING',
+        Reason: reasonText,
+        CreatedAt: now
+      });
+    }
     invalidateProdCacheVersion_();
-    writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'CUSTOMER_ACCEPTED', 'Quotations', quoteId, curStage, 'ลูกค้าตกลงฉบับที่ ' + revNo + (note ? ': ' + note : ''));
-    return { quoteId: quoteId, quoteNumber: qt.QuoteNumber, workflowStage: 'CUSTOMER_ACCEPTED', customerAcceptedRev: revNo };
+    writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'CUSTOMER_ACCEPTED_PENDING_MGR', 'Quotations', quoteId, curStage, 'ลูกค้าตกลงฉบับที่ ' + revNo + ' → ต่ำกว่าเกณฑ์ราคา ส่งผู้จัดการอนุมัติทันที');
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+        JSV_NOTIFY.sendApprovalAlert({
+          category: 'QUOTATION',
+          docNumber: qt.QuoteNumber || quoteId,
+          resourceId: quoteId,
+          customerName: qt.CustomerName || '',
+          amount: Number(qt.GrandTotal || qt.Subtotal || 0),
+          summary: 'Rev.' + revNo + ' · ต่ำกว่าเกณฑ์ราคาขั้นต่ำ (ต้องอนุมัติ)',
+          reason: reasonText,
+          requestedBy: user.Username
+        });
+      }
+    } catch (_eNotifyMgr) {}
+    return {
+      quoteId: quoteId,
+      quoteNumber: qt.QuoteNumber,
+      workflowStage: 'PENDING_APPROVAL',
+      approvalStatus: 'PENDING_APPROVAL',
+      autoSubmittedApproval: true,
+      customerAcceptedRev: revNo
+    };
   } finally {
     lock.releaseLock();
   }
@@ -11217,11 +11364,26 @@ function syncQuotationToMaster_(user, payload) {
 
     const qLines = readSheetObjects_('QuotationItems', true).filter(l => String(l.QuoteID) === quoteId);
     const allItems = readSheetObjects_('ItemDetails', true);
+    const itemBindings = (payload && payload.itemBindings && typeof payload.itemBindings === 'object') ? payload.itemBindings : {};
     const createdItems = [];
+    const boundItems = [];
 
     qLines.forEach(l => {
       const isSup = String(l.ProductType || '').trim().toUpperCase() === 'SUPPLY' || /^SUP-/i.test(String(l.ItemCode || ''));
       if (!isSup && (!String(l.ItemID || '').trim() || String(l.IsNewItem) === 'true' || l.IsNewItem === true)) {
+        const bindId = String(itemBindings[String(l.QuoteItemID || '')] || '').trim();
+        if (bindId) {
+          const existingIt = allItems.find(x => String(x.ItemID) === bindId);
+          if (existingIt) {
+            updateRowObjectByKey_('QuotationItems', 'QuoteItemID', l.QuoteItemID, {
+              ItemID: existingIt.ItemID,
+              ItemCode: existingIt.ItemCode,
+              IsNewItem: false
+            });
+            boundItems.push({ itemId: existingIt.ItemID, itemCode: existingIt.ItemCode, itemName: existingIt.ItemName });
+            return;
+          }
+        }
         const pt = String(l.ProductType || 'HAND_ROLL').trim() || 'HAND_ROLL';
         const newCode = getNextItemCodeByType_(pt, allItems);
         const newItemId = generateUuid_('ITM');
@@ -11230,10 +11392,16 @@ function syncQuotationToMaster_(user, payload) {
         const grossKg = Number((netKg + coreKg).toFixed(3));
         const uPrice = Number(l.UnitPrice || 0);
         const pricePerKg = l.Unit === 'กก.' ? uPrice : (netKg > 0 ? Number((uPrice / netKg).toFixed(2)) : uPrice);
+        const parsedSpec = parseFilmSpecFromText_((l.ItemName || '') + ' ' + (l.SpecNotes || ''));
+        const coreResolved = resolveCanonicalCoreSpec_(l.CoreCode || '', coreKg, pt, newCode, '');
         const itemRec = {
           ItemID: newItemId,
           ItemCode: newCode,
           ItemName: l.ItemName,
+          Specification: l.ItemName,
+          WidthMm: parsedSpec.widthMm || '',
+          Micron: parsedSpec.micron || '',
+          LengthM: parsedSpec.lengthM || '',
           CustomerID: custId,
           CustomerCode: custCode,
           CustomerName: qt.CustomerName,
@@ -11245,7 +11413,9 @@ function syncQuotationToMaster_(user, payload) {
           GrossWeightKg: grossKg,
           PricePerKg: pricePerKg,
           BoxCode: l.BoxCode || '',
-          CoreCode: l.CoreCode || '',
+          CoreCode: coreResolved.coreCode || l.CoreCode || '',
+          CoreSKU: coreResolved.coreSku || '',
+          ProductionNote: 'สินค้าใหม่จากใบเสนอราคา ' + (qt.QuoteNumber || quoteId) + ' · รอผลิตตรวจสเปกก่อนเปิด JOB',
           SourceSalesOwner: ownerName,
           Status: 'ACTIVE',
           IsActive: true,
@@ -11320,7 +11490,7 @@ function convertQuotationToSO_(user, payload, requestId) {
   );
   let syncRes = null;
   if (needsMasterSync) {
-    syncRes = syncQuotationToMaster_(user, { quoteId: quoteId });
+    syncRes = syncQuotationToMaster_(user, { quoteId: quoteId, itemBindings: (payload && payload.itemBindings) || {} });
     qt = readSheetObjects_('Quotations', true).find(q => String(q.QuoteID) === quoteId) || qt;
     qLines = readSheetObjects_('QuotationItems', true).filter(l => String(l.QuoteID) === quoteId);
   }
@@ -11366,6 +11536,7 @@ function convertQuotationToSO_(user, payload, requestId) {
     priceReason: String(qt.PriceOverrideReason || '').trim() || ('แปลงจากใบเสนอราคา ' + qt.QuoteNumber),
     sourceQuoteId: quoteId,
     sourceQuoteNumber: String(qt.QuoteNumber || ''),
+    approvedQuotePriceBypass: true,
     salesUsername: resolvedSalesUsername,
     salesCode: resolvedSalesCode,
     lines: soLines

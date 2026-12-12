@@ -15525,8 +15525,11 @@ const supplyTag = hasSupply ? ' <span class="badge bg-warning-subtle text-dark b
 const histCnt = Array.isArray(q.revisionHistory) ? q.revisionHistory.length : 0;
 const rowAccent = isCanc || isRej ? 'q-accent-danger' : (isApp ? 'q-accent-success' : (isPend ? 'q-accent-warning' : ''));
 let primaryStepBtn = '';
+const isBelowPol = String(q.PricePolicyCheckStatus || 'PASS').toUpperCase() === 'FAIL_BELOW_MIN';
 if (isDraft || isSent) {
-primaryStepBtn = `<button type="button" class="btn btn-primary btn-sm py-0 px-2 me-1" onclick="recordQuotationCustomerAcceptedUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})">ลูกค้าตกลง</button>`;
+primaryStepBtn = isBelowPol
+  ? `<button type="button" class="btn btn-warning text-dark fw-semibold btn-sm py-0 px-2 me-1" onclick="recordQuotationCustomerAcceptedUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})"><i class="bi bi-send-check me-1"></i>ลูกค้าตกลง & ส่ง ผจก.</button>`
+  : `<button type="button" class="btn btn-success fw-semibold btn-sm py-0 px-2 me-1" onclick="recordQuotationCustomerAcceptedUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})"><i class="bi bi-check-circle me-1"></i>ลูกค้าตกลง (ผ่านออโต้)</button>`;
 } else if (isCustAcc) {
 primaryStepBtn = `<button type="button" class="btn btn-warning text-dark fw-semibold btn-sm py-0 px-2 me-1" onclick="submitQuotationForApprovalUI('${esc(q.QuoteID)}','${esc(q.QuoteNumber)}',${revNo})"><i class="bi bi-send-check me-1"></i>ส่ง ผจก.</button>`;
 } else if (isPend && isMgr) {
@@ -16787,13 +16790,16 @@ refresh: () => loadQuotations(1, true)
 });
 }
 async function recordQuotationCustomerAcceptedUI(quoteId, quoteNumber, revNo) {
+const q = (_QT_ALL_CACHE || []).find(x => String(x.QuoteID) === String(quoteId));
+const isBelowPol = q && String(q.PricePolicyCheckStatus || 'PASS').toUpperCase() === 'FAIL_BELOW_MIN';
 const { value: note, isConfirmed } = await Swal.fire({
-icon: 'question',
+icon: isBelowPol ? 'warning' : 'question',
 title: `ยืนยันลูกค้าตกลง ${quoteNumber} (Rev.${revNo || 1})`,
+html: `<div class="small text-start mb-2 p-2 rounded ${isBelowPol ? 'bg-warning-subtle border border-warning text-dark' : 'bg-success-subtle border border-success text-success-emphasis'}">${isBelowPol ? '<i class="bi bi-shield-exclamation me-1"></i><strong>มีรายการต่ำกว่าเกณฑ์ราคาขั้นต่ำ:</strong> เมื่อยืนยันแล้วระบบจะส่งเข้าศูนย์อนุมัติ + แจ้งผู้จัดการทันที (อนุมัติครั้งเดียวจบ)' : '<i class="bi bi-lightning-charge-fill me-1"></i><strong>ผ่านเกณฑ์ราคาขั้นต่ำ:</strong> ระบบจะอนุมัติอัตโนมัติทันที พร้อมกดแปลงเป็นใบสั่งขาย (SO) ได้เลย'}</div>`,
 input: 'text',
 inputPlaceholder: 'หมายเหตุการตกลงของลูกค้า (เช่น ยืนยันทาง Line / PO เบื้องต้น)',
 showCancelButton: true,
-confirmButtonText: 'บันทึกลูกค้าตกลงแล้ว',
+confirmButtonText: isBelowPol ? 'ยืนยัน & ส่ง ผจก. อนุมัติ' : 'ยืนยันลูกค้าตกลง (อนุมัติออโต้)',
 cancelButtonText: 'ยกเลิก'
 });
 if (!isConfirmed) return;
@@ -16801,8 +16807,10 @@ await JSV_ASYNC_SAVE.run({
 key: 'custAccQt:' + quoteId,
 action: 'recordQuotationCustomerAcceptance',
 payload: { quoteId, note: note || '' },
-successTitle: 'บันทึกว่าลูกค้าตกลงแล้ว',
-successText: () => `เลขที่ ${quoteNumber} (Rev.${revNo || 1}) พร้อมกด "ส่งผู้จัดการอนุมัติ"`,
+successTitle: (res) => (res && res.autoApproved) ? 'อนุมัติอัตโนมัติเรียบร้อย!' : 'ส่งคำขออนุมัติให้ผู้จัดการแล้ว',
+successText: (res) => (res && res.autoApproved)
+  ? `เลขที่ ${quoteNumber} ผ่านเกณฑ์ราคาขั้นต่ำ — กดปุ่ม "แปลงเป็น SO" ได้ทันที`
+  : `เลขที่ ${quoteNumber} มีราคาต่ำกว่าเกณฑ์ขั้นต่ำ — ส่งเข้าศูนย์อนุมัติ & แจ้ง Telegram ผู้จัดการแล้ว`,
 refresh: () => loadQuotations(1, true)
 });
 }
@@ -16889,13 +16897,38 @@ refresh: () => loadQuotations(1, true)
 async function convertQuotationToSOUI(quoteId, quoteNumber, forceReconvert) {
 const q = (_QT_ALL_CACHE || []).find(x => String(x.QuoteID) === String(quoteId));
 const defDeliv = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); })();
+const newFilmLines = ((q && q.lines) || []).filter(l =>
+  String(l.ProductType || '').toUpperCase() !== 'SUPPLY' &&
+  (!String(l.ItemID || '').trim() || l.IsNewItem === true || String(l.IsNewItem) === 'true')
+);
+let newFilmHtml = '';
+if (newFilmLines.length > 0) {
+  const custItems = (MASTER_ITEMS || []).filter(it => it.IsActive !== false && (!q.CustomerID || String(it.CustomerID || '') === String(q.CustomerID || '')));
+  const otherItems = (MASTER_ITEMS || []).filter(it => it.IsActive !== false && q.CustomerID && String(it.CustomerID || '') !== String(q.CustomerID || '')).slice(0, 120);
+  const skuOpts = [
+    ...custItems.map(it => `<option value="${esc(it.ItemID)}">[ลูกค้านี้] ${esc(it.ItemCode)} · ${esc(it.ItemName)}</option>`),
+    ...otherItems.map(it => `<option value="${esc(it.ItemID)}">${esc(it.ItemCode)} · ${esc(it.ItemName)}</option>`)
+  ].join('');
+  newFilmHtml = `<div class="col-12 mt-1"><div class="p-2 rounded border border-warning bg-warning-subtle">
+    <div class="fw-bold text-dark mb-1"><i class="bi bi-stars text-warning-emphasis me-1"></i>พบฟิล์มยืดรายการใหม่ ${newFilmLines.length} รายการ (ยังไม่มีรหัสสินค้าในระบบ)</div>
+    <div class="text-muted mb-2" style="font-size:.73rem;">เลือก "สร้างรหัสใหม่อัตโนมัติ" (ระบบจะแกะสเปก ไมครอน/หน้ากว้าง/ความยาว/แกน ให้ครบพร้อมป้ายรอผลิตตรวจสเปก) หรือเลือกผูกกับรหัสสินค้าเดิมเพื่อกัน SKU ซ้ำ</div>
+    ${newFilmLines.map(l => `<div class="bg-white rounded p-2 border mb-1">
+      <div class="fw-semibold text-dark">${esc(l.ItemName)} <span class="badge bg-secondary-subtle text-dark">${esc(l.ProductType || 'HAND_ROLL')}</span></div>
+      <select class="form-select form-select-sm mt-1 qt-bind-sku" data-qid="${esc(l.QuoteItemID || '')}">
+        <option value="">✨ สร้างรหัสสินค้าใหม่อัตโนมัติ (${esc(l.ProductType || 'HAND_ROLL')})</option>
+        ${skuOpts}
+      </select>
+    </div>`).join('')}
+  </div></div>`;
+}
 const ask = await Swal.fire({
 icon: 'question',
 title: `แปลง ${quoteNumber} เป็นใบสั่งขาย (SO)?`,
-width: 520,
+width: newFilmLines.length > 0 ? 640 : 520,
 html: `<div class="text-start small row g-2">
 <div class="col-12 p-2 rounded bg-light border">ลูกค้า: <strong>${esc((q && q.CustomerName) || '-')}</strong> | มูลค่าสุทธิ: <strong class="text-primary">฿${Number((q && q.GrandTotal) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })}</strong></div>
-<div class="col-12 p-2 rounded bg-info bg-opacity-10 border border-info-subtle text-dark">ระบบจะคัดลอกสินค้าและราคาจากใบเสนอราคา${q && q.hasUnsyncedNew ? ' พร้อมสร้างลูกค้า/รหัสสินค้าใหม่เข้าฐานข้อมูล' : ''} และออกใบสั่งขาย (SO) ให้อัตโนมัติ</div>
+<div class="col-12 p-2 rounded bg-info bg-opacity-10 border border-info-subtle text-dark">ระบบจะล็อกราคาตรงตามใบเสนอราคาที่อนุมัติแล้ว (1:1) และออกใบสั่งขาย (SO) ให้อัตโนมัติโดยไม่ต้องอนุมัติราคาซ้ำ</div>
+${newFilmHtml}
 <div class="col-6"><label class="form-label fw-bold mb-1">เลขที่ PO ลูกค้า (ถ้ามี)</label><input type="text" id="convSoPo" class="form-control form-control-sm" placeholder="เช่น PO-2026-001"></div>
 <div class="col-6"><label class="form-label fw-bold mb-1">กำหนดส่งสินค้า *</label><input type="date" id="convSoDeliv" class="form-control form-control-sm" value="${defDeliv}"></div>
 </div>`,
@@ -16903,16 +16936,24 @@ showCancelButton: true,
 confirmButtonText: '<i class="bi bi-arrow-right-circle-fill me-1"></i>ยืนยันแปลงเป็น SO ทันที',
 confirmButtonColor: '#2563EB',
 cancelButtonText: 'ยกเลิก',
-preConfirm: () => ({
-customerPO: String((document.getElementById('convSoPo') || {}).value || '').trim(),
-deliveryDate: (document.getElementById('convSoDeliv') || {}).value || defDeliv
-})
+preConfirm: () => {
+  const itemBindings = {};
+  document.querySelectorAll('.qt-bind-sku').forEach(sel => {
+    const qid = sel.getAttribute('data-qid');
+    if (qid && sel.value) itemBindings[qid] = sel.value;
+  });
+  return {
+    customerPO: String((document.getElementById('convSoPo') || {}).value || '').trim(),
+    deliveryDate: (document.getElementById('convSoDeliv') || {}).value || defDeliv,
+    itemBindings
+  };
+}
 });
 if (!ask.isConfirmed || !ask.value) return;
 await JSV_ASYNC_SAVE.run({
 key: 'convertQtToSo:' + quoteId,
 action: 'convertQuotationToSO',
-payload: { quoteId, customerPO: ask.value.customerPO, deliveryDate: ask.value.deliveryDate, forceReconvert: Boolean(forceReconvert) },
+payload: { quoteId, customerPO: ask.value.customerPO, deliveryDate: ask.value.deliveryDate, forceReconvert: Boolean(forceReconvert), itemBindings: ask.value.itemBindings || {} },
 successTitle: 'แปลงเป็นใบสั่งขาย (SO) สำเร็จ',
 successText: (res) => res && res.alreadyConverted
   ? `ใบเสนอราคานี้แปลงเป็น ${res.soNumber} ไว้แล้ว`
