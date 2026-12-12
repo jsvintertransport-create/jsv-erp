@@ -666,6 +666,25 @@ app.post('/api/cron/ar-digest', async (req, res) => {
   }
 });
 
+// Scheduled / On-demand IMS Stock Anomaly & Reorder Email + Telegram Digest (Phase 4)
+app.post('/api/cron/ims-digest', async (req, res) => {
+  try {
+    const cronSecret = String(process.env.CRON_SECRET || process.env.SYNC_API_KEY || '').trim();
+    const hdrSecret = String(req.headers['x-cron-secret'] || req.headers['x-sync-key'] || '').trim();
+    if (!cronSecret || !hdrSecret || !timingSafeEqualStr(cronSecret, hdrSecret)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized cron trigger' });
+    }
+    const { getEngine } = require('./routes/gasApps');
+    const imsEngine = getEngine('ims');
+    const report = await imsEngine.runFunction('buildImsAnomalyAndReorderReport_', [req.body || {}], 'cron@jsv.local');
+    const notifier = require('./services/notifier');
+    const notifyRes = await notifier.sendImsAnomalyAndReorderDigest(report);
+    res.json({ ok: true, notify: notifyRes, kpi: report && report.kpi });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // ============================================================================
 // 5. CUSTOMERS MASTER DATA (SALES & MES)
 // ============================================================================

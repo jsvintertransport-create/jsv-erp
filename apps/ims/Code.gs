@@ -462,6 +462,8 @@ function dispatchAction_(action, payload, ctx) {
       case 'getInventoryValuationReport': requirePermission_(ctx,'VALUATION_VIEW'); return getInventoryValuationReport_(payload || {}, ctx);
       case 'getStockReports': requirePermission_(ctx,'PRODUCT_VIEW'); return getStockReports_(payload || {}, ctx);
       case 'getStockMovementReport': requirePermission_(ctx,'PRODUCT_VIEW'); return getStockReports_(payload || {}, ctx);
+      case 'getImsAnomalyReorderReport': requirePermission_(ctx,'PRODUCT_VIEW'); return getImsAnomalyReorderReport_(payload || {}, ctx);
+      case 'sendImsAnomalyReorderDigest': requirePermission_(ctx,'PRODUCT_VIEW'); return sendImsAnomalyReorderDigest_(payload || {}, ctx);
       case 'createDataBackup': requirePermission_(ctx,'BACKUP_MANAGE'); return createDataBackup_(payload || {}, ctx);
       case 'createSystemBackup': requirePermission_(ctx,'BACKUP_MANAGE'); return createDataBackup_(payload || {}, ctx);
       case 'getBackupHistory': requirePermission_(ctx,'BACKUP_MANAGE'); return getBackupHistory_(ctx);
@@ -4068,6 +4070,26 @@ function submitStockCount_(data,ctx) {
     appendSheetData_('StockCounts',rec);
     logAudit_(ctx.user.EmpId,'Submit Count',rec.CountId);
     appendNotification_(`ส่งผลตรวจนับสต็อก ${rec.CountId} (${product.SKU}) ยอดระบบ ${sys} นับจริง ${actual} รออนุมัติ`, 'Info', 'Manager', 'ส่งผลตรวจนับสต็อก', 'COUNT', rec.CountId);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendStockCountSubmitted === 'function') {
+        JSV_NOTIFY.sendStockCountSubmitted({
+          eventType: 'SUBMIT',
+          countId: rec.CountId,
+          cycleType: rec.CycleType,
+          warehouseId: wh.WarehouseId,
+          warehouseName: wh.WarehouseName || wh.Name || wh.WarehouseId,
+          sku: product.SKU,
+          productName: product.Name,
+          unit: rec.Unit,
+          systemQty: sys,
+          actualQty: actual,
+          diff: rec.Diff,
+          expressQty: rec.ExpressQty,
+          note: rec.Note,
+          actor: ctx.user.Name || ctx.user.EmpId
+        });
+      }
+    } catch (_eTgCnt) {}
     markIdempotency_(reqId,'submitStockCount',ctx.user.EmpId);
     return okResponse_('บันทึกผลการตรวจนับและส่งรออนุมัติเรียบร้อย',{countId:rec.CountId,counts:getRecentSheetData_('StockCounts', 200)});
   } finally { lock.releaseLock(); }
@@ -4112,6 +4134,26 @@ function approveStockCount_(payload,ctx) {
     updateSheetData_('StockCounts','CountId',countId,{Status:'Approved',Approver:ctx.user.EmpId,ApprovedAt:nowStr,ApprovalNote:approvalNote,ReviewNote:approvalNote});
     logAudit_(ctx.user.EmpId,'Approve Count',{countId:countId,warehouseId:wh.WarehouseId,productId:rec.ProductId,systemQty:snapshot,actualQty:actual,diff:diff,status:'Approved'});
     appendNotification_(`อนุมัติใบตรวจนับ ${countId} (${product.SKU}) ปรับสต็อกจาก ${snapshot} เป็น ${actual}`, 'Success', 'ALL', 'อนุมัติผลตรวจนับสต็อก', 'COUNT', countId);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendStockCountSubmitted === 'function') {
+        JSV_NOTIFY.sendStockCountSubmitted({
+          eventType: 'APPROVE',
+          countId: countId,
+          cycleType: rec.CycleType || 'Cycle Count',
+          warehouseId: wh.WarehouseId,
+          warehouseName: wh.WarehouseName || wh.Name || wh.WarehouseId,
+          sku: product.SKU,
+          productName: product.Name,
+          unit: rec.Unit || product.Unit || 'ชิ้น',
+          systemQty: snapshot,
+          actualQty: actual,
+          diff: diff,
+          expressQty: rec.ExpressQty,
+          note: approvalNote,
+          actor: ctx.user.Name || ctx.user.EmpId
+        });
+      }
+    } catch (_eTgCntAppr) {}
     markIdempotency_(ctx.requestId||payload.requestId,'approveStockCount',ctx.user.EmpId);
     
     return okResponse_('อนุมัติผลตรวจนับและปรับยอดสต็อกเรียบร้อย',{
@@ -13703,4 +13745,222 @@ function getExpress3WayMatching_(payload, ctx) {
     lastStockSyncAt: lastStockSyncAt,
     lastApSyncAt: lastApSyncAt
   });
+}
+
+// =========================================================================
+// PHASE 4: STOCK ANOMALY / VARIANCE & REORDER SUGGESTION REPORT + DIGEST
+// =========================================================================
+function buildImsAnomalyAndReorderReport_(params) {
+  params = params || {};
+  const lookbackDays = Math.max(14, Math.min(180, Number(params.lookbackDays || 60)));
+  const coverDays = Math.max(7, Math.min(90, Number(params.coverDays || 30)));
+  const leadWarningDays = Math.max(3, Math.min(45, Number(params.leadWarningDays || 14)));
+
+  const products = getCachedProductCatalog_().filter(p => String(p.Status || 'Active').toLowerCase() !== 'inactive');
+  const prodById = {};
+  const prodBySku = {};
+  products.forEach(p => {
+    prodById[String(p.ProductId)] = p;
+    const skuKey = normalizeExpressSku_(p.SKU || '');
+    if (skuKey) prodBySku[skuKey] = p;
+    if (p.ExpressSKU) {
+      const expKey = normalizeExpressSku_(p.ExpressSKU);
+      if (expKey) prodBySku[expKey] = p;
+    }
+  });
+
+  const whMap = {};
+  getCachedWarehouses_().forEach(w => {
+    whMap[String(w.WarehouseId)] = w.WarehouseName || w.Name || w.WarehouseId;
+  });
+
+  const balances = getSheetData_('StockBalances');
+  const onHandByProd = {};
+  const negativeStock = [];
+  balances.forEach(b => {
+    const pid = String(b.ProductId || '').trim();
+    const qty = Number(b.Qty || 0);
+    if (!pid) return;
+    onHandByProd[pid] = Number(((onHandByProd[pid] || 0) + qty).toFixed(3));
+    if (qty < -0.0001) {
+      const p = prodById[pid] || {};
+      negativeStock.push({
+        productId: pid,
+        sku: p.SKU || pid,
+        name: p.Name || '-',
+        unit: p.Unit || '',
+        warehouseId: b.WarehouseId || '',
+        warehouseName: whMap[String(b.WarehouseId || '')] || b.WarehouseId || '-',
+        qty: Number(qty.toFixed(3))
+      });
+    }
+  });
+  negativeStock.sort((a, b) => a.qty - b.qty);
+
+  // 1. Express vs IMS Stock Variance
+  const expressVariances = [];
+  try {
+    const snaps = getSheetData_('ExpressStockSnapshots');
+    snaps.forEach(s => {
+      const expSku = String(s.ExpressSKU || '').trim();
+      if (!expSku) return;
+      const matched = (s.MatchedProductId && prodById[String(s.MatchedProductId)]) || prodBySku[normalizeExpressSku_(expSku)] || null;
+      if (!matched) return;
+      const imsQty = Number(onHandByProd[String(matched.ProductId)] || 0);
+      const expQty = Number(s.ExpressQty || 0);
+      const diffQty = Number((imsQty - expQty).toFixed(3));
+      if (Math.abs(diffQty) > 0.01) {
+        const unitCost = Number(s.ExpressUnitCost || matched.UnitCost || 0);
+        expressVariances.push({
+          productId: matched.ProductId,
+          sku: matched.SKU || expSku,
+          expressSku: expSku,
+          name: matched.Name || s.ExpressName || '-',
+          unit: matched.Unit || s.Unit || '',
+          imsQty: imsQty,
+          expressQty: expQty,
+          diffQty: diffQty,
+          unitCost: unitCost,
+          diffValue: Number((diffQty * unitCost).toFixed(2))
+        });
+      }
+    });
+    expressVariances.sort((a, b) => Math.abs(b.diffValue || b.diffQty) - Math.abs(a.diffValue || a.diffQty));
+  } catch (_eExpVar) {}
+
+  // 2. Recent 30-day Cycle Count Variances
+  const nowMs = Date.now();
+  const cutoff30Ms = nowMs - (30 * 86400000);
+  const recentCountVariances = [];
+  try {
+    getSheetData_('StockCounts').forEach(c => {
+      const diff = Number(c.Diff || 0);
+      if (Math.abs(diff) <= 0.0001) return;
+      const dStr = String(c.CountDate || c.Timestamp || '').slice(0, 10);
+      const dMs = dStr ? Date.parse(dStr) : NaN;
+      if (!isNaN(dMs) && dMs < cutoff30Ms) return;
+      const p = prodById[String(c.ProductId)] || {};
+      recentCountVariances.push({
+        countId: c.CountId || '',
+        countDate: dStr,
+        warehouseName: whMap[String(c.WarehouseId || '')] || c.WarehouseId || '-',
+        sku: p.SKU || c.ProductId || '-',
+        name: p.Name || '-',
+        systemQty: Number(c.SystemQty || 0),
+        actualQty: Number(c.ActualQty || 0),
+        diff: Number(diff.toFixed(3)),
+        status: c.Status || 'Pending'
+      });
+    });
+    recentCountVariances.sort((a, b) => String(b.countDate).localeCompare(String(a.countDate)));
+  } catch (_eCntVar) {}
+
+  // 3. Reorder Suggestions from 60-day Issue/Sale velocity + Incoming POs + MinStock
+  const cutoffOutMs = nowMs - (lookbackDays * 86400000);
+  const totalOutByProd = {};
+  try {
+    getSheetData_('Transactions').forEach(t => {
+      const tp = String(t.TxType || t.Type || '').toLowerCase();
+      if (tp !== 'issue' && tp !== 'sale' && tp !== 'outbound' && tp !== 'dispatch') return;
+      const st = String(t.Status || 'Active').toLowerCase();
+      if (st === 'cancelled' || st === 'void') return;
+      const dStr = String(t.Date || t.Timestamp || '').slice(0, 10);
+      const dMs = dStr ? Date.parse(dStr) : NaN;
+      if (isNaN(dMs) || dMs < cutoffOutMs) return;
+      const pid = String(t.ProductId || '').trim();
+      const q = Math.abs(Number(t.Qty || 0));
+      if (pid && q > 0) totalOutByProd[pid] = Number(((totalOutByProd[pid] || 0) + q).toFixed(3));
+    });
+  } catch (_eTxOut) {}
+
+  const incomingByProd = {};
+  try {
+    const openIncHeaders = {};
+    getSheetData_('IncomingHeaders').forEach(h => {
+      const st = String(h.Status || '').toUpperCase();
+      if (st !== 'COMPLETED' && st !== 'CLOSED' && st !== 'CANCELLED') {
+        openIncHeaders[String(h.IncomingId)] = true;
+      }
+    });
+    getSheetData_('IncomingItems').forEach(it => {
+      if (!openIncHeaders[String(it.IncomingId)]) return;
+      const rem = Math.max(0, Number(it.ExpectedQty || 0) - Number(it.ReceivedQty || 0));
+      const pid = String(it.ProductId || '').trim();
+      if (pid && rem > 0) incomingByProd[pid] = Number(((incomingByProd[pid] || 0) + rem).toFixed(3));
+    });
+  } catch (_eInc) {}
+
+  const reorderSuggestions = [];
+  products.forEach(p => {
+    const pid = String(p.ProductId);
+    const onHand = Number(onHandByProd[pid] || 0);
+    const incoming = Number(incomingByProd[pid] || 0);
+    const available = Number((onHand + incoming).toFixed(3));
+    const minStock = Math.max(0, Number(p.MinStock || 0));
+    const totalOut = Number(totalOutByProd[pid] || 0);
+    const avgDailyOut = totalOut > 0 ? Number((totalOut / lookbackDays).toFixed(3)) : 0;
+    const daysOfSupply = avgDailyOut > 0 ? Math.floor(Math.max(0, available) / avgDailyOut) : 999;
+
+    const belowMin = minStock > 0 && available <= minStock;
+    const lowDays = avgDailyOut > 0 && daysOfSupply <= leadWarningDays;
+    if (!belowMin && !lowDays) return;
+
+    const targetQty = Math.max(minStock * 2, Math.ceil(avgDailyOut * coverDays));
+    const suggestedOrderQty = Math.max(1, Math.ceil(targetQty - available));
+    const urgency = onHand <= 0 ? 'OUT_OF_STOCK' : (daysOfSupply <= 7 ? 'CRITICAL' : 'REORDER');
+    reorderSuggestions.push({
+      productId: pid,
+      sku: p.SKU || pid,
+      name: p.Name || '-',
+      category: p.Category || '',
+      unit: p.Unit || '',
+      onHandQty: onHand,
+      incomingQty: incoming,
+      minStock: minStock,
+      totalOut60d: totalOut,
+      avgDailyOut: avgDailyOut,
+      daysOfSupply: daysOfSupply >= 999 ? null : daysOfSupply,
+      suggestedOrderQty: suggestedOrderQty,
+      urgency: urgency
+    });
+  });
+
+  const urgRank = { OUT_OF_STOCK: 0, CRITICAL: 1, REORDER: 2 };
+  reorderSuggestions.sort((a, b) => {
+    if (urgRank[a.urgency] !== urgRank[b.urgency]) return urgRank[a.urgency] - urgRank[b.urgency];
+    return Number(b.avgDailyOut || 0) - Number(a.avgDailyOut || 0);
+  });
+
+  return {
+    asOfDate: Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd'),
+    lookbackDays: lookbackDays,
+    coverDays: coverDays,
+    kpi: {
+      totalSkus: products.length,
+      negativeStockCount: negativeStock.length,
+      expressVarianceCount: expressVariances.length,
+      countVariance30d: recentCountVariances.length,
+      reorderCount: reorderSuggestions.length,
+      outOfStockReorderCount: reorderSuggestions.filter(r => r.urgency === 'OUT_OF_STOCK').length
+    },
+    negativeStock: negativeStock,
+    expressVariances: expressVariances,
+    recentCountVariances: recentCountVariances,
+    reorderSuggestions: reorderSuggestions
+  };
+}
+
+function getImsAnomalyReorderReport_(payload, ctx) {
+  const report = buildImsAnomalyAndReorderReport_(payload || {});
+  return okResponse_('โหลดรายงานผลต่างสต๊อกและแนะนำสั่งซื้อสำเร็จ', report);
+}
+
+function sendImsAnomalyReorderDigest_(payload, ctx) {
+  const report = buildImsAnomalyAndReorderReport_(payload || {});
+  if (payload && payload.emailTo) report.emailTo = String(payload.emailTo).trim();
+  if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendImsAnomalyAndReorderDigest === 'function') {
+    JSV_NOTIFY.sendImsAnomalyAndReorderDigest(report);
+  }
+  logAudit_(ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM', 'Send IMS Anomaly & Reorder Digest', JSON.stringify(report.kpi));
+  return okResponse_('ส่งรายงานยอดสต๊อกผิดปกติ & แนะนำสั่งซื้อเข้า Email และ Telegram เรียบร้อยแล้ว', { kpi: report.kpi });
 }

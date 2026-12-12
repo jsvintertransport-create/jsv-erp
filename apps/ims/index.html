@@ -4381,6 +4381,12 @@
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom pb-3 mb-3">
                         <h5 class="fw-bold mb-0"><i class="fas fa-chart-column text-primary me-2"></i>รายงาน Stock Movement / Audit Log</h5>
                         <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-sm btn-primary" @click="openImsAnomalyReorderModal()">
+                                <i class="fas fa-radar me-1"></i>ผลต่างสต๊อก &amp; แนะนำสั่งซื้อ (Reorder)
+                            </button>
+                            <button x-show="hasRole('Admin', 'Manager')" class="btn btn-sm btn-outline-primary" @click="sendImsAnomalyReorderDigestNow()">
+                                <i class="fas fa-paper-plane me-1"></i>ส่ง Email + Telegram
+                            </button>
                             <button x-show="hasRole('Admin', 'Manager')" class="btn btn-sm btn-outline-warning text-dark" @click="runTransferRecoveryCheck()">
                                 <i class="fas fa-shield-halved me-1"></i>ตรวจรายการโอนค้าง
                             </button>
@@ -14195,6 +14201,114 @@
                         Swal.fire('ยกเลิกเอกสารสำเร็จ', res.message, 'success');
                     } catch (e) {
                         Swal.fire('ไม่สามารถยกเลิกเอกสารได้', e.message, 'error');
+                    }
+                },
+
+                async openImsAnomalyReorderModal() {
+                    Swal.fire({ title: 'กำลังประมวลผลสต๊อกผิดปกติ & แนะนำสั่งซื้อ...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    try {
+                        const res = await apiClient.request('getImsAnomalyReorderReport', { lookbackDays: 60, coverDays: 30 }, true);
+                        const d = (res && res.data) || {};
+                        const k = d.kpi || {};
+                        const expVar = Array.isArray(d.expressVariances) ? d.expressVariances : [];
+                        const neg = Array.isArray(d.negativeStock) ? d.negativeStock : [];
+                        const reorder = Array.isArray(d.reorderSuggestions) ? d.reorderSuggestions : [];
+                        const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                        const fmt = (n) => this.formatNumber(n);
+
+                        const reorderRows = reorder.slice(0, 40).map(r => {
+                            const bCls = r.urgency === 'OUT_OF_STOCK' ? 'bg-danger' : (r.urgency === 'CRITICAL' ? 'bg-warning text-dark' : 'bg-primary');
+                            const bTxt = r.urgency === 'OUT_OF_STOCK' ? 'หมดสต็อก' : (r.urgency === 'CRITICAL' ? `พอใช้ ${r.daysOfSupply} วัน` : 'ต่ำกว่า Min');
+                            return `<tr>
+                                <td class="font-monospace fw-bold text-nowrap">${esc(r.sku)}</td>
+                                <td>${esc(r.name)}</td>
+                                <td class="text-end">${fmt(r.onHandQty)}</td>
+                                <td class="text-end text-info fw-semibold">${fmt(r.incomingQty)}</td>
+                                <td class="text-end">${Number(r.avgDailyOut || 0).toFixed(1)}/วัน</td>
+                                <td class="text-center"><span class="badge ${bCls}">${bTxt}</span></td>
+                                <td class="text-end fw-bold text-success text-nowrap">${fmt(r.suggestedOrderQty)} ${esc(r.unit)}</td>
+                            </tr>`;
+                        }).join('') || '<tr><td colspan="7" class="text-center text-success py-3">สต็อกเพียงพอทุกรายการ 🎉</td></tr>';
+
+                        const varRows = expVar.slice(0, 40).map(v => `<tr>
+                            <td class="font-monospace fw-bold text-nowrap">${esc(v.sku)}</td>
+                            <td>${esc(v.name)}</td>
+                            <td class="text-end">${fmt(v.imsQty)}</td>
+                            <td class="text-end">${fmt(v.expressQty)}</td>
+                            <td class="text-end fw-bold ${Number(v.diffQty) < 0 ? 'text-danger' : 'text-warning-emphasis'} text-nowrap">${Number(v.diffQty) > 0 ? '+' : ''}${fmt(v.diffQty)} ${esc(v.unit)}</td>
+                        </tr>`).join('') || '<tr><td colspan="5" class="text-center text-success py-3">ไม่พบผลต่าง IMS vs Express 🎉</td></tr>';
+
+                        const negBanner = neg.length
+                            ? `<div class="alert alert-danger py-2 px-3 small mb-2"><strong>🚨 สต๊อกติดลบ ${neg.length} รายการ:</strong> ${neg.slice(0, 6).map(n => `<code>${esc(n.sku)}</code> (${fmt(n.qty)})`).join(', ')}</div>`
+                            : '';
+
+                        const ask = await Swal.fire({
+                            title: '📦 รายงานยอดสต๊อกผิดปกติ & สินค้าต้องสั่งซื้อ (Reorder)',
+                            width: 980,
+                            html: `<div class="text-start small">
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6 col-md-3"><div class="p-2 rounded border bg-danger-subtle text-danger"><div style="font-size:.72rem;">สต๊อกติดลบ</div><div class="fs-5 fw-bold">${fmt(k.negativeStockCount || 0)}</div></div></div>
+                                    <div class="col-6 col-md-3"><div class="p-2 rounded border bg-warning-subtle text-warning-emphasis"><div style="font-size:.72rem;">ผลต่าง IMS vs Express</div><div class="fs-5 fw-bold">${fmt(k.expressVarianceCount || 0)}</div></div></div>
+                                    <div class="col-6 col-md-3"><div class="p-2 rounded border bg-info-subtle text-info-emphasis"><div style="font-size:.72rem;">ผลต่างตรวจนับ (30 วัน)</div><div class="fs-5 fw-bold">${fmt(k.countVariance30d || 0)}</div></div></div>
+                                    <div class="col-6 col-md-3"><div class="p-2 rounded border bg-success-subtle text-success"><div style="font-size:.72rem;">แนะนำสั่งซื้อ (Reorder)</div><div class="fs-5 fw-bold">${fmt(k.reorderCount || 0)}</div></div></div>
+                                </div>
+                                ${negBanner}
+                                <div class="d-flex gap-2 mb-2">
+                                    <button type="button" id="imsP4TabReord" class="btn btn-sm btn-primary fw-semibold">🛒 สินค้าต้องสั่งซื้อ (${reorder.length})</button>
+                                    <button type="button" id="imsP4TabVar" class="btn btn-sm btn-outline-secondary fw-semibold">⚖️ ผลต่าง IMS vs Express (${expVar.length})</button>
+                                </div>
+                                <div id="imsP4PaneReord" class="table-responsive" style="max-height:360px;overflow:auto;">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light sticky-top"><tr><th>SKU</th><th>ชื่อสินค้า</th><th class="text-end">คงเหลือ</th><th class="text-end">PO ค้างเข้า</th><th class="text-end">ใช้เฉลี่ย (60ว.)</th><th class="text-center">ระดับด่วน</th><th class="text-end">แนะนำสั่งซื้อ</th></tr></thead>
+                                        <tbody>${reorderRows}</tbody>
+                                    </table>
+                                </div>
+                                <div id="imsP4PaneVar" class="table-responsive d-none" style="max-height:360px;overflow:auto;">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light sticky-top"><tr><th>SKU</th><th>ชื่อสินค้า</th><th class="text-end">IMS</th><th class="text-end">Express</th><th class="text-end">ผลต่าง</th></tr></thead>
+                                        <tbody>${varRows}</tbody>
+                                    </table>
+                                </div>
+                            </div>`,
+                            showCancelButton: this.hasRole('Admin', 'Manager'),
+                            confirmButtonText: 'ปิดหน้าต่าง',
+                            cancelButtonText: '📧 ส่งเข้า Email + Telegram ทันที',
+                            cancelButtonColor: '#0369a1',
+                            didOpen: () => {
+                                const bR = document.getElementById('imsP4TabReord');
+                                const bV = document.getElementById('imsP4TabVar');
+                                const pR = document.getElementById('imsP4PaneReord');
+                                const pV = document.getElementById('imsP4PaneVar');
+                                if (bR && bV && pR && pV) {
+                                    bR.onclick = () => { pR.classList.remove('d-none'); pV.classList.add('d-none'); bR.className = 'btn btn-sm btn-primary fw-semibold'; bV.className = 'btn btn-sm btn-outline-secondary fw-semibold'; };
+                                    bV.onclick = () => { pV.classList.remove('d-none'); pR.classList.add('d-none'); bV.className = 'btn btn-sm btn-primary fw-semibold'; bR.className = 'btn btn-sm btn-outline-secondary fw-semibold'; };
+                                }
+                            }
+                        });
+                        if (ask.dismiss === Swal.DismissReason.cancel) {
+                            await this.sendImsAnomalyReorderDigestNow();
+                        }
+                    } catch (e) {
+                        Swal.fire('โหลดรายงานไม่สำเร็จ', e.message || String(e), 'error');
+                    }
+                },
+
+                async sendImsAnomalyReorderDigestNow() {
+                    const ask = await Swal.fire({
+                        icon: 'question',
+                        title: 'ส่งรายงานสต๊อกผิดปกติ & แนะนำสั่งซื้อ?',
+                        text: 'ระบบจะส่งสรุปผลต่าง IMS vs Express, สต๊อกติดลบ, ผลต่างตรวจนับ และรายการสินค้าต้องสั่งซื้อ (Reorder) เข้า Email + Telegram กลุ่มคลังและผู้บริหารทันที',
+                        showCancelButton: true,
+                        confirmButtonText: 'ยืนยันส่งทันที',
+                        cancelButtonText: 'ยกเลิก'
+                    });
+                    if (!ask.isConfirmed) return;
+                    Swal.fire({ title: 'กำลังส่งรายงาน...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    try {
+                        const res = await apiClient.request('sendImsAnomalyReorderDigest', { lookbackDays: 60, coverDays: 30 }, true);
+                        Swal.fire('ส่งรายงานสำเร็จ', (res && res.message) || 'ส่งเข้า Email และ Telegram เรียบร้อยแล้ว', 'success');
+                    } catch (e) {
+                        Swal.fire('ส่งรายงานไม่สำเร็จ', e.message || String(e), 'error');
                     }
                 },
 

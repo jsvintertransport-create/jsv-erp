@@ -456,6 +456,173 @@ function sendArPaymentClaimAlert(info = {}) {
   return p;
 }
 
+function sendStockCountSubmitted(info = {}) {
+  const imsToken = process.env.TG_IMS_TOKEN;
+  const imsChat = process.env.TG_IMS_CHAT_ID;
+  const mgrToken = process.env.TG_APPROVAL_TOKEN;
+  const mgrChat = process.env.TG_APPROVAL_CHAT_ID;
+  const isApproved = String(info.eventType || 'SUBMIT').toUpperCase() === 'APPROVE';
+  const sysQty = Number(info.systemQty || 0);
+  const actQty = Number(info.actualQty || 0);
+  const diff = Number(info.diff !== undefined ? info.diff : (actQty - sysQty));
+  const diffSign = diff > 0 ? `+${fmtNum(diff)}` : fmtNum(diff);
+  const diffBadge = diff === 0 ? '✅ ตรงยอดระบบ (0)' : (diff > 0 ? `📈 เกินระบบ (${diffSign})` : `⚠️ ขาดจากระบบ (${diffSign})`);
+  const expLine = (info.expressQty !== '' && info.expressQty !== undefined && info.expressQty !== null)
+    ? `🧾 <b>ยอด Express:</b> ${fmtNum(info.expressQty)} ${escHtml(info.unit || '')}`
+    : '';
+  const title = isApproved
+    ? `✅ <b>อนุมัติปรับยอดตรวจนับสต็อกแล้ว</b>`
+    : `📋 <b>บันทึกผลตรวจนับสต็อก (Cycle Count)</b>`;
+  const lines = [
+    title,
+    `━━━━━━━━━━━━━━━━━━`,
+    `🆔 <b>ใบตรวจนับ:</b> <code>${escHtml(info.countId || '-')}</code> (${escHtml(info.cycleType || 'Cycle Count')})`,
+    `🏭 <b>คลัง:</b> ${escHtml(info.warehouseName || info.warehouseId || '-')}`,
+    `📦 <b>สินค้า:</b> <code>${escHtml(info.sku || '-')}</code> · ${escHtml(info.productName || '-')}`,
+    `📊 <b>ยอดระบบ (IMS):</b> ${fmtNum(sysQty)} ${escHtml(info.unit || '')}`,
+    `🔎 <b>ยอดนับจริง:</b> <b>${fmtNum(actQty)} ${escHtml(info.unit || '')}</b>`,
+    `⚖️ <b>ผลต่าง:</b> <b>${diffBadge}</b>`,
+    expLine,
+    info.note ? `📝 <b>หมายเหตุ:</b> ${escHtml(info.note)}` : '',
+    `👤 <b>${isApproved ? 'ผู้อนุมัติ' : 'ผู้ตรวจนับ'}:</b> ${escHtml(info.actor || '-')} · <i>${nowBangkokStr()}</i>`
+  ].filter(Boolean);
+  const text = lines.join('\n');
+  const jobs = [postTelegram(imsToken, imsChat, text)];
+  if (Math.abs(diff) > 0 && mgrToken && mgrChat && mgrChat !== imsChat) {
+    jobs.push(postTelegram(mgrToken, mgrChat, text));
+  }
+  const p = Promise.all(jobs).then((arr) => ({ ims: arr[0], mgr: arr[1] || null }));
+  fireAndForget(p, 'STOCK_COUNT_ALERT');
+  return p;
+}
+
+function sendImsAnomalyAndReorderDigest(report = {}) {
+  const to = String(report.emailTo || process.env.IMS_DIGEST_EMAIL_TO || process.env.APPROVAL_EMAIL_TO || process.env.SMTP_USER || '').trim();
+  const appUrl = getAppUrl();
+  const kpi = report.kpi || {};
+  const negItems = Array.isArray(report.negativeStock) ? report.negativeStock.slice(0, 15) : [];
+  const expVar = Array.isArray(report.expressVariances) ? report.expressVariances.slice(0, 15) : [];
+  const cntVar = Array.isArray(report.recentCountVariances) ? report.recentCountVariances.slice(0, 10) : [];
+  const reorder = Array.isArray(report.reorderSuggestions) ? report.reorderSuggestions.slice(0, 20) : [];
+
+  const varRows = expVar.map((x, idx) => `
+    <tr style="border-bottom:1px solid #f1f5f9;">
+      <td style="padding:6px 8px;color:#64748b;">${idx + 1}</td>
+      <td style="padding:6px 8px;font-family:monospace;font-weight:700;">${escHtml(x.sku)}</td>
+      <td style="padding:6px 8px;">${escHtml(x.name)}</td>
+      <td style="padding:6px 8px;text-align:right;">${fmtNum(x.imsQty)}</td>
+      <td style="padding:6px 8px;text-align:right;">${fmtNum(x.expressQty)}</td>
+      <td style="padding:6px 8px;text-align:right;font-weight:700;color:${Number(x.diffQty) < 0 ? '#dc2626' : '#d97706'};">${Number(x.diffQty) > 0 ? '+' : ''}${fmtNum(x.diffQty)} ${escHtml(x.unit || '')}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" style="padding:10px;text-align:center;color:#059669;">ไม่พบผลต่าง IMS vs Express ผิดปกติ 🎉</td></tr>';
+
+  const reorderRows = reorder.map((r, idx) => {
+    const urgColor = r.urgency === 'OUT_OF_STOCK' ? '#dc2626' : (r.urgency === 'CRITICAL' ? '#ea580c' : '#2563eb');
+    const urgLabel = r.urgency === 'OUT_OF_STOCK' ? 'หมดสต็อก' : (r.urgency === 'CRITICAL' ? `พอใช้ ${r.daysOfSupply} วัน` : 'ต่ำกว่าจุดสั่งซื้อ');
+    return `
+      <tr style="border-bottom:1px solid #f1f5f9;">
+        <td style="padding:6px 8px;color:#64748b;">${idx + 1}</td>
+        <td style="padding:6px 8px;font-family:monospace;font-weight:700;">${escHtml(r.sku)}</td>
+        <td style="padding:6px 8px;">${escHtml(r.name)}</td>
+        <td style="padding:6px 8px;text-align:right;">${fmtNum(r.onHandQty)}</td>
+        <td style="padding:6px 8px;text-align:right;color:#0284c7;">${fmtNum(r.incomingQty)}</td>
+        <td style="padding:6px 8px;text-align:right;">${Number(r.avgDailyOut || 0).toFixed(1)}/วัน</td>
+        <td style="padding:6px 8px;text-align:center;"><span style="background:${urgColor}18;color:${urgColor};padding:2px 7px;border-radius:10px;font-size:11px;font-weight:700;">${urgLabel}</span></td>
+        <td style="padding:6px 8px;text-align:right;font-weight:800;color:#059669;">${fmtNum(r.suggestedOrderQty)} ${escHtml(r.unit || '')}</td>
+      </tr>
+    `;
+  }).join('') || '<tr><td colspan="8" style="padding:10px;text-align:center;color:#059669;">สต็อกเพียงพอทุกรายการ ยังไม่มีรายการต้องสั่งซื้อด่วน 🎉</td></tr>';
+
+  const subject = `[JSV ERP คลังสินค้า] ผลต่างผิดปกติ ${fmtNum(kpi.expressVarianceCount || 0)} รายการ · แนะนำสั่งซื้อ ${fmtNum(kpi.reorderCount || 0)} รายการ`;
+  const html = `
+    <div style="font-family:'Segoe UI',Tahoma,sans-serif;max-width:780px;margin:0 auto;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#ffffff;">
+      <div style="background:linear-gradient(135deg,#0f172a,#0369a1);color:#ffffff;padding:20px 24px;">
+        <div style="font-size:12px;letter-spacing:0.6px;opacity:0.85;">JSV INTERPRODUCTS · IMS ANOMALY &amp; REORDER REPORT</div>
+        <h2 style="margin:6px 0 0;font-size:19px;">📦 รายงานยอดสต๊อกผิดปกติ &amp; สินค้าต้องสั่งซื้อ (Reorder)</h2>
+        <div style="font-size:12px;opacity:0.8;margin-top:4px;">ข้อมูล ณ ${nowBangkokStr()}</div>
+      </div>
+      <div style="padding:20px 24px;color:#1e293b;font-size:13px;line-height:1.5;">
+        <table style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:0 -8px 18px;">
+          <tr>
+            <td style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#991b1b;">สต๊อกติดลบ (ผิดปกติ)</div>
+              <div style="font-size:18px;font-weight:800;color:#dc2626;margin-top:2px;">${fmtNum(kpi.negativeStockCount)} รายการ</div>
+            </td>
+            <td style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#92400e;">ผลต่าง IMS vs Express</div>
+              <div style="font-size:18px;font-weight:800;color:#d97706;margin-top:2px;">${fmtNum(kpi.expressVarianceCount)} รายการ</div>
+            </td>
+            <td style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#1e40af;">ผลต่างตรวจนับ (30 วัน)</div>
+              <div style="font-size:18px;font-weight:800;color:#1d4ed8;margin-top:2px;">${fmtNum(kpi.countVariance30d)} รายการ</div>
+            </td>
+            <td style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:12px;width:25%;">
+              <div style="font-size:11px;color:#065f46;">แนะนำสั่งซื้อ (Reorder)</div>
+              <div style="font-size:18px;font-weight:800;color:#059669;margin-top:2px;">${fmtNum(kpi.reorderCount)} รายการ</div>
+            </td>
+          </tr>
+        </table>
+
+        ${negItems.length ? `
+          <h3 style="margin:12px 0 6px;font-size:15px;color:#dc2626;">🚨 สินค้าสต๊อกติดลบ (${negItems.length} รายการ)</h3>
+          <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12.5px;">
+            ${negItems.map(n => `<div>• <code>${escHtml(n.sku)}</code> ${escHtml(n.name)} (${escHtml(n.warehouseName || '-')}) — <strong style="color:#dc2626;">${fmtNum(n.qty)} ${escHtml(n.unit || '')}</strong></div>`).join('')}
+          </div>` : ''}
+
+        <h3 style="margin:14px 0 8px;font-size:15px;color:#b45309;">⚖️ ยอดผลต่างสต๊อก IMS vs Express (Top ${expVar.length})</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;">
+          <thead><tr style="background:#f8fafc;color:#475569;text-align:left;">
+            <th style="padding:6px 8px;">#</th><th style="padding:6px 8px;">SKU</th><th style="padding:6px 8px;">ชื่อสินค้า</th><th style="padding:6px 8px;text-align:right;">IMS</th><th style="padding:6px 8px;text-align:right;">Express</th><th style="padding:6px 8px;text-align:right;">ผลต่าง</th>
+          </tr></thead>
+          <tbody>${varRows}</tbody>
+        </table>
+
+        <h3 style="margin:18px 0 8px;font-size:15px;color:#059669;">🛒 รายการสินค้าแนะนำสั่งซื้อ (Reorder จากประวัติเบิก/ขาย 60 วัน · Top ${reorder.length})</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #e2e8f0;">
+          <thead><tr style="background:#f8fafc;color:#475569;text-align:left;">
+            <th style="padding:6px 8px;">#</th><th style="padding:6px 8px;">SKU</th><th style="padding:6px 8px;">ชื่อสินค้า</th><th style="padding:6px 8px;text-align:right;">คงเหลือ</th><th style="padding:6px 8px;text-align:right;">PO ค้างเข้า</th><th style="padding:6px 8px;text-align:right;">ใช้เฉลี่ย</th><th style="padding:6px 8px;text-align:center;">ระดับด่วน</th><th style="padding:6px 8px;text-align:right;">แนะนำสั่ง</th>
+          </tr></thead>
+          <tbody>${reorderRows}</tbody>
+        </table>
+
+        ${cntVar.length ? `
+          <h3 style="margin:16px 0 6px;font-size:14px;color:#1d4ed8;">📋 ผลต่างจากการตรวจนับสต็อกล่าสุด (${cntVar.length} รายการ)</h3>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;font-size:12px;">
+            ${cntVar.map(c => `<div>• <code>${escHtml(c.countId)}</code> (${escHtml(c.countDate)}) <strong>${escHtml(c.sku)}</strong> ระบบ ${fmtNum(c.systemQty)} → นับจริง ${fmtNum(c.actualQty)} (<strong>${Number(c.diff) > 0 ? '+' : ''}${fmtNum(c.diff)}</strong> · ${escHtml(c.status)})</div>`).join('')}
+          </div>` : ''}
+
+        ${appUrl ? `<div style="margin-top:20px;text-align:center;"><a href="${escHtml(appUrl)}" style="display:inline-block;background:#0369a1;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:8px;">เปิดระบบคลังสินค้า JSV ERP</a></div>` : ''}
+      </div>
+      <div style="background:#f8fafc;padding:12px 24px;font-size:11.5px;color:#64748b;border-top:1px solid #e2e8f0;">
+        รายงานอัตโนมัติจากระบบคลังสินค้า JSV Interproducts ERP (เปรียบเทียบ IMS + Express + ประวัติเบิกจ่าย 60 วัน)
+      </div>
+    </div>
+  `;
+
+  const topReorderTg = reorder.slice(0, 6).map(r => `  • <code>${escHtml(r.sku)}</code> คงเหลือ ${fmtNum(r.onHandQty)} → สั่งเพิ่ม <b>${fmtNum(r.suggestedOrderQty)} ${escHtml(r.unit || '')}</b>`).join('\n');
+  const topVarTg = expVar.slice(0, 5).map(v => `  • <code>${escHtml(v.sku)}</code> IMS ${fmtNum(v.imsQty)} / EXP ${fmtNum(v.expressQty)} (<b>${Number(v.diffQty) > 0 ? '+' : ''}${fmtNum(v.diffQty)}</b>)`).join('\n');
+  const tgText = [
+    `📦 <b>สรุปสต๊อกผิดปกติ &amp; แนะนำสั่งซื้อ (IMS Report)</b>`,
+    `━━━━━━━━━━━━━━━━━━`,
+    `🚨 <b>สต๊อกติดลบ:</b> ${fmtNum(kpi.negativeStockCount)} รายการ`,
+    `⚖️ <b>ผลต่าง IMS vs Express:</b> ${fmtNum(kpi.expressVarianceCount)} รายการ`,
+    `📋 <b>ผลต่างตรวจนับ (30 วัน):</b> ${fmtNum(kpi.countVariance30d)} รายการ`,
+    `🛒 <b>สินค้าต้องสั่งซื้อ (Reorder):</b> ${fmtNum(kpi.reorderCount)} รายการ`,
+    topVarTg ? `\n<b>ผลต่างสูงสุด:</b>\n${topVarTg}` : '',
+    topReorderTg ? `\n<b>แนะนำสั่งซื้อด่วน:</b>\n${topReorderTg}` : '',
+    `\n<i>ส่งรายละเอียดเต็มเข้าอีเมลแล้ว · ${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  const jobs = [
+    sendEmail({ to, subject, html }),
+    postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText)
+  ];
+  if (process.env.TG_APPROVAL_TOKEN && process.env.TG_APPROVAL_CHAT_ID && process.env.TG_APPROVAL_CHAT_ID !== process.env.TG_IMS_CHAT_ID) {
+    jobs.push(postTelegram(process.env.TG_APPROVAL_TOKEN, process.env.TG_APPROVAL_CHAT_ID, tgText));
+  }
+  return Promise.all(jobs).then(([email, tgIms, tgMgr]) => ({ email, tgIms, tgMgr: tgMgr || null }));
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -464,5 +631,7 @@ module.exports = {
   sendApprovalAlert,
   sendApprovalDecision,
   sendArCashflowDigest,
-  sendArPaymentClaimAlert
+  sendArPaymentClaimAlert,
+  sendStockCountSubmitted,
+  sendImsAnomalyAndReorderDigest
 };
