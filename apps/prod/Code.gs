@@ -13473,7 +13473,7 @@ function isOpenCreditSalesOrder_(so) {
   return true;
 }
 
-function buildCustomerARMap_() {
+function buildCustomerARMap_(soPoByNumOpt) {
   const map = {};
   let hasSheet = false;
   try {
@@ -13483,26 +13483,56 @@ function buildCustomerARMap_() {
     const rows = readSheetObjects_('ExpressARInvoices');
     const claimsByInv = getActiveArPaymentClaimsMap_();
     const invSchedByNo = getArInvoiceSchedulesMap_();
+    const custById = {};
+    const custByExp = {};
+    readCachedMasterSheet_('Customers', 180).forEach(c => {
+      const cidKey = String(c.CustomerID || '').trim();
+      if (cidKey) custById[cidKey] = c;
+      const ecKey = String(c.ExpressCode || c.CustomerCode || '').trim();
+      if (ecKey) {
+        custByExp[ecKey] = c;
+        if (/^\d{1,4}$/.test(ecKey)) custByExp[ecKey.padStart(4, '0')] = c;
+      }
+    });
+    const soPoByNum = soPoByNumOpt || {};
     const byExpressCode = {};
-    const todayMs = Date.now();
+    const todayNow = new Date();
+    const todayMid = new Date(todayNow.getFullYear(), todayNow.getMonth(), todayNow.getDate());
     rows.forEach(inv => {
       const bal = Number(inv.BalanceAmount !== undefined ? inv.BalanceAmount : (Number(inv.TotalAmount || 0) - Number(inv.PaidAmount || 0)));
       if (bal <= 0 || String(inv.Status || '').toUpperCase() === 'PAID' || String(inv.Status || '').toUpperCase() === 'VOID') return;
+      const cid = String(inv.CustomerID || '').trim();
+      const exp = String(inv.ExpressCode || inv.CUSCOD || '').trim();
+      const cust = custById[cid] || custByExp[exp] || (/^\d{1,4}$/.test(exp) ? custByExp[exp.padStart(4, '0')] : null) || null;
+      const invDateStr = String(inv.InvoiceDate || inv.DOCDAT || '').trim();
       const dueStr = String(inv.DueDate || '').trim();
-      const dueMs = dueStr ? Date.parse(dueStr) : NaN;
-      const daysOver = (!isNaN(dueMs)) ? Math.floor((todayMs - dueMs) / 86400000) : 0;
+      const invDateObj = parseIsoDateSafe_(invDateStr) || todayMid;
+      const creditDays = Math.max(0, Number((cust && cust.CreditDays) || 30));
+      const rawDueObj = parseIsoDateSafe_(dueStr) || new Date(invDateObj.getFullYear(), invDateObj.getMonth(), invDateObj.getDate() + creditDays);
+      const rawDaysOver = Math.floor((todayMid.getTime() - rawDueObj.getTime()) / 86400000);
       const invNoStr = String(inv.InvoiceNo || inv.DOCNUM || '').trim();
       const claim = claimsByInv[invNoStr.toUpperCase()] || null;
       const invSched = invSchedByNo[invNoStr.toUpperCase()] || null;
+      const resolvedPay = resolveInvoiceExpectedPayDate_(invDateObj, rawDueObj, cust, invSched);
+      const effDueObj = resolvedPay.dateObj || rawDueObj;
+      const effDueIso = fmtIsoDateLocal_(effDueObj);
+      const effSource = resolvedPay.source || 'DUE_DATE';
+      const daysOver = Math.floor((todayMid.getTime() - effDueObj.getTime()) / 86400000);
       const confPay = invSched ? String(invSched.confirmedPayDate || '') : '';
-      const confMs = confPay ? Date.parse(confPay) : NaN;
-      const missedConfDays = (!isNaN(confMs) && !claim) ? Math.max(0, Math.floor((todayMs - confMs) / 86400000)) : 0;
+      const confObj = confPay ? parseIsoDateSafe_(confPay) : null;
+      const missedConfDays = (confObj && !claim) ? Math.max(0, Math.floor((todayMid.getTime() - confObj.getTime()) / 86400000)) : 0;
       const claimedAmt = claim ? Math.min(bal, Number(claim.claimedAmount || 0)) : 0;
       const effBal = Math.max(0, Number((bal - claimedAmt).toFixed(2)));
+      const refSoRaw = String(inv.ReferenceSO || inv.SONumber || '').trim();
+      const matchedPo = refSoRaw ? (soPoByNum[refSoRaw.toUpperCase()] || '') : '';
+      const customerPo = matchedPo || String(inv.CustomerPO || '').trim() || refSoRaw;
       const item = {
         InvoiceNo: invNoStr,
-        InvoiceDate: String(inv.InvoiceDate || inv.DOCDAT || ''),
+        InvoiceDate: invDateStr,
         DueDate: dueStr,
+        EffectivePayDate: effDueIso,
+        EffectivePaySource: effSource,
+        RawDaysOverdue: Math.max(0, rawDaysOver),
         TotalAmount: Number(inv.TotalAmount || 0),
         PaidAmount: Number(inv.PaidAmount || 0),
         BalanceAmount: Number(bal.toFixed(2)),
@@ -13514,7 +13544,8 @@ function buildCustomerARMap_() {
         ScheduleNote: invSched ? String(invSched.note || '') : '',
         MissedConfirmedDays: missedConfDays,
         DaysOverdue: Math.max(0, daysOver),
-        ReferenceSO: String(inv.ReferenceSO || inv.SONumber || '')
+        ReferenceSO: refSoRaw,
+        CustomerPO: customerPo
       };
       const addBucket = function(bucket) {
         bucket.outstanding = Number((bucket.outstanding + effBal).toFixed(2));
@@ -13531,8 +13562,6 @@ function buildCustomerARMap_() {
         }
         bucket.invoices.push(item);
       };
-      const cid = String(inv.CustomerID || '').trim();
-      const exp = String(inv.ExpressCode || inv.CUSCOD || '').trim();
       if (cid) {
         if (!map[cid]) map[cid] = { outstanding: 0, overdue: 0, overdueOver15: 0, notDue: 0, overdue1_30: 0, overdue31Plus: 0, invoices: [] };
         addBucket(map[cid]);
@@ -13556,7 +13585,11 @@ function buildCustomerCreditContext_() {
   const cancelledCountByCust = {};
   const lastDateByCust = {};
   const openOrdersByCust = {};
+  const soPoByNum = {};
   orders.forEach(so => {
+    const soNumKey = String(so.SONumber || '').trim().toUpperCase();
+    const cpo = String(so.CustomerPO || '').trim();
+    if (soNumKey && cpo) soPoByNum[soNumKey] = cpo;
     const cid = String(so.CustomerID || '').trim();
     if (!cid) return;
     totalCountByCust[cid] = (totalCountByCust[cid] || 0) + 1;
@@ -13601,7 +13634,7 @@ function buildCustomerCreditContext_() {
       });
     }
   } catch (eQt) {}
-  const arMap = buildCustomerARMap_();
+  const arMap = buildCustomerARMap_(soPoByNum);
   return {
     openByCust: openByCust,
     totalCountByCust: totalCountByCust,
@@ -14961,6 +14994,16 @@ function computeArCashflowCore_(user, params) {
 
   const ss = getDb_();
   const arRows = (ss && ss.getSheetByName('ExpressARInvoices')) ? readSheetObjects_('ExpressARInvoices') : [];
+  const soPoByNum = {};
+  try {
+    if (ss && ss.getSheetByName('SalesOrders')) {
+      readSheetObjects_('SalesOrders').forEach(function(so) {
+        const sn = String(so.SONumber || '').trim().toUpperCase();
+        const cpo = String(so.CustomerPO || '').trim();
+        if (sn && cpo) soPoByNum[sn] = cpo;
+      });
+    }
+  } catch (_ePo) {}
   const invSchedByNo = getArInvoiceSchedulesMap_();
   const claimsByInv = getActiveArPaymentClaimsMap_();
   const today = new Date();
@@ -14978,7 +15021,8 @@ function computeArCashflowCore_(user, params) {
       endDate: fmtIsoDateLocal_(we),
       label: (w === 0 ? 'สัปดาห์นี้' : ('สัปดาห์ +' + w)) + ' (' + String(ws.getDate()).padStart(2, '0') + '/' + String(ws.getMonth() + 1).padStart(2, '0') + '–' + String(we.getDate()).padStart(2, '0') + '/' + String(we.getMonth() + 1).padStart(2, '0') + ')',
       invoiceCount: 0,
-      expectedAmount: 0
+      expectedAmount: 0,
+      invoices: []
     });
   }
 
@@ -15023,7 +15067,7 @@ function computeArCashflowCore_(user, params) {
     const expectedPayIso = fmtIsoDateLocal_(expectedPayDateObj);
     const missedConfirmed = (resolvedPay.source === 'CONFIRMED' && !invClaim && todayMid > expectedPayDateObj);
 
-    const daysOverdue = Math.floor((todayMid.getTime() - rawDue.getTime()) / 86400000);
+    const daysOverdue = Math.floor((todayMid.getTime() - expectedPayDateObj.getTime()) / 86400000);
     const daysUntilExpectedPay = Math.floor((expectedPayDateObj.getTime() - todayMid.getTime()) / 86400000);
 
     openInvoiceCount++;
@@ -15037,8 +15081,26 @@ function computeArCashflowCore_(user, params) {
     if (effectiveDays <= 29) dueNext30DaysAmount += bal;
     const wkIdx = Math.floor(effectiveDays / 7);
     if (wkIdx >= 0 && wkIdx < 6) {
+      const refSoRaw = String(inv.ReferenceSO || inv.SONumber || '').trim();
+      const matchedPo = refSoRaw ? (soPoByNum[refSoRaw.toUpperCase()] || '') : '';
+      const refPo = matchedPo || String(inv.CustomerPO || '').trim() || refSoRaw;
       weeks[wkIdx].invoiceCount++;
       weeks[wkIdx].expectedAmount += bal;
+      weeks[wkIdx].invoices.push({
+        invoiceNo: String(inv.InvoiceNo || '').trim(),
+        customerId: cust ? cust.CustomerID : '',
+        expressCode: (cust && (cust.ExpressCode || cust.CustomerCode)) || ec || '-',
+        customerName: (cust && cust.CustomerName) || inv.CustomerName || '-',
+        salesOwner: (cust && (cust.AssignedSalesUsername || cust.SalesOwner || cust.SalesCode)) || '-',
+        invoiceDate: String(inv.InvoiceDate || '').slice(0, 10),
+        dueDate: fmtIsoDateLocal_(rawDue),
+        expectedPayDate: expectedPayIso,
+        paySource: resolvedPay.source || 'DUE_DATE',
+        referencePO: refPo,
+        balanceAmount: Number(bal.toFixed(2)),
+        daysOverdue: Math.max(0, daysOverdue),
+        hasPendingClaim: Boolean(invClaim)
+      });
     }
 
     if (!custAgg[cid]) {
@@ -15101,7 +15163,15 @@ function computeArCashflowCore_(user, params) {
     return ca.localeCompare(cb);
   });
 
-  weeks.forEach(function(w) { w.expectedAmount = Number(w.expectedAmount.toFixed(2)); });
+  weeks.forEach(function(w) {
+    w.expectedAmount = Number(w.expectedAmount.toFixed(2));
+    if (Array.isArray(w.invoices)) {
+      w.invoices.sort(function(a, b) {
+        if (a.expectedPayDate !== b.expectedPayDate) return String(a.expectedPayDate).localeCompare(String(b.expectedPayDate));
+        return Number(b.balanceAmount || 0) - Number(a.balanceAmount || 0);
+      });
+    }
+  });
 
   const overdueCustomers = customerList.filter(c => c.overdueAmount > 0);
   const overdueOver15Customers = customerList.filter(c => c.overdueOver15Amount > 0);

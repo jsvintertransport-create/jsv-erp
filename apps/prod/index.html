@@ -6314,14 +6314,34 @@ const invRows = invs.map(i => {
 const cl = i.PendingClaim || null;
 const canCancelCl = cl && (isMgrRole || String(cl.claimedBy || '').toLowerCase() === curUserName);
 const confPay = String(i.ConfirmedPayDate || '').trim();
+const effPay = String(i.EffectivePayDate || '').trim();
+const effSrc = String(i.EffectivePaySource || 'DUE_DATE').toUpperCase();
+const daysOver = Number(i.DaysOverdue || 0);
 const missedConfDays = Number(i.MissedConfirmedDays || 0);
-const confBadge = confPay && !cl
-  ? `<div class="mt-1"><span class="badge ${missedConfDays > 0 ? 'bg-danger' : 'bg-primary-subtle text-primary border border-primary border-opacity-25'}" style="font-size:.69rem;"><i class="bi ${missedConfDays > 0 ? 'bi-exclamation-triangle-fill' : 'bi-pin-angle-fill'} me-1"></i>${missedConfDays > 0 ? ('เลยนัดโอน ' + missedConfDays + ' วัน (' + esc(fmtDateTH(confPay)) + ')') : ('นัดโอนจริง ' + esc(fmtDateTH(confPay)))}</span>${i.ScheduleNote ? (' <span class="text-muted" style="font-size:.68rem;">· ' + esc(i.ScheduleNote) + '</span>') : ''}</div>`
-  : '';
-const statusCell = cl
-  ? `<div><span class="badge ${cl.isStale3d ? 'bg-danger' : 'bg-info text-dark'}"><i class="bi bi-clock-history me-1"></i>${cl.isStale3d ? 'เกิน 3 วันยังไม่ตัด Express' : 'แจ้งโอนแล้ว · รอบัญชีตัด Express'}</span></div>
-     <div class="text-muted" style="font-size:.7rem;">โอน ${esc(fmtDateTH(cl.transferDate || ''))}${cl.transferRef ? (' · ' + esc(cl.transferRef)) : ''} (${esc(cl.claimedBy || '-')})${canCancelCl ? ` · <a href="#" class="text-danger text-decoration-none fw-semibold" onclick="event.preventDefault();cancelArPaymentClaimUI('${esc(cl.claimId)}','${esc(i.InvoiceNo)}')">ยกเลิก</a>` : ''}</div>`
-  : ((Number(i.DaysOverdue || 0) > 0 ? `<span class="badge bg-danger">เกิน ${i.DaysOverdue} วัน</span>` : '<span class="badge bg-success">ยังไม่ครบกำหนด</span>') + confBadge);
+const poText = String(i.CustomerPO || i.ReferenceSO || '').trim();
+let statusCell = '';
+if (cl) {
+  statusCell = `<div><span class="badge ${cl.isStale3d ? 'bg-danger' : 'bg-info text-dark'}"><i class="bi bi-clock-history me-1"></i>${cl.isStale3d ? 'เกิน 3 วันยังไม่ตัด Express' : 'แจ้งโอนแล้ว · รอบัญชีตัด Express'}</span></div>
+     <div class="text-muted" style="font-size:.7rem;">โอน ${esc(fmtDateTH(cl.transferDate || ''))}${cl.transferRef ? (' · ' + esc(cl.transferRef)) : ''} (${esc(cl.claimedBy || '-')})${canCancelCl ? ` · <a href="#" class="text-danger text-decoration-none fw-semibold" onclick="event.preventDefault();cancelArPaymentClaimUI('${esc(cl.claimId)}','${esc(i.InvoiceNo)}')">ยกเลิก</a>` : ''}</div>`;
+} else if (daysOver > 0) {
+  if (effSrc === 'CONFIRMED' && confPay) {
+    statusCell = `<div><span class="badge bg-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i>เลยนัดโอน ${daysOver} วัน</span></div>
+      <div class="text-muted" style="font-size:.69rem;">นัดโอนจริง ${esc(fmtDateTH(confPay))}${i.ScheduleNote ? (' · ' + esc(i.ScheduleNote)) : ''}</div>`;
+  } else if ((effSrc === 'ANNUAL_12M' || effSrc === 'RULE') && effPay) {
+    statusCell = `<div><span class="badge bg-danger">เกินรอบจ่าย ${daysOver} วัน</span></div>
+      <div class="text-muted" style="font-size:.69rem;">รอบปฏิทิน ${esc(fmtDateTH(effPay))}</div>`;
+  } else {
+    statusCell = `<span class="badge bg-danger">เกิน ${daysOver} วัน</span>`;
+  }
+} else {
+  if (effSrc === 'CONFIRMED' && confPay) {
+    statusCell = `<div><span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25"><i class="bi bi-pin-angle-fill me-1"></i>อยู่ในรอบโอน · นัด ${esc(fmtDateTH(confPay))}</span></div>${i.ScheduleNote ? `<div class="text-muted" style="font-size:.68rem;">${esc(i.ScheduleNote)}</div>` : ''}`;
+  } else if ((effSrc === 'ANNUAL_12M' || effSrc === 'RULE') && effPay && effPay !== String(i.DueDate || '').trim()) {
+    statusCell = `<div><span class="badge bg-success-subtle text-success border border-success border-opacity-25"><i class="bi bi-calendar2-check me-1"></i>อยู่ในรอบปฏิทิน · ${esc(fmtDateTH(effPay))}</span></div>`;
+  } else {
+    statusCell = '<span class="badge bg-success">ยังไม่ครบกำหนด</span>';
+  }
+}
 const pinBtn = isMgrRole && !cl
   ? `<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" style="font-size:.72rem;" title="ปักวันนัดโอนจริงหลังวางบิล" onclick="openConfirmInvPayDateModal('${esc(i.InvoiceNo)}')"><i class="bi bi-pin-angle-fill"></i></button>`
   : '';
@@ -6330,13 +6350,14 @@ const actBtn = cl
   : `${pinBtn}<button type="button" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size:.72rem;" onclick="openArPaymentClaimModal('${esc(i.InvoiceNo)}',${Number(i.BalanceAmount || 0)})"><i class="bi bi-cash-coin me-1"></i>แจ้งโอน</button>`;
 return `<tr class="${cl ? 'table-info bg-opacity-25' : (missedConfDays > 0 ? 'table-danger bg-opacity-25' : '')}">
 <td class="font-monospace fw-bold">${esc(i.InvoiceNo || '-')}</td>
+<td class="small text-nowrap">${poText ? `<span class="font-monospace text-dark fw-semibold">${esc(poText)}</span>` : '<span class="text-muted">-</span>'}</td>
 <td>${esc(fmtDateTH(i.InvoiceDate || ''))}</td>
 <td>${esc(fmtDateTH(i.DueDate || ''))}</td>
 <td class="text-end tabular-nums fw-bold ${cl ? 'text-muted text-decoration-line-through' : 'text-danger'}">${formatThb(i.BalanceAmount || 0, 2)}</td>
 <td>${statusCell}</td>
 <td class="text-end text-nowrap">${actBtn}</td>
 </tr>`;
-}).join('') || '<tr><td colspan="6" class="text-center text-muted py-3">ไม่มีบิลค้างชำระจาก Express</td></tr>';
+}).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">ไม่มีบิลค้างชำระจาก Express</td></tr>';
 
 const openSoRows = openOrders.map(o => `<tr>
 <td class="font-monospace fw-bold text-primary">${esc(o.SONumber)}</td>
@@ -6426,7 +6447,7 @@ ${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger 
 </div>
 </div>
 <div id="c360ArSubPaneInv">
-<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลขบิล</th><th>วันที่บิล</th><th>ครบกำหนด</th><th class="text-end">คงค้าง</th><th>สถานะ / แจ้งโอน</th><th class="text-end">จัดการ</th></tr></thead><tbody>${invRows}</tbody></table></div>
+<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลขบิล</th><th>PO / อ้างอิง</th><th>วันที่บิล</th><th>ครบกำหนด</th><th class="text-end">คงค้าง</th><th>สถานะ / แจ้งโอน</th><th class="text-end">จัดการ</th></tr></thead><tbody>${invRows}</tbody></table></div>
 </div>
 <div id="c360ArSubPaneSo" class="d-none">
 <div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead class="table-light"><tr><th>เลข SO</th><th>วันที่สั่ง</th><th>กำหนดส่ง</th><th>สถานะ</th><th class="text-end">ยอดเงิน</th></tr></thead><tbody>${openSoRows}</tbody></table></div>
@@ -7289,11 +7310,11 @@ const pct = Math.min(100, Math.round((Number(w.expectedAmount || 0) / maxAmt) * 
 const parts = String(w.label || '').match(/^([^(]+)\(([^)]+)\)/);
 const wkTitle = parts ? parts[1].trim() : (w.label || '-');
 const wkRange = parts ? parts[2].trim() : '';
-return `<div class="col-6 col-md-4 col-xl-2"><div class="arcf-wk-3d${idx === 0 ? ' is-now' : ''} h-100">
+return `<div class="col-6 col-md-4 col-xl-2"><div class="arcf-wk-3d${idx === 0 ? ' is-now' : ''} h-100" style="cursor:pointer;" title="คลิกเพื่อดูรายละเอียดบิลทั้งหมดในสัปดาห์นี้" onclick="openArCfWeekDetailModal(${idx})">
 <div class="d-flex justify-content-between align-items-center gap-1"><span class="fw-bold small ${idx === 0 ? 'text-success' : 'text-dark'}">${esc(wkTitle)}</span><span class="badge bg-light text-secondary border" style="font-size:.66rem;">${esc(wkRange)}</span></div>
 <div class="fs-5 fw-bold ${idx === 0 ? 'text-success' : 'text-primary'} tabular-nums mt-2">${formatThb(w.expectedAmount || 0, 0)}</div>
 <div class="progress mt-2 rounded-pill" style="height:6px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${idx === 0 ? 'bg-success' : 'bg-primary'}" style="width:${pct}%"></div></div>
-<div class="text-muted mt-1 fw-semibold" style="font-size:.72rem;">${Number(w.invoiceCount || 0)} บิล</div>
+<div class="d-flex justify-content-between align-items-center text-muted mt-1 fw-semibold" style="font-size:.72rem;"><span>${Number(w.invoiceCount || 0)} บิล</span><span class="text-primary" style="font-size:.68rem;">ดูรายละเอียด <i class="bi bi-box-arrow-up-right"></i></span></div>
 </div></div>`;
 }).join('');
 }
@@ -7301,6 +7322,80 @@ renderArCfTable();
 } catch (err) {
 renderTableErrorRetry_('arCfTableBody', 9, 'โหลดข้อมูล AR & Cashflow ไม่สำเร็จ: ' + ((err && err.message) || ''), 'loadArCashflowDashboard(true)');
 }
+}
+
+function openArCfWeekDetailModal(weekIdx) {
+const weeks = (_AR_CF_DATA && _AR_CF_DATA.weeklyForecast) || [];
+const wk = weeks[Number(weekIdx)];
+if (!wk) return;
+const allInvs = Array.isArray(wk.invoices) ? wk.invoices : [];
+const srcLabel = (s) => {
+  if (s === 'CONFIRMED') return '<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25">📌 ปักนัด INV</span>';
+  if (s === 'ANNUAL_12M') return '<span class="badge bg-success-subtle text-success border border-success border-opacity-25">📅 ตาราง 12 เดือน</span>';
+  if (s === 'RULE') return '<span class="badge bg-info-subtle text-info-emphasis border">รอบปฏิทิน</span>';
+  return '<span class="badge bg-light text-secondary border">ตามบิล Express</span>';
+};
+const buildRows = (qStr) => {
+  const q = String(qStr || '').trim().toLowerCase();
+  const list = q ? allInvs.filter(x => [x.invoiceNo, x.expressCode, x.customerName, x.referencePO, x.salesOwner].join(' ').toLowerCase().includes(q)) : allInvs;
+  const sumAmt = list.reduce((acc, x) => acc + Number(x.balanceAmount || 0), 0);
+  const rowsHtml = list.map(x => {
+    const ov = Number(x.daysOverdue || 0) > 0
+      ? `<span class="badge bg-danger ms-1">เกิน ${x.daysOverdue} วัน</span>`
+      : (x.hasPendingClaim ? '<span class="badge bg-info text-dark ms-1">แจ้งโอนแล้ว</span>' : '');
+    const btn360 = x.customerId
+      ? `<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:.72rem;" onclick="Swal.close();openCustomer360ArTab('${esc(x.customerId)}')">360°</button>`
+      : '-';
+    return `<tr>
+      <td class="font-monospace fw-bold text-nowrap">${esc(x.invoiceNo)}</td>
+      <td><div class="fw-semibold">${esc(x.customerName)}</div><div class="text-muted" style="font-size:.7rem;">${esc(x.expressCode)} · ${esc(x.salesOwner || '-')}</div></td>
+      <td class="font-monospace small text-nowrap">${esc(x.referencePO || '-')}</td>
+      <td class="text-nowrap">${esc(fmtDateTH(x.invoiceDate || ''))}</td>
+      <td class="text-nowrap">${esc(fmtDateTH(x.dueDate || ''))}</td>
+      <td class="text-nowrap"><div class="fw-semibold text-primary">${esc(fmtDateTH(x.expectedPayDate || ''))}${ov}</div><div class="mt-1">${srcLabel(x.paySource)}</div></td>
+      <td class="text-end tabular-nums fw-bold text-danger text-nowrap">${formatThb(x.balanceAmount || 0, 2)}</td>
+      <td class="text-end text-nowrap">${btn360}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">ไม่พบบิลที่ตรงกับเงื่อนไข</td></tr>';
+  return { rowsHtml, count: list.length, sumAmt };
+};
+const init = buildRows('');
+Swal.fire({
+  title: `📋 รายละเอียดบิล · ${wk.label || ''}`,
+  width: 980,
+  html: `<div class="text-start small">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom">
+      <div id="arWkModalSummary" class="d-flex gap-2 align-items-center flex-wrap">
+        <span class="badge bg-primary-subtle text-primary border px-2 py-1">${init.count.toLocaleString()} บิล</span>
+        <span class="badge bg-success-subtle text-success border px-2 py-1 fw-bold">ยอดรวม ${formatThb(init.sumAmt, 2)}</span>
+      </div>
+      <input type="text" id="arWkModalSearch" class="form-control form-control-sm" style="max-width:280px;" placeholder="🔍 ค้นหาเลขบิล / ลูกค้า / PO...">
+    </div>
+    <div class="table-responsive" style="max-height:420px;overflow:auto;">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-light sticky-top"><tr><th>เลขบิล</th><th>ลูกค้า</th><th>PO / อ้างอิง</th><th>วันที่บิล</th><th>ครบกำหนดบิล</th><th>วันนัดโอนจริง</th><th class="text-end">ยอดคงค้าง</th><th class="text-end">ดู</th></tr></thead>
+        <tbody id="arWkModalTbody">${init.rowsHtml}</tbody>
+      </table>
+    </div>
+  </div>`,
+  showConfirmButton: true,
+  confirmButtonText: 'ปิดหน้าต่าง',
+  didOpen: () => {
+    const inp = document.getElementById('arWkModalSearch');
+    const tb = document.getElementById('arWkModalTbody');
+    const sumEl = document.getElementById('arWkModalSummary');
+    if (inp && tb) {
+      inp.addEventListener('input', () => {
+        const res = buildRows(inp.value);
+        tb.innerHTML = res.rowsHtml;
+        if (sumEl) {
+          sumEl.innerHTML = `<span class="badge bg-primary-subtle text-primary border px-2 py-1">${res.count.toLocaleString()} บิล</span>
+            <span class="badge bg-success-subtle text-success border px-2 py-1 fw-bold">ยอดรวม ${formatThb(res.sumAmt, 2)}</span>`;
+        }
+      });
+    }
+  }
+});
 }
 
 async function sendArDigestNowUI() {
