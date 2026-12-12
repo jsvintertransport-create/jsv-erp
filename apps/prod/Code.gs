@@ -498,11 +498,11 @@ function apiCall(action, payload, sessionToken) {
         data = updateJobPlan_(user, payload || {}, requestId);
         break;
       case 'closeJob':
-        requireRole_(user, ['PROD_SUP', 'PROD_MGR']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PROD_SUP', 'PROD_MGR']);
         data = closeJob_(user, payload || {}, requestId);
         break;
       case 'requestJobReopen':
-        requireRole_(user, ['PROD_SUP', 'PROD_MGR']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PROD_SUP', 'PROD_MGR']);
         data = requestOrApproveJobReopen_(user, payload || {}, requestId);
         break;
       case 'getJobByBarcode':

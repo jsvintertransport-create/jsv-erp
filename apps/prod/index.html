@@ -1474,28 +1474,28 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 /* Smart Queue Display (Split Queue Board + Hero Card + TV Full Screen + Motion) */
 @keyframes sqSlideIn { from { opacity:0; transform:translateY(10px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
 @keyframes sqPulseDot { 0%,100% { transform:scale(1); opacity:1; } 50% { transform:scale(1.35); opacity:.55; } }
-.sq-board-grid { display:grid; grid-template-columns:minmax(0,7fr) minmax(0,3fr); gap:16px; align-items:start; }
-.sq-board-grid.sq-65-35 { grid-template-columns:minmax(0,65fr) minmax(0,35fr); }
+.sq-board-grid { display:grid; grid-template-columns:minmax(0,54fr) minmax(0,46fr); gap:16px; align-items:start; }
+.sq-board-grid.sq-65-35 { grid-template-columns:minmax(0,56fr) minmax(0,44fr); }
 @media (max-width: 991.98px) { .sq-board-grid, .sq-board-grid.sq-65-35 { grid-template-columns:1fr; } }
 .sq-panel { background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:14px; }
 .sq-panel-serving { background:linear-gradient(180deg,#f0f9ff 0%,#f8fafc 100%); border:1px solid #bae6fd; border-radius:16px; padding:14px; }
 .sq-panel-urgent { background:linear-gradient(180deg,#fff7ed 0%,#fffbeb 100%); border:1px solid #fed7aa; border-radius:16px; padding:14px; }
-.sq-card { position:relative; display:flex; align-items:stretch; gap:14px; background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:12px 14px; margin-bottom:10px; box-shadow:0 4px 12px -4px rgba(15,23,42,.08); transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease; animation:sqSlideIn .28s ease both; cursor:pointer; }
-.sq-card:hover { transform:translateY(-2px); box-shadow:0 10px 22px -6px rgba(15,23,42,.15); border-color:#93c5fd; }
+.sq-card { position:relative; display:flex; align-items:stretch; gap:12px; background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:12px 14px; margin-bottom:10px; box-shadow:0 3px 10px -4px rgba(15,23,42,.08); transition:box-shadow .15s ease, border-color .15s ease; cursor:pointer; }
+.sq-card:hover { box-shadow:0 8px 18px -6px rgba(15,23,42,.15); border-color:#93c5fd; }
 .sq-card.sq-urg-red { border-left:5px solid #dc2626; }
 .sq-card.sq-urg-amber { border-left:5px solid #f59e0b; }
 .sq-card.sq-urg-green { border-left:5px solid #10b981; }
-.sq-card.sq-hero { padding:16px 18px; border:2px solid #7c3aed; border-left:6px solid #7c3aed; background:linear-gradient(135deg,#faf5ff 0%,#ffffff 45%,#f0fdf4 100%); box-shadow:0 12px 28px -8px rgba(124,58,237,.25); }
-.sq-card.sq-hero.sq-urg-red { border-color:#dc2626; border-left-color:#dc2626; background:linear-gradient(135deg,#fef2f2 0%,#ffffff 50%,#fff7ed 100%); box-shadow:0 12px 28px -8px rgba(220,38,38,.22); }
-.sq-num { min-width:58px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:900; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#f1f5f9; color:#334155; padding:6px 4px; flex-shrink:0; }
-.sq-num-val { font-size:1.35rem; line-height:1; }
-.sq-num-lbl { font-size:.62rem; text-transform:uppercase; letter-spacing:.5px; opacity:.8; margin-top:2px; }
-.sq-hero .sq-num { min-width:72px; background:linear-gradient(135deg,#6d28d9,#4f46e5); color:#fff; box-shadow:0 6px 14px rgba(109,40,217,.35); }
-.sq-hero.sq-urg-red .sq-num { background:linear-gradient(135deg,#dc2626,#ea580c); box-shadow:0 6px 14px rgba(220,38,38,.35); }
-.sq-hero .sq-num-val { font-size:1.75rem; }
+.sq-card.sq-hero { padding:15px 16px; border:2px solid #7c3aed; border-left:6px solid #7c3aed; background:linear-gradient(135deg,#faf5ff 0%,#ffffff 45%,#f0fdf4 100%); box-shadow:0 10px 24px -8px rgba(124,58,237,.22); }
+.sq-card.sq-hero.sq-urg-red { border-color:#dc2626; border-left-color:#dc2626; background:linear-gradient(135deg,#fef2f2 0%,#ffffff 50%,#fff7ed 100%); box-shadow:0 10px 24px -8px rgba(220,38,38,.2); }
+.sq-num { min-width:56px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:900; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#f1f5f9; color:#334155; padding:6px 4px; flex-shrink:0; }
+.sq-num-val { font-size:1.3rem; line-height:1; }
+.sq-num-lbl { font-size:.6rem; text-transform:uppercase; letter-spacing:.5px; opacity:.8; margin-top:2px; }
+.sq-hero .sq-num { min-width:68px; background:linear-gradient(135deg,#6d28d9,#4f46e5); color:#fff; box-shadow:0 6px 14px rgba(109,40,217,.3); }
+.sq-hero.sq-urg-red .sq-num { background:linear-gradient(135deg,#dc2626,#ea580c); box-shadow:0 6px 14px rgba(220,38,38,.3); }
+.sq-hero .sq-num-val { font-size:1.65rem; }
 .sq-live-dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#10b981; animation:sqPulseDot 1.6s infinite; margin-right:6px; vertical-align:middle; }
-.sq-serving-card { background:#fff; border:1px solid #cbd5e1; border-radius:12px; padding:11px 12px; margin-bottom:10px; box-shadow:0 3px 10px -4px rgba(15,23,42,.08); transition:transform .16s ease; animation:sqSlideIn .28s ease both; cursor:pointer; }
-.sq-serving-card:hover { transform:translateY(-1px); border-color:#38bdf8; }
+.sq-serving-card { background:#fff; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; margin-bottom:10px; box-shadow:0 3px 10px -4px rgba(15,23,42,.08); transition:box-shadow .15s ease, border-color .15s ease; cursor:pointer; }
+.sq-serving-card:hover { box-shadow:0 8px 18px -6px rgba(14,165,233,.2); border-color:#38bdf8; }
 .sq-tv-bar { display:none; }
 body.jsv-tv-mode .sidebar, body.jsv-tv-mode .topbar, body.jsv-tv-mode #planStatusTabs, body.jsv-tv-mode #jobSearch, body.jsv-tv-mode #jumboDailySubTabs, body.jsv-tv-mode .sq-hide-tv { display:none !important; }
 body.jsv-tv-mode .main-content { margin-left:0 !important; padding:16px 22px !important; max-width:100% !important; }
@@ -8653,6 +8653,13 @@ let _JOB_REQ_SEQ = 0;
 function applyJobsResponse_(res) {
 window.LAST_JOB_LIST = res.items || [];
 window.LAST_JOB_SUMMARY = res.summaryCounts || null;
+const curMode = String(window._JOB_STATUS_FILTER || 'ALL').toUpperCase();
+if (curMode !== 'CLOSED') {
+  window.LAST_OPEN_JOBS_CACHE = (res.items || []).filter(j => {
+    const st = String(j.JobStatus || '').toUpperCase();
+    return st !== 'CLOSED' && st !== 'CANCELLED';
+  });
+}
 updatePlanningKpiCards(res.summaryCounts);
 renderPlanSplitQueueBoard_();
 document.getElementById('jobTableBody').innerHTML = (res.items || []).map(j => {
@@ -8736,12 +8743,31 @@ loadJobs(1);
 } catch (err) { Swal.fire('ผิดพลาด', err.message, 'error'); }
 }
 async function doCloseJob(jobId, jobNo) {
-const { value: reason } = await Swal.fire({ title: 'ปิดงาน ' + jobNo, input: 'text', inputPlaceholder: 'หมายเหตุการปิด JOB', showCancelButton: true });
-if (reason === undefined) return;
-await callApi('closeJob', { jobId, reason: reason || 'ปิดงานปกติ' });
-invalidateClientViewsOnSave_('planning');
-Swal.fire('ปิด JOB แล้ว', '', 'success');
-loadPlanningViewBundle(1);
+const ask = await Swal.fire({
+  icon: 'question',
+  title: 'ยืนยันปิดงาน ' + (jobNo || jobId) + '?',
+  input: 'text',
+  inputPlaceholder: 'หมายเหตุการปิด JOB (เช่น ผลิตครบตามเป้าหมายแล้ว)',
+  showCancelButton: true,
+  confirmButtonColor: '#059669',
+  confirmButtonText: '<i class="bi bi-check2-circle me-1"></i>ยืนยันปิด JOB',
+  cancelButtonText: 'ยกเลิก'
+});
+if (!ask.isConfirmed) return;
+try {
+  Swal.fire({ title: 'กำลังปิด JOB...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  await callApi('closeJob', { jobId, reason: String(ask.value || '').trim() || 'ปิดงานปกติ' });
+  try {
+    const mEl = document.getElementById('jsvFloatingDetailModal');
+    if (mEl) { const inst = bootstrap.Modal.getInstance(mEl); if (inst) inst.hide(); }
+  } catch (_eM) {}
+  invalidateClientViewsOnSave_('planning');
+  window.LAST_OPEN_JOBS_CACHE = (window.LAST_OPEN_JOBS_CACHE || []).filter(j => String(j.JobID) !== String(jobId));
+  await loadPlanningViewBundle(1, window._JOB_STATUS_FILTER || 'OPEN');
+  Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'ปิดงาน ' + (jobNo || '') + ' เรียบร้อยแล้ว', showConfirmButton: false, timer: 2500 });
+} catch (err) {
+  Swal.fire('ปิด JOB ไม่สำเร็จ', (err && err.message) || String(err), 'error');
+}
 }
 async function doReopenJob(jobId, jobNo) {
 const { value: reason } = await Swal.fire({ title: 'ขอเปิด JOB ' + jobNo, input: 'text', inputPlaceholder: 'ระบุเหตุผลในการขอเปิดชั่วคราว *', showCancelButton: true });
@@ -14011,14 +14037,15 @@ ${showPrice ? `<span class="text-muted mx-2">|</span><span class="fw-bold text-d
 </div>${noteCardHtml}`
 });
 } else if (type === 'JOB') {
-const j = (window.LAST_JOB_LIST || []).find(x => String(x.JobID) === String(id));
+const j = (window.LAST_JOB_LIST || []).find(x => String(x.JobID) === String(id)) || (window.LAST_OPEN_JOBS_CACHE || []).find(x => String(x.JobID) === String(id));
 if (!j) return;
-const canManage = CURRENT_USER && ['ADMIN','PROD_SUP','PROD_MGR'].includes(CURRENT_USER.RoleCode);
+const canManage = CURRENT_USER && ['ADMIN','EXECUTIVE','PROD_SUP','PROD_MGR'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase());
 let actions = `<button class="btn btn-outline-primary" onclick="printJobDoc('${esc(j.JobID)}','JOB')"><i class="bi bi-printer me-1"></i>พิมพ์ JOB</button>
 <button class="btn btn-outline-success" onclick="printJobDoc('${esc(j.JobID)}','PALLET')"><i class="bi bi-grid-3x3-gap me-1"></i>พิมพ์พาเลท</button>
 <button class="btn btn-outline-secondary" onclick="printJobDoc('${esc(j.JobID)}','LABEL')"><i class="bi bi-upc me-1"></i>พิมพ์ LABEL</button>`;
 if (canManage && j.JobStatus !== 'Closed') {
 actions += `<button class="btn btn-warning" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('jsvFloatingDetailModal')).hide(); editJobPlan('${esc(j.JobID)}','${esc(j.JOBNumber)}')"><i class="bi bi-pencil me-1"></i>ปรับแผน</button>`;
+actions += `<button class="btn btn-success fw-semibold" onclick="doCloseJob('${esc(j.JobID)}','${esc(j.JOBNumber)}')"><i class="bi bi-check2-circle me-1"></i>ปิด JOB</button>`;
 }
 const targetQty = Number(j.TargetQuantity || 0);
 const producedQty = Number(j.ProducedQty || 0);
@@ -15438,7 +15465,7 @@ const readyWrap = document.getElementById('planReadySoWrap');
 const boardWrap = document.getElementById('planSplitBoardWrap');
 const heading = document.getElementById('planTableHeading');
 const viewMode = window._PLAN_VIEW_MODE || 'BOARD';
-const useBoard = (viewMode === 'BOARD' && mode !== 'CLOSED');
+const useBoard = (viewMode === 'BOARD' && (mode === 'READY_SO' || mode === 'OPEN'));
 if (boardWrap) boardWrap.classList.toggle('d-none', !useBoard);
 if (useBoard) {
 if (jobsWrap) jobsWrap.classList.add('d-none');
@@ -15549,13 +15576,14 @@ leftEl.innerHTML = readyList.map((x, idx) => {
   </div>`;
 }).join('') || '<div class="text-center text-muted py-5"><i class="bi bi-check2-circle fs-2 text-success d-block mb-1"></i>ไม่มี SO ค้างรอเปิด JOB</div>';
 
-const openJobs = (window.LAST_JOB_LIST || []).filter(j => {
+const openSrc = Array.isArray(window.LAST_OPEN_JOBS_CACHE) ? window.LAST_OPEN_JOBS_CACHE : (window.LAST_JOB_LIST || []);
+const openJobs = openSrc.filter(j => {
   const st = String(j.JobStatus || '').toUpperCase();
   return st !== 'CLOSED' && st !== 'CANCELLED';
 });
 const cntR = document.getElementById('planBoardServingCnt');
 if (cntR) cntR.textContent = openJobs.length;
-const canCloseJob = CURRENT_USER && ['ADMIN', 'PROD_SUP', 'PROD_MGR'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase());
+const canCloseJob = CURRENT_USER && ['ADMIN', 'EXECUTIVE', 'PROD_SUP', 'PROD_MGR'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase());
 rightEl.innerHTML = openJobs.slice(0, 12).map((j, idx) => {
   const jobDispNo = j.JOBNumber || j.JobNumber || j.JobID;
   const targetQ = Math.max(1, Number(j.TargetQuantity || 0));
