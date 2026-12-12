@@ -1471,6 +1471,39 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 .arcf-wk-3d { border-radius:14px; padding:12px 14px; background:linear-gradient(180deg,#ffffff 0%,#f8fafc 100%); border:1px solid #e2e8f0; box-shadow:0 6px 16px -6px rgba(15,23,42,.12), inset 0 1px 0 #fff; transition:transform .16s ease, box-shadow .16s ease; }
 .arcf-wk-3d:hover { transform:translateY(-2px); box-shadow:0 10px 22px -6px rgba(15,23,42,.18); }
 .arcf-wk-3d.is-now { border-color:#86efac; background:linear-gradient(180deg,#f0fdf4 0%,#ffffff 100%); }
+/* Smart Queue Display (Split Queue Board + Hero Card + TV Full Screen + Motion) */
+@keyframes sqSlideIn { from { opacity:0; transform:translateY(10px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
+@keyframes sqPulseDot { 0%,100% { transform:scale(1); opacity:1; } 50% { transform:scale(1.35); opacity:.55; } }
+.sq-board-grid { display:grid; grid-template-columns:minmax(0,7fr) minmax(0,3fr); gap:16px; align-items:start; }
+.sq-board-grid.sq-65-35 { grid-template-columns:minmax(0,65fr) minmax(0,35fr); }
+@media (max-width: 991.98px) { .sq-board-grid, .sq-board-grid.sq-65-35 { grid-template-columns:1fr; } }
+.sq-panel { background:#f8fafc; border:1px solid #e2e8f0; border-radius:16px; padding:14px; }
+.sq-panel-serving { background:linear-gradient(180deg,#f0f9ff 0%,#f8fafc 100%); border:1px solid #bae6fd; border-radius:16px; padding:14px; }
+.sq-panel-urgent { background:linear-gradient(180deg,#fff7ed 0%,#fffbeb 100%); border:1px solid #fed7aa; border-radius:16px; padding:14px; }
+.sq-card { position:relative; display:flex; align-items:stretch; gap:14px; background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:12px 14px; margin-bottom:10px; box-shadow:0 4px 12px -4px rgba(15,23,42,.08); transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease; animation:sqSlideIn .28s ease both; cursor:pointer; }
+.sq-card:hover { transform:translateY(-2px); box-shadow:0 10px 22px -6px rgba(15,23,42,.15); border-color:#93c5fd; }
+.sq-card.sq-urg-red { border-left:5px solid #dc2626; }
+.sq-card.sq-urg-amber { border-left:5px solid #f59e0b; }
+.sq-card.sq-urg-green { border-left:5px solid #10b981; }
+.sq-card.sq-hero { padding:16px 18px; border:2px solid #7c3aed; border-left:6px solid #7c3aed; background:linear-gradient(135deg,#faf5ff 0%,#ffffff 45%,#f0fdf4 100%); box-shadow:0 12px 28px -8px rgba(124,58,237,.25); }
+.sq-card.sq-hero.sq-urg-red { border-color:#dc2626; border-left-color:#dc2626; background:linear-gradient(135deg,#fef2f2 0%,#ffffff 50%,#fff7ed 100%); box-shadow:0 12px 28px -8px rgba(220,38,38,.22); }
+.sq-num { min-width:58px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-weight:900; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; background:#f1f5f9; color:#334155; padding:6px 4px; flex-shrink:0; }
+.sq-num-val { font-size:1.35rem; line-height:1; }
+.sq-num-lbl { font-size:.62rem; text-transform:uppercase; letter-spacing:.5px; opacity:.8; margin-top:2px; }
+.sq-hero .sq-num { min-width:72px; background:linear-gradient(135deg,#6d28d9,#4f46e5); color:#fff; box-shadow:0 6px 14px rgba(109,40,217,.35); }
+.sq-hero.sq-urg-red .sq-num { background:linear-gradient(135deg,#dc2626,#ea580c); box-shadow:0 6px 14px rgba(220,38,38,.35); }
+.sq-hero .sq-num-val { font-size:1.75rem; }
+.sq-live-dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#10b981; animation:sqPulseDot 1.6s infinite; margin-right:6px; vertical-align:middle; }
+.sq-serving-card { background:#fff; border:1px solid #cbd5e1; border-radius:12px; padding:11px 12px; margin-bottom:10px; box-shadow:0 3px 10px -4px rgba(15,23,42,.08); transition:transform .16s ease; animation:sqSlideIn .28s ease both; cursor:pointer; }
+.sq-serving-card:hover { transform:translateY(-1px); border-color:#38bdf8; }
+.sq-tv-bar { display:none; }
+body.jsv-tv-mode .sidebar, body.jsv-tv-mode .topbar, body.jsv-tv-mode #planStatusTabs, body.jsv-tv-mode #jobSearch, body.jsv-tv-mode #jumboDailySubTabs, body.jsv-tv-mode .sq-hide-tv { display:none !important; }
+body.jsv-tv-mode .main-content { margin-left:0 !important; padding:16px 22px !important; max-width:100% !important; }
+body.jsv-tv-mode .sq-tv-bar { display:flex !important; align-items:center; justify-content:space-between; background:linear-gradient(135deg,#0f172a,#1e3a8a); color:#fff; border-radius:14px; padding:12px 18px; margin-bottom:14px; box-shadow:0 8px 24px rgba(15,23,42,.25); }
+body.jsv-tv-mode .sq-card { padding:18px 20px; }
+body.jsv-tv-mode .sq-hero .sq-num-val { font-size:2.3rem; }
+body.jsv-tv-mode .sq-num-val { font-size:1.7rem; }
+body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </style>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <div>
@@ -1722,7 +1755,17 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </section>
 <!-- [VIEW: PLANNING / JOB] -->
 <section id="view-planning" class="view-section d-none">
-<div class="row g-3 mb-3">
+<div class="sq-tv-bar">
+<div class="d-flex align-items-center gap-3">
+<span class="fs-5 fw-bold"><i class="bi bi-display-fill me-2 text-info"></i>JSV LIVE QUEUE · วางแผน &amp; ใบสั่งผลิต (JOB)</span>
+<span class="badge bg-success"><span class="sq-live-dot" style="background:#fff;"></span>LIVE</span>
+</div>
+<div class="d-flex align-items-center gap-3">
+<span class="font-monospace fs-5 fw-bold sq-tv-clock">--:--:--</span>
+<button type="button" class="btn btn-sm btn-outline-light fw-semibold" onclick="toggleJsvTvMode_('planning', false)"><i class="bi bi-fullscreen-exit me-1"></i>ออกจากจอ TV</button>
+</div>
+</div>
+<div class="row g-3 mb-3 sq-hide-tv">
 <div class="col-6 col-lg-3">
 <div class="kpi-card border-left-primary kpi-clickable" id="planCardReadySo" onclick="setJobStatusFilter('READY_SO')">
 <div class="d-flex justify-content-between align-items-center">
@@ -1760,20 +1803,43 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 </div>
 </div>
 </div>
-<div class="d-flex flex-wrap gap-2 mb-3" id="planStatusTabs">
-<button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="planTabReadySo" onclick="setJobStatusFilter('READY_SO')"><i class="bi bi-cart-check me-1"></i>SO รอเปิด JOB <span class="badge bg-primary ms-1" id="planTabReadySoCnt">0</span></button>
-<button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold" id="planTabOpen" onclick="setJobStatusFilter('OPEN')">กำลังดำเนินการ / รอผลิต <span class="badge bg-warning text-dark ms-1" id="planTabOpenCnt">0</span></button>
-<button type="button" class="btn btn-sm btn-outline-success fw-semibold" id="planTabClosed" onclick="setJobStatusFilter('CLOSED')">ปิดงานแล้ว <span class="badge bg-success ms-1" id="planTabClosedCnt">0</span></button>
-<button type="button" class="btn btn-sm btn-primary fw-semibold" id="planTabAll" onclick="setJobStatusFilter('ALL')">ทั้งหมด <span class="badge bg-white text-primary ms-1" id="planTabAllCnt">0</span></button>
+<div class="d-none" id="planStatusTabs">
+<button type="button" id="planTabReadySo" onclick="setJobStatusFilter('READY_SO')"><span id="planTabReadySoCnt">0</span></button>
+<button type="button" id="planTabOpen" onclick="setJobStatusFilter('OPEN')"><span id="planTabOpenCnt">0</span></button>
+<button type="button" id="planTabClosed" onclick="setJobStatusFilter('CLOSED')"><span id="planTabClosedCnt">0</span></button>
+<button type="button" id="planTabAll" onclick="setJobStatusFilter('ALL')"><span id="planTabAllCnt">0</span></button>
 </div>
 <div class="card-jsv p-3">
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
-<h6 class="fw-bold mb-0" id="planTableHeading"><i class="bi bi-calendar2-week text-primary me-1"></i> คิวใบสั่งผลิต (Production Jobs)</h6>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+<h6 class="fw-bold mb-0" id="planTableHeading"><i class="bi bi-kanban-fill text-primary me-1"></i> บอร์ดคิววางแผน &amp; กำลังผลิตหน้าเครื่อง</h6>
 <div class="d-flex flex-wrap align-items-center gap-2">
 <input type="text" id="jobSearch" class="form-control form-control-sm w-auto" placeholder="ค้นหา JOB / SO / สินค้า" oninput="onPlanSearchInput()">
+<div class="btn-group btn-group-sm sq-hide-tv" role="group">
+<button type="button" id="planModeBtnBoard" class="btn btn-primary fw-semibold" onclick="setPlanViewMode('BOARD')" title="โหมดบอร์ดคิวอัจฉริยะ"><i class="bi bi-columns-gap me-1"></i>บอร์ดคิว</button>
+<button type="button" id="planModeBtnTable" class="btn btn-outline-secondary fw-semibold" onclick="setPlanViewMode('TABLE')" title="โหมดตารางเดิม"><i class="bi bi-table me-1"></i>ตาราง</button>
+<button type="button" id="planModeBtnTv" class="btn btn-outline-dark fw-semibold" onclick="toggleJsvTvMode_('planning')" title="เปิดจอ TV เต็มจอสำหรับห้องวางแผน"><i class="bi bi-tv me-1"></i>จอ TV</button>
 </div>
 </div>
-<div id="planJobsWrap">
+</div>
+<div id="planSplitBoardWrap">
+<div class="sq-board-grid">
+<div class="sq-panel">
+<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+<div class="fw-bold text-dark"><i class="bi bi-cart-check-fill text-primary me-1"></i> คิว SO รอเปิด JOB <span class="badge bg-primary ms-1" id="planBoardReadyCnt">0</span></div>
+<div class="small text-muted">เรียงอัตโนมัติ: ค้างนาน / ล็อตใหญ่ / FIFO</div>
+</div>
+<div id="planQueueLeftBody"><div class="text-center text-muted py-4 small">กำลังโหลดคิว SO...</div></div>
+</div>
+<div class="sq-panel-serving">
+<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-info border-opacity-25">
+<div class="fw-bold text-primary"><span class="sq-live-dot"></span>กำลังผลิตหน้าเครื่อง <span class="badge bg-warning text-dark ms-1" id="planBoardServingCnt">0</span></div>
+<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small sq-hide-tv" onclick="setPlanViewMode('TABLE');setJobStatusFilter('OPEN');">ดูทั้งหมด</button>
+</div>
+<div id="planQueueRightBody"><div class="text-center text-muted py-4 small">ไม่มี JOB กำลังผลิต</div></div>
+</div>
+</div>
+</div>
+<div id="planJobsWrap" class="d-none">
 <div class="table-responsive">
 <table class="table table-hover table-sm align-middle">
 <thead><tr><th>JOB No.</th><th>SO No.</th><th>ลูกค้า</th><th>สินค้า / สเปก</th><th class="text-end">สั่งผลิต (ม้วน)</th><th class="text-end">ผลิตจริง (ม้วน)</th><th class="text-end">เหลือผลิต (ม้วน)</th><th class="text-end">นน.ฟิล์ม/ม้วน (กก.)</th><th>เครื่อง / กะ</th><th>สถานะ</th><th>พิมพ์ / จัดการ</th></tr></thead>
@@ -2058,14 +2124,49 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 
 <!-- SUB-TAB 1: DAILY JUMBO LOT QUEUE -->
 <div id="djTabPane-queue" class="dj-tab-pane">
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-<h6 class="fw-bold mb-0"><i class="bi bi-stack text-primary me-1"></i> คิวสต็อกจัมโบ้คงเหลือรอเข้าเครื่องกรอ (Jumbo Stock Queue)</h6>
+<div class="sq-tv-bar">
+<div class="d-flex align-items-center gap-3">
+<span class="fs-5 fw-bold"><i class="bi bi-display-fill me-2 text-warning"></i>JSV LIVE QUEUE · คิวจัมโบ้ FIFO &amp; แผนเป่าด่วน</span>
+<span class="badge bg-success"><span class="sq-live-dot" style="background:#fff;"></span>LIVE</span>
+</div>
+<div class="d-flex align-items-center gap-3">
+<span class="font-monospace fs-5 fw-bold sq-tv-clock">--:--:--</span>
+<button type="button" class="btn btn-sm btn-outline-light fw-semibold" onclick="toggleJsvTvMode_('jumbo', false)"><i class="bi bi-fullscreen-exit me-1"></i>ออกจากจอ TV</button>
+</div>
+</div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<h6 class="fw-bold mb-0"><i class="bi bi-stack text-primary me-1"></i> คิวสต็อกจัมโบ้คงเหลือรอเข้าเครื่องกรอ (FIFO Queue)</h6>
+<div class="d-flex flex-wrap align-items-center gap-2 sq-hide-tv">
 <div class="btn-group btn-group-sm">
 <button type="button" id="btnDjFilterAvail" class="btn btn-primary" onclick="setDailyJumboFilter('AVAIL')">คงเหลือพร้อมกรอ</button>
 <button type="button" id="btnDjFilterAll" class="btn btn-outline-secondary" onclick="setDailyJumboFilter('ALL')">ทั้งหมด</button>
 </div>
+<div class="btn-group btn-group-sm" role="group">
+<button type="button" id="djModeBtnBoard" class="btn btn-primary fw-semibold" onclick="setJumboViewMode('BOARD')"><i class="bi bi-columns-gap me-1"></i>บอร์ดคิว</button>
+<button type="button" id="djModeBtnTable" class="btn btn-outline-secondary fw-semibold" onclick="setJumboViewMode('TABLE')"><i class="bi bi-table me-1"></i>ตาราง</button>
+<button type="button" id="djModeBtnTv" class="btn btn-outline-dark fw-semibold" onclick="toggleJsvTvMode_('jumbo')"><i class="bi bi-tv me-1"></i>จอ TV</button>
 </div>
-<div class="table-responsive">
+</div>
+</div>
+<div id="djSplitBoardWrap">
+<div class="sq-board-grid sq-65-35">
+<div class="sq-panel">
+<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+<div class="fw-bold text-dark"><i class="bi bi-box-seam-fill text-primary me-1"></i> คิว FIFO พร้อมเข้าเครื่องกรอ <span class="badge bg-primary ms-1" id="djBoardFifoCnt">0</span></div>
+<div class="small text-muted">เรียงล็อตเก่าสุดอยู่ #01 (หยิบกรอก่อน)</div>
+</div>
+<div id="djQueueLeftBody"><div class="text-center text-muted py-4 small">กำลังโหลดคิวม้วนจัมโบ้...</div></div>
+</div>
+<div class="sq-panel-urgent">
+<div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-warning border-opacity-50">
+<div class="fw-bold text-danger"><i class="bi bi-fire me-1"></i> คิวต้องเป่าเพิ่ม (ขาดสต็อก) <span class="badge bg-danger ms-1" id="djBoardBlowCnt">0</span></div>
+<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small sq-hide-tv" onclick="switchJumboSubTab('plan')">ดูแผนเต็ม</button>
+</div>
+<div id="djQueueRightBody"><div class="text-center text-muted py-4 small">กำลังตรวจแผนการเป่า...</div></div>
+</div>
+</div>
+</div>
+<div id="djTableWrap" class="table-responsive d-none">
 <table class="table table-sm table-hover align-middle small jsv-queue-table">
 <thead><tr><th>Jumbo LOT</th><th>วันที่ / กะ / เครื่อง</th><th>สเปกม้วนจัมโบ้</th><th>SO / JOB / ลูกค้า</th><th class="text-end">ม้วน</th><th class="text-end">เป่าได้ / ใช้แล้ว (กก.)</th><th class="text-end">คงเหลือ (กก.)</th><th class="text-center">สถานะ</th></tr></thead>
 <tbody id="dailyJumboTbody"><tr><td colspan="8" class="text-center text-muted py-3">กำลังโหลด...</td></tr></tbody>
@@ -8310,6 +8411,7 @@ ${x.productionNote ? `<div class="small text-warning-emphasis">${esc(String(x.pr
 </td>
 </tr>`;
 }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">ไม่มีรายการ SO รอเปิด JOB</td></tr>';
+renderPlanSplitQueueBoard_();
 }
 function openCreateJobForSoItem(soItemId) {
 initAllPlanSingleCombos_();
@@ -8552,6 +8654,7 @@ function applyJobsResponse_(res) {
 window.LAST_JOB_LIST = res.items || [];
 window.LAST_JOB_SUMMARY = res.summaryCounts || null;
 updatePlanningKpiCards(res.summaryCounts);
+renderPlanSplitQueueBoard_();
 document.getElementById('jobTableBody').innerHTML = (res.items || []).map(j => {
 const targetQ = Number(j.TargetQuantity || 0);
 const prodQ = Number(j.ProducedQty || 0);
@@ -14413,6 +14516,98 @@ const b2 = document.getElementById('btnBpFilterAll');
 if (b1) b1.className = window._jumboSavedPlanFilter === 'ACTIVE' ? 'btn btn-primary' : 'btn btn-outline-secondary';
 if (b2) b2.className = window._jumboSavedPlanFilter === 'ALL' ? 'btn btn-primary' : 'btn btn-outline-secondary';
 renderJumboSavedPlansTable_();
+renderJumboSplitQueueBoard_();
+}
+function formatJumboWidthDisp_(sp, j) {
+if (sp && Number(sp.WidthCm) > 0) return sp.WidthCm + ' ซม.';
+const wNum = Number(j && j.WidthMm);
+if (Number.isFinite(wNum) && wNum > 0) return Math.round(wNum / 10) + ' ซม.';
+return '';
+}
+function setJumboViewMode(mode) {
+window._JUMBO_VIEW_MODE = mode === 'TABLE' ? 'TABLE' : 'BOARD';
+const isBoard = window._JUMBO_VIEW_MODE === 'BOARD';
+const bw = document.getElementById('djSplitBoardWrap');
+const tw = document.getElementById('djTableWrap');
+const bB = document.getElementById('djModeBtnBoard');
+const bT = document.getElementById('djModeBtnTable');
+if (bw) bw.classList.toggle('d-none', !isBoard);
+if (tw) tw.classList.toggle('d-none', isBoard);
+if (bB) bB.className = 'btn fw-semibold ' + (isBoard ? 'btn-primary' : 'btn-outline-secondary');
+if (bT) bT.className = 'btn fw-semibold ' + (!isBoard ? 'btn-primary' : 'btn-outline-secondary');
+if (isBoard) renderJumboSplitQueueBoard_();
+}
+function renderJumboSplitQueueBoard_() {
+const leftEl = document.getElementById('djQueueLeftBody');
+const rightEl = document.getElementById('djQueueRightBody');
+if (!leftEl || !rightEl) return;
+const specMap = {};
+(window._dailyJumboSpecs || []).forEach(s => { specMap[String(s.SpecCode)] = s; });
+let rows = (window._dailyJumboRows || []).slice();
+if (window._dailyJumboFilter !== 'ALL') {
+  rows = rows.filter(j => Number(j.RemainingWeightKg || 0) > 0.01);
+}
+// Sort FIFO: oldest production date / LOT number first so #01 is the exact roll to rewind next
+rows.sort((a, b) => {
+  const da = String(a.ProductionDate || '').slice(0, 10);
+  const db = String(b.ProductionDate || '').slice(0, 10);
+  if (da !== db) return da.localeCompare(db);
+  return String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || ''));
+});
+const cntL = document.getElementById('djBoardFifoCnt');
+if (cntL) cntL.textContent = rows.length;
+leftEl.innerHTML = rows.map((j, idx) => {
+  const isHero = idx === 0;
+  const qNum = '#' + String(idx + 1).padStart(2, '0');
+  const sp = j.JumboSpecCode ? specMap[String(j.JumboSpecCode)] : null;
+  const mcRaw = sp ? sp.Micron : (j.Micron && j.Micron !== '-' ? j.Micron : '');
+  const mcDisp = mcRaw ? (mcRaw + ' MC') : 'จัมโบ้';
+  const formDisp = sp ? sp.FormulaLabel : (j.Formula && j.Formula !== '-' ? j.Formula : 'HAND');
+  const wDisp = formatJumboWidthDisp_(sp, j);
+  const actKg = Math.max(0.01, Number(j.ActualWeightKg || 0));
+  const remKg = Number(j.RemainingWeightKg || 0);
+  const pctLeft = Math.min(100, Math.round((remKg / actKg) * 100));
+  const isLow = remKg > 0 && remKg < 80;
+  const urgCls = remKg <= 0.01 ? '' : (isLow ? 'sq-urg-amber' : 'sq-urg-green');
+  return `<div class="sq-card ${urgCls}${isHero ? ' sq-hero' : ''}" style="animation-delay:${Math.min(idx * 45, 240)}ms;" onclick="openEntityDetailModal('DAILY_JUMBO', '${esc(j.JumboLOT)}', event)">
+    <div class="sq-num"><span class="sq-num-val">${qNum}</span><span class="sq-num-lbl">${isHero ? 'FIFO #1' : 'FIFO'}</span></div>
+    <div class="flex-grow-1 min-w-0">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <span class="font-monospace fw-bold text-primary ${isHero ? 'fs-5' : ''}">${esc(j.JumboLOT)}</span>
+        <span class="jsv-mc-pill">${esc(mcDisp)}</span>
+        <strong class="small text-dark">${esc(formDisp)}${wDisp ? (' · ' + esc(wDisp)) : ''}</strong>
+        ${isHero ? '<span class="badge bg-success">หยิบกรอก่อน (FIFO)</span>' : ''}
+        ${isLow ? '<span class="badge bg-warning text-dark">ใกล้หมดม้วน</span>' : ''}
+      </div>
+      <div class="small text-muted">${esc(formatThaiDateBE_(j.ProductionDate))} · เครื่อง <strong>${esc(j.MachineCode || '-')}</strong> · ${esc(j.Shift || '-')}${j.SONo && j.SONo !== '-' ? (' · ' + esc(j.SONo)) : ''}</div>
+      <div class="d-flex align-items-center gap-2 mt-2">
+        <div class="progress flex-grow-1 rounded-pill" style="height:8px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${isLow ? 'bg-warning' : 'bg-success'}" style="width:${pctLeft}%"></div></div>
+        <span class="small fw-bold tabular-nums text-nowrap ${isLow ? 'text-warning-emphasis' : 'text-primary'}">เหลือ ${remKg.toLocaleString('th-TH', { minimumFractionDigits: 2 })} / ${actKg.toLocaleString('th-TH', { minimumFractionDigits: 0 })} กก.</span>
+      </div>
+    </div>
+  </div>`;
+}).join('') || '<div class="text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-1"></i>ไม่มีม้วนจัมโบ้คงเหลือในคิว</div>';
+
+const mrp = window._jumboMrpCache || {};
+const sugList = (mrp.suggestedPlans || []).filter(p => Number(p.NetShortageRolls || p.SuggestedRolls || 0) > 0);
+const cntR = document.getElementById('djBoardBlowCnt');
+if (cntR) cntR.textContent = sugList.length;
+rightEl.innerHTML = sugList.slice(0, 8).map((p, idx) => {
+  const isToday = String(p.UrgencyBucket || p.Priority || '').toUpperCase() === 'TODAY';
+  const shortRolls = Number(p.NetShortageRolls || p.SuggestedRolls || 0);
+  const shortKg = Number(p.NetShortageKg || p.SuggestedKg || 0);
+  return `<div class="sq-serving-card" style="animation-delay:${idx * 40}ms;" onclick="switchJumboSubTab('plan')">
+    <div class="d-flex justify-content-between align-items-center gap-1">
+      <span class="badge ${isToday ? 'bg-danger' : 'bg-warning text-dark'}">${isToday ? '🔴 เป่าด่วนวันนี้' : '🟡 เตรียมเป่าเพิ่ม'}</span>
+      <span class="fw-bold text-danger tabular-nums small">ขาด ${shortRolls.toLocaleString('th-TH')} ม้วน</span>
+    </div>
+    <div class="fw-bold text-dark small mt-1"><span class="jsv-mc-pill me-1">${esc(p.Micron || '-')} MC</span> ${esc(p.FormulaLabel || p.Formula || '-')} ${Number(p.WidthCm) > 0 ? ('(' + esc(p.WidthCm) + ' ซม.)') : ''}</div>
+    <div class="d-flex justify-content-between align-items-center mt-2">
+      <span class="small text-muted tabular-nums">ขาดสุทธิ ${shortKg.toLocaleString('th-TH', { minimumFractionDigits: 1 })} กก.</span>
+      <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 fw-semibold sq-hide-tv" style="font-size:.72rem;" onclick="event.stopPropagation();openFormModal('modalCreateJumbo')"><i class="bi bi-plus-circle me-1"></i>ออก LOT</button>
+    </div>
+  </div>`;
+}).join('') || '<div class="text-center text-muted py-4 small"><i class="bi bi-check-circle text-success fs-4 d-block mb-1"></i>สต็อกจัมโบ้เพียงพอ (ไม่มีรายการขาดด่วน)</div>';
 }
 function renderDailyJumboStockTable() {
 const tb = document.getElementById('dailyJumboTbody');
@@ -14430,9 +14625,9 @@ const stBadge = st === 'AVAILABLE'
 ? '<span class="badge bg-success">พร้อมกรอ</span>'
 : (st === 'PARTIAL' ? '<span class="badge bg-warning text-dark">ใช้บางส่วน</span>' : '<span class="badge bg-secondary">ใช้หมดแล้ว</span>');
 const sp = j.JumboSpecCode ? specMap[String(j.JumboSpecCode)] : null;
-const mcDisp = sp ? sp.Micron : (j.Micron || '-');
-const formDisp = sp ? sp.FormulaLabel : (j.Formula || 'HAND');
-const wDisp = sp ? (sp.WidthCm + ' ซม.') : (j.WidthMm ? (Math.round(Number(j.WidthMm) / 10) + ' ซม.') : '');
+const mcDisp = sp ? sp.Micron : (j.Micron && j.Micron !== '-' ? j.Micron : '-');
+const formDisp = sp ? sp.FormulaLabel : (j.Formula && j.Formula !== '-' ? j.Formula : 'HAND');
+const wDisp = formatJumboWidthDisp_(sp, j);
 const actKg = Number(j.ActualWeightKg || 0);
 const rCnt = Number(j.RollCount || 0) > 0
 ? Number(j.RollCount)
@@ -14451,6 +14646,7 @@ return `<tr class="clickable-row ${accent}" onclick="openEntityDetailModal('DAIL
 <td class="text-center text-nowrap">${stBadge}</td>
 </tr>`;
 }).join('') || '<tr><td colspan="8" class="text-center text-muted py-3">ไม่พบม้วนจัมโบ้ในเงื่อนไขที่เลือก</td></tr>';
+renderJumboSplitQueueBoard_();
 }
 function switchJumboSubTab(tabKey, planBucket) {
 const mapped = tabKey === 'specs' ? 'specstock' : (tabKey || 'queue');
@@ -15178,8 +15374,17 @@ btn.className = 'btn btn-sm fw-semibold ' + (c.active ? c.on : c.off);
 });
 const jobsWrap = document.getElementById('planJobsWrap');
 const readyWrap = document.getElementById('planReadySoWrap');
+const boardWrap = document.getElementById('planSplitBoardWrap');
 const heading = document.getElementById('planTableHeading');
-if (mode === 'READY_SO') {
+const viewMode = window._PLAN_VIEW_MODE || 'BOARD';
+const useBoard = (viewMode === 'BOARD' && mode !== 'CLOSED');
+if (boardWrap) boardWrap.classList.toggle('d-none', !useBoard);
+if (useBoard) {
+if (jobsWrap) jobsWrap.classList.add('d-none');
+if (readyWrap) readyWrap.classList.add('d-none');
+if (heading) heading.innerHTML = '<i class="bi bi-kanban-fill text-primary me-1"></i> บอร์ดคิววางแผน &amp; กำลังผลิตหน้าเครื่อง';
+renderPlanSplitQueueBoard_();
+} else if (mode === 'READY_SO') {
 if (jobsWrap) jobsWrap.classList.add('d-none');
 if (readyWrap) readyWrap.classList.remove('d-none');
 if (heading) heading.innerHTML = '<i class="bi bi-cart-check-fill text-primary me-1"></i> คิวรายการ SO รอเปิด JOB';
@@ -15188,6 +15393,125 @@ if (readyWrap) readyWrap.classList.add('d-none');
 if (jobsWrap) jobsWrap.classList.remove('d-none');
 if (heading) heading.innerHTML = '<i class="bi bi-calendar2-week text-primary me-1"></i> คิวใบสั่งผลิต (Production Jobs)';
 }
+}
+function setPlanViewMode(mode) {
+window._PLAN_VIEW_MODE = mode === 'TABLE' ? 'TABLE' : 'BOARD';
+const bB = document.getElementById('planModeBtnBoard');
+const bT = document.getElementById('planModeBtnTable');
+if (bB) bB.className = 'btn fw-semibold ' + (window._PLAN_VIEW_MODE === 'BOARD' ? 'btn-primary' : 'btn-outline-secondary');
+if (bT) bT.className = 'btn fw-semibold ' + (window._PLAN_VIEW_MODE === 'TABLE' ? 'btn-primary' : 'btn-outline-secondary');
+syncPlanCardsAndTabsUI_(window._JOB_STATUS_FILTER || 'READY_SO');
+}
+function toggleJsvTvMode_(viewName, forceState) {
+const next = forceState !== undefined ? Boolean(forceState) : !document.body.classList.contains('jsv-tv-mode');
+document.body.classList.toggle('jsv-tv-mode', next);
+if (next) {
+  if (viewName === 'planning') setPlanViewMode('BOARD');
+  if (viewName === 'jumbo') setJumboViewMode('BOARD');
+  const tickClock = () => {
+    const s = new Date().toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour12: false });
+    document.querySelectorAll('.sq-tv-clock').forEach(el => { el.textContent = s; });
+  };
+  tickClock();
+  if (window._JSV_TV_CLOCK_TMR) clearInterval(window._JSV_TV_CLOCK_TMR);
+  window._JSV_TV_CLOCK_TMR = setInterval(tickClock, 1000);
+} else if (window._JSV_TV_CLOCK_TMR) {
+  clearInterval(window._JSV_TV_CLOCK_TMR);
+  window._JSV_TV_CLOCK_TMR = null;
+}
+}
+function parseSoYearMonth_(soNo) {
+const m = String(soNo || '').match(/(\d{4})(\d{2})/);
+return m ? { y: Number(m[1]), m: Number(m[2]) } : null;
+}
+function renderPlanSplitQueueBoard_() {
+const leftEl = document.getElementById('planQueueLeftBody');
+const rightEl = document.getElementById('planQueueRightBody');
+if (!leftEl || !rightEl) return;
+const q = String((document.getElementById('jobSearch') || {}).value || '').trim().toLowerCase();
+const now = new Date();
+const curYM = now.getFullYear() * 100 + (now.getMonth() + 1);
+let readyList = (window.LAST_READY_SO_ITEMS || []).slice();
+if (q) {
+  readyList = readyList.filter(x =>
+    String(x.soNumber || '').toLowerCase().includes(q) ||
+    String(x.customerName || '').toLowerCase().includes(q) ||
+    String(x.itemCode || '').toLowerCase().includes(q) ||
+    String(x.itemName || '').toLowerCase().includes(q)
+  );
+}
+readyList = readyList.map(x => {
+  const ym = parseSoYearMonth_(x.soNumber);
+  const isCrossMonth = ym ? ((ym.y * 100 + ym.m) < curYM) : false;
+  const remQty = Number(x.remainingToPlanQty || 0);
+  const filmKg = Number(x.netFilmWeightKg || 0);
+  const totalKg = Number((remQty * filmKg).toFixed(2));
+  const isHighVol = remQty >= 500 || totalKg >= 800;
+  const priRank = isCrossMonth ? 0 : (isHighVol ? 1 : 2);
+  return Object.assign({}, x, { _isCrossMonth: isCrossMonth, _isHighVol: isHighVol, _totalKg: totalKg, _priRank: priRank });
+}).sort((a, b) => {
+  if (a._priRank !== b._priRank) return a._priRank - b._priRank;
+  return String(a.soNumber || '').localeCompare(String(b.soNumber || ''));
+});
+const cntL = document.getElementById('planBoardReadyCnt');
+if (cntL) cntL.textContent = readyList.length;
+leftEl.innerHTML = readyList.map((x, idx) => {
+  const qNum = '#' + String(idx + 1).padStart(2, '0');
+  const isHero = idx === 0;
+  const urgCls = x._isCrossMonth ? 'sq-urg-red' : (x._isHighVol ? 'sq-urg-amber' : 'sq-urg-green');
+  const priBadge = x._isCrossMonth
+    ? '<span class="badge bg-danger"><i class="bi bi-fire me-1"></i>ค้างข้ามเดือน · ด่วน</span>'
+    : (x._isHighVol ? '<span class="badge bg-warning text-dark"><i class="bi bi-boxes me-1"></i>งานล็อตใหญ่</span>' : '<span class="badge bg-success-subtle text-success border border-success border-opacity-25">คิวปกติ (FIFO)</span>');
+  const primaryItem = formatProdItemPrimary_(x.itemCode, x.specification, x.itemName);
+  const remQty = Number(x.remainingToPlanQty || 0);
+  const filmKg = Number(x.netFilmWeightKg || 0);
+  const unitTxt = esc(x.unit || 'ม้วน');
+  return `<div class="sq-card ${urgCls}${isHero ? ' sq-hero' : ''}" style="animation-delay:${Math.min(idx * 45, 240)}ms;" onclick="openReadySoDetailModal('${esc(x.soItemId)}', event)">
+    <div class="sq-num"><span class="sq-num-val">${qNum}</span><span class="sq-num-lbl">${isHero ? 'NEXT' : 'QUEUE'}</span></div>
+    <div class="flex-grow-1 min-w-0">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <span class="font-monospace fw-bold text-primary ${isHero ? 'fs-5' : ''}">${esc(x.soNumber)}</span>
+        ${priBadge}
+        ${isHero ? '<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25">คิวถัดไป</span>' : ''}
+      </div>
+      <div class="fw-bold text-dark ${isHero ? 'fs-6' : 'small'} text-truncate">${esc(x.customerName || '-')}</div>
+      <div class="small text-secondary text-truncate">${esc(primaryItem)}</div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2 small">
+        <span class="badge bg-light text-dark border tabular-nums">เหลือเปิด: <strong class="text-danger">${remQty.toLocaleString('th-TH')} ${unitTxt}</strong></span>
+        ${filmKg > 0 ? `<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 tabular-nums"><i class="bi bi-speedometer2 me-1"></i>นน.ฟิล์มรวม <strong>${x._totalKg.toLocaleString('th-TH', { minimumFractionDigits: 2 })} กก.</strong> (${filmKg.toFixed(3)} กก./ม้วน)</span>` : ''}
+      </div>
+    </div>
+    <div class="d-flex flex-column justify-content-center align-items-end gap-1 flex-shrink-0" onclick="event.stopPropagation()">
+      <button type="button" class="btn ${isHero ? 'btn-primary px-3 py-2 fw-bold shadow-sm' : 'btn-outline-primary btn-sm fw-semibold'}" onclick="openCreateJobForSoItem('${esc(x.soItemId)}')"><i class="bi bi-plus-circle-fill me-1"></i>เปิด JOB</button>
+      <button type="button" class="btn btn-link btn-sm p-0 text-muted text-decoration-none sq-hide-tv" style="font-size:.74rem;" onclick="openReadySoDetailModal('${esc(x.soItemId)}')">ดูรายละเอียด</button>
+    </div>
+  </div>`;
+}).join('') || '<div class="text-center text-muted py-5"><i class="bi bi-check2-circle fs-2 text-success d-block mb-1"></i>ไม่มี SO ค้างรอเปิด JOB</div>';
+
+const openJobs = (window.LAST_JOB_LIST || []).filter(j => {
+  const st = String(j.JobStatus || '').toUpperCase();
+  return st !== 'CLOSED' && st !== 'CANCELLED';
+});
+const cntR = document.getElementById('planBoardServingCnt');
+if (cntR) cntR.textContent = openJobs.length;
+rightEl.innerHTML = openJobs.slice(0, 10).map((j, idx) => {
+  const targetQ = Math.max(1, Number(j.TargetQuantity || 0));
+  const prodQ = Number(j.ProducedQty || 0);
+  const pct = Math.min(100, Math.round((prodQ / targetQ) * 100));
+  return `<div class="sq-serving-card" style="animation-delay:${idx * 40}ms;" onclick="openEntityDetailModal('JOB', '${esc(j.JobID)}', event)">
+    <div class="d-flex justify-content-between align-items-center gap-1">
+      <span class="font-monospace fw-bold text-primary small">${esc(j.JobNumber || j.JobID)}</span>
+      <span class="badge bg-warning-subtle text-warning-emphasis border border-warning" style="font-size:.68rem;">${esc(j.MachineCode || '-')} · ${esc(j.ShiftCode || '-')}</span>
+    </div>
+    <div class="fw-semibold text-dark small text-truncate mt-1">${esc(j.CustomerName || '-')}</div>
+    <div class="text-muted text-truncate" style="font-size:.74rem;">${esc(formatProdItemPrimary_(j.ItemCode, j.Specification, j.ItemName))}</div>
+    <div class="d-flex justify-content-between align-items-center mt-2" style="font-size:.74rem;">
+      <span class="tabular-nums fw-semibold text-dark">${prodQ.toLocaleString('th-TH')} / ${targetQ.toLocaleString('th-TH')} ม้วน</span>
+      <span class="fw-bold ${pct >= 100 ? 'text-success' : 'text-primary'}">${pct}%</span>
+    </div>
+    <div class="progress mt-1 rounded-pill" style="height:6px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${pct >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pct}%"></div></div>
+  </div>`;
+}).join('') || '<div class="text-center text-muted py-4 small">ไม่มีงานกำลังผลิตหน้าเครื่อง</div>';
 }
 function setJobStatusFilter(mode) {
 mode = mode || 'ALL';
