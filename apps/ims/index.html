@@ -14303,13 +14303,20 @@
                     const makeLineRowHtml = (idx) => `<tr class="spo-line-row">
                         <td class="text-center text-muted spo-ln-no">${idx + 1}</td>
                         <td><input type="text" list="spoProdDatalist" class="form-control form-control-sm spo-prod-inp" placeholder="🔍 พิมพ์รหัส SKU หรือชื่อสินค้า..." autocomplete="off"><input type="hidden" class="spo-prod-id" value=""></td>
-                        <td><input type="number" class="form-control form-control-sm text-end spo-qty" min="0.01" step="any" placeholder="0"></td>
+                        <td><div class="input-group input-group-sm"><input type="number" class="form-control text-end spo-qty" min="0.01" step="any" placeholder="0"><span class="input-group-text spo-unit-disp px-1 text-muted" style="font-size:.75rem;min-width:38px;justify-content:center;">-</span></div></td>
                         <td class="text-center small text-muted spo-carton-disp text-nowrap">-</td>
                         <td><input type="number" class="form-control form-control-sm text-end spo-price" min="0" step="any" placeholder="0.00"></td>
-                        <td><input type="text" class="form-control form-control-sm font-monospace spo-disc" placeholder="เช่น 8%,3%,4%"></td>
+                        <td><div class="d-flex align-items-center gap-1"><input type="number" class="form-control form-control-sm text-center px-1 spo-d1" min="0" max="100" step="any" placeholder="%1" style="width:44px;"><input type="number" class="form-control form-control-sm text-center px-1 spo-d2" min="0" max="100" step="any" placeholder="%2" style="width:44px;"><input type="number" class="form-control form-control-sm text-center px-1 spo-d3" min="0" max="100" step="any" placeholder="%3" style="width:44px;"><span class="text-muted small fw-bold">%</span></div></td>
                         <td class="text-end fw-bold text-primary tabular-nums spo-net text-nowrap">0.00</td>
                         <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 spo-del-ln"><i class="fas fa-times"></i></button></td>
                     </tr>`;
+
+                    const getRowDiscountExpr = (tr) => {
+                        const vals = ['.spo-d1', '.spo-d2', '.spo-d3']
+                            .map(cls => Number((tr.querySelector(cls) || {}).value || 0))
+                            .filter(n => Number.isFinite(n) && n > 0 && n <= 100);
+                        return vals.map(n => `${n}%`).join(',');
+                    };
 
                     const makeSchedRowHtml = (idx) => `<tr class="spo-sch-row">
                         <td class="text-center small fw-bold spo-sch-no">รอบ ${idx + 1}</td>
@@ -14364,12 +14371,12 @@
 รับสินค้าเวลา 08.10-12.00 น. และเวลา 13.10-17.00 น.</textarea></div>
                             </div>
                             <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="fw-bold text-primary"><i class="fas fa-list me-1"></i>รายการสินค้า (${prods.length.toLocaleString()} รายการ · พิมพ์ค้นหา SKU/ชื่อได้ · ส่วนลดเช่น <code>8%,3%,4%</code>)</span>
+                                <span class="fw-bold text-primary"><i class="fas fa-list me-1"></i>รายการสินค้า (${prods.length.toLocaleString()} รายการ · พิมพ์ค้นหา SKU/ชื่อได้ · ช่องส่วนลดใส่เฉพาะตัวเลข %)</span>
                                 <button type="button" id="btnSpoAddLn" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">+ เพิ่มรายการ</button>
                             </div>
                             <div class="table-responsive mb-2" style="max-height:220px;overflow:auto;">
                                 <table class="table table-sm table-bordered align-middle mb-0">
-                                    <thead class="table-light sticky-top"><tr><th style="width:36px;">#</th><th>สินค้า (พิมพ์ค้นหา)</th><th style="width:105px;" class="text-end">จำนวน</th><th style="width:92px;" class="text-center">ลัง / เศษ</th><th style="width:105px;" class="text-end">ราคา/หน่วย</th><th style="width:130px;">ส่วนลด (%/บาท)</th><th style="width:115px;" class="text-end">จำนวนเงิน</th><th style="width:36px;"></th></tr></thead>
+                                    <thead class="table-light sticky-top"><tr><th style="width:34px;">#</th><th>สินค้า (พิมพ์ค้นหา)</th><th style="width:138px;" class="text-end">จำนวน / หน่วย</th><th style="width:86px;" class="text-center">ลัง / เศษ</th><th style="width:96px;" class="text-end">ราคา/หน่วย</th><th style="width:162px;" class="text-center">ส่วนลด (% ต่อชั้น)</th><th style="width:108px;" class="text-end">จำนวนเงิน</th><th style="width:34px;"></th></tr></thead>
                                     <tbody id="spoLinesTbody">${makeLineRowHtml(0)}</tbody>
                                 </table>
                             </div>
@@ -14426,10 +14433,12 @@
                                     const pack = Number((pObj && pObj.PackSize) || 0);
                                     const qty = Number(tr.querySelector('.spo-qty').value || 0);
                                     const price = Number(tr.querySelector('.spo-price').value || 0);
-                                    const discExpr = tr.querySelector('.spo-disc').value || '';
+                                    const discExpr = getRowDiscountExpr(tr);
                                     const res = self.parseCascadingDiscountUI(qty * price, discExpr);
                                     sub += res.net;
                                     tr.querySelector('.spo-net').textContent = res.net.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                    const uEl = tr.querySelector('.spo-unit-disp');
+                                    if (uEl) uEl.textContent = (pObj && pObj.Unit) ? String(pObj.Unit) : '-';
                                     const cEl = tr.querySelector('.spo-carton-disp');
                                     if (cEl) cEl.textContent = (pack > 0 && qty > 0) ? `${Math.floor(qty / pack)} ลัง / ${Number((qty % pack).toFixed(2))}` : '-';
                                 });
@@ -14459,7 +14468,7 @@
                                 };
                                 pInp.addEventListener('change', syncProd);
                                 pInp.addEventListener('input', syncProd);
-                                tr.querySelectorAll('.spo-qty, .spo-price, .spo-disc').forEach(inp => inp.addEventListener('input', recalc));
+                                tr.querySelectorAll('.spo-qty, .spo-price, .spo-d1, .spo-d2, .spo-d3').forEach(inp => inp.addEventListener('input', recalc));
                                 tr.querySelector('.spo-del-ln').addEventListener('click', () => {
                                     if (tbody.querySelectorAll('.spo-line-row').length > 1) { tr.remove(); recalc(); }
                                 });
@@ -14491,8 +14500,8 @@
                                 const productId = pObj ? String(pObj.ProductId) : '';
                                 const qty = Number(tr.querySelector('.spo-qty').value || 0);
                                 const unitPrice = Number(tr.querySelector('.spo-price').value || 0);
-                                const discountExpr = String(tr.querySelector('.spo-disc').value || '').trim();
-                                if (productId && qty > 0) items.push({ productId, qty, unitPrice, discountExpr });
+                                const discountExpr = getRowDiscountExpr(tr);
+                                if (productId && qty > 0) items.push({ productId, qty, unitPrice, discountExpr, unit: (pObj && pObj.Unit) || 'ชิ้น' });
                             });
                             if (!items.length) { Swal.showValidationMessage('กรุณาเลือกสินค้าจากรายการค้นหาและระบุจำนวนอย่างน้อย 1 รายการ'); return false; }
                             const schedules = [];
@@ -14634,18 +14643,20 @@
                         const up = Number(it.UnitPrice || prod.UnitCost || 0);
                         const dExpr = String(it.DiscountExpr || '').trim();
                         const lineTot = it.LineTotal !== undefined && it.LineTotal !== '' ? Number(it.LineTotal) : this.parseCascadingDiscountUI(qty * up, dExpr).net;
+                        const netUp = qty > 0 ? (lineTot / qty) : up;
+                        const unitTxt = String(it.Unit || prod.Unit || '').trim();
                         subCalc += lineTot;
                         const skuPart = prod.SKU ? (esc(prod.SKU) + '- ') : '';
                         return `<tr class="item-row">
                             <td style="text-align:center;">${idx + 1}</td>
-                            <td>${skuPart}${esc(prod.Name || it.ProductId)}</td>
-                            <td style="text-align:right;">${fmtQty(qty)}</td>
-                            <td style="text-align:right;">${fmt2(up)}</td>
-                            ${hasAnyDiscount ? `<td style="text-align:center;font-family:monospace;">${esc(dExpr || '-')}</td>` : ''}
-                            <td style="text-align:right;">${fmt2(lineTot)}</td>
+                            <td class="col-desc">${skuPart}${esc(prod.Name || it.ProductId)}</td>
+                            <td style="text-align:right;white-space:nowrap;">${fmtQty(qty)}${unitTxt ? (' ' + esc(unitTxt)) : ''}</td>
+                            <td style="text-align:right;white-space:nowrap;" class="col-up" data-gross="${fmt2(up)}" data-net="${fmt2(netUp)}">${fmt2(up)}</td>
+                            <td style="text-align:center;white-space:nowrap;" class="col-disc">${esc(dExpr || '-')}</td>
+                            <td style="text-align:right;white-space:nowrap;">${fmt2(lineTot)}</td>
                         </tr>`;
                     }).join('');
-                    const emptySpacerRow = `<tr class="spacer-row"><td>&nbsp;</td><td></td><td></td><td></td>${hasAnyDiscount ? '<td></td>' : ''}<td></td></tr>`;
+                    const emptySpacerRow = `<tr class="spacer-row"><td>&nbsp;</td><td></td><td></td><td></td><td class="col-disc"></td><td></td></tr>`;
                     const subtotal = Number(hdr.Subtotal || subCalc);
                     const hdrDiscAmt = Number(hdr.HeaderDiscountAmt || 0);
                     const beforeVat = Number(hdr.BeforeVat || Math.max(0, subtotal - hdrDiscAmt));
@@ -14664,22 +14675,26 @@
                     if (!win) { Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์ใบ PO', 'warning'); return; }
                     win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ใบสั่งซื้อ ${esc(hdr.PONo)}</title>
                     <style>
-                      @page { size: A4 portrait; margin: 12mm; }
-                      body { font-family: 'TH Sarabun New', 'Sarabun', 'Cordia New', Tahoma, sans-serif; font-size: 15px; line-height: 1.38; color: #000; margin: 16px; }
-                      .no-print { text-align: right; margin-bottom: 10px; }
-                      .po-wrap { max-width: 760px; margin: 0 auto; }
-                      .hdr-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
-                      .comp-name { font-size: 22px; font-weight: 700; letter-spacing: 0.2px; }
-                      .po-title { font-size: 26px; font-weight: 700; margin-top: 10px; margin-right: 18px; }
-                      .info-grid { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+                      @page { size: A4 portrait; margin: 11mm; }
+                      body { font-family: 'TH Sarabun New', 'Sarabun', 'Cordia New', Tahoma, sans-serif; font-size: 15px; line-height: 1.36; color: #000; margin: 14px; }
+                      .no-print { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-bottom: 10px; padding: 8px 12px; background: #f1f5f9; border-radius: 8px; }
+                      .po-wrap { max-width: 780px; margin: 0 auto; }
+                      .hdr-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+                      .hdr-brand { display: flex; align-items: flex-start; gap: 12px; }
+                      .hdr-logo { height: 64px; width: auto; object-fit: contain; border-radius: 4px; }
+                      .comp-name { font-size: 21px; font-weight: 700; letter-spacing: 0.2px; }
+                      .po-title { font-size: 26px; font-weight: 700; margin-top: 8px; margin-right: 12px; }
+                      .info-grid { display: flex; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
                       .info-left { width: 58%; }
                       .info-right { width: 38%; }
                       .info-row { display: flex; gap: 8px; }
-                      .info-lbl { min-width: 92px; }
-                      table.po-tbl { width: 100%; border-collapse: collapse; border: 1px solid #000; }
-                      table.po-tbl th { border: 1px solid #000; padding: 6px 8px; text-align: center; font-weight: 700; background: #fff; }
-                      table.po-tbl td { border-left: 1px solid #000; border-right: 1px solid #000; padding: 5px 8px; vertical-align: top; }
-                      table.po-tbl tr.spacer-row td { height: 290px; }
+                      .info-lbl { min-width: 90px; }
+                      table.po-tbl { width: 100%; border-collapse: collapse; border: 1px solid #000; table-layout: fixed; }
+                      table.po-tbl th { border: 1px solid #000; padding: 5px 6px; text-align: center; font-weight: 700; background: #fff; }
+                      table.po-tbl td { border-left: 1px solid #000; border-right: 1px solid #000; padding: 5px 6px; vertical-align: top; }
+                      table.po-tbl td.col-desc { word-break: break-word; }
+                      table.po-tbl tr.spacer-row td { height: 280px; }
+                      body.hide-disc .col-disc { display: none; }
                       .sum-box { display: flex; border: 1px solid #000; border-top: none; }
                       .sum-left { width: 54%; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
                       .sum-mid { width: 29%; padding: 8px 10px; border-right: 1px solid #000; }
@@ -14689,16 +14704,25 @@
                       .sig-col { flex: 1; }
                       .sig-name { min-height: 22px; margin-bottom: 12px; }
                       .sig-line { border-top: 1px solid #000; padding-top: 5px; }
-                      @media print { body { margin: 0; } .no-print { display: none; } }
-                    </style></head><body>
-                    <div class="no-print"><button onclick="window.print()" style="padding:7px 16px;font-weight:700;cursor:pointer;font-size:14px;">🖨️ พิมพ์ใบสั่งซื้อ (A4)</button></div>
+                      @media print { body { margin: 0; } .no-print { display: none !important; } }
+                    </style></head><body class="${hasAnyDiscount ? '' : 'hide-disc'}">
+                    <div class="no-print">
+                      <label style="cursor:pointer;font-size:14px;display:flex;align-items:center;gap:6px;">
+                        <input type="checkbox" id="chkShowDisc" ${hasAnyDiscount ? 'checked' : ''} onchange="toggleDiscCol(this.checked)">
+                        <span>แสดงช่องส่วนลด (ถ้าซ่อนจะโชว์ราคาสุทธิหลังส่วนลดแทน)</span>
+                      </label>
+                      <button onclick="window.print()" style="padding:6px 16px;font-weight:700;cursor:pointer;font-size:14px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;">🖨️ พิมพ์ใบสั่งซื้อ (A4)</button>
+                    </div>
                     <div class="po-wrap">
                       <div class="hdr-top">
-                        <div>
-                          <div class="comp-name">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div>
-                          <div>2/9 หมู่ 3 ต.มาบไผ่ อ.บ้านบึง จ.ชลบุรี 20170</div>
-                          <div>โทร. 038-206-168, 088-1809449</div>
-                          <div>เลขประจำตัวผู้เสียภาษี 0205563027781 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; สำนักงานใหญ่</div>
+                        <div class="hdr-brand">
+                          <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV" class="hdr-logo">
+                          <div>
+                            <div class="comp-name">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div>
+                            <div>2/9 หมู่ 3 ต.มาบไผ่ อ.บ้านบึง จ.ชลบุรี 20170</div>
+                            <div>โทร. 038-206-168, 088-1809449</div>
+                            <div>เลขประจำตัวผู้เสียภาษี 0205563027781 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; สำนักงานใหญ่</div>
+                          </div>
                         </div>
                         <div class="po-title">ใบสั่งซื้อ</div>
                       </div>
@@ -14722,12 +14746,12 @@
                       <table class="po-tbl">
                         <thead>
                           <tr>
-                            <th style="width:44px;">No.</th>
+                            <th style="width:36px;">No.</th>
                             <th>รหัสสินค้า/รายละเอียด</th>
-                            <th style="width:88px;">จำนวน</th>
-                            <th style="width:86px;">หน่วยละ</th>
-                            ${hasAnyDiscount ? '<th style="width:88px;">ส่วนลด</th>' : ''}
-                            <th style="width:118px;">จำนวนเงิน</th>
+                            <th style="width:102px;">จำนวน</th>
+                            <th style="width:74px;">หน่วยละ</th>
+                            <th style="width:76px;" class="col-disc">ส่วนลด</th>
+                            <th style="width:102px;">จำนวนเงิน</th>
                           </tr>
                         </thead>
                         <tbody>${rowsHtml}${emptySpacerRow}</tbody>
@@ -14771,6 +14795,14 @@
                         </div>
                       </div>
                     </div>
+                    <script>
+                      function toggleDiscCol(show) {
+                        document.body.classList.toggle('hide-disc', !show);
+                        document.querySelectorAll('.col-up').forEach(function(td) {
+                          td.textContent = show ? td.getAttribute('data-gross') : td.getAttribute('data-net');
+                        });
+                      }
+                    <\/script>
                     </body></html>`);
                     win.document.close();
                 },
