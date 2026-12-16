@@ -14265,17 +14265,44 @@
 
                 async openCreateStandalonePOModal() {
                     const today = getTodayThai();
+                    if (!Array.isArray(this.products) || this.products.length === 0) {
+                        Swal.fire({ title: 'กำลังโหลดรายการสินค้า...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                        try {
+                            const pRes = await apiClient.request('searchProducts', { query: '', page: 1, pageSize: 2000, status: 'Active' }, false);
+                            const loaded = (pRes && pRes.data && (pRes.data.items || pRes.data.products)) || [];
+                            if (loaded.length) this.products = loaded;
+                        } catch (_eLdP) {}
+                        Swal.close();
+                    }
                     const prods = (this.products || []).filter(p => String(p.Status || 'Active').toLowerCase() !== 'inactive');
                     const whs = this.warehouses || [];
                     const sups = this.suppliers || [];
                     const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
-                    const prodOpts = prods.map(p => `<option value="${esc(p.ProductId)}" data-unit="${esc(p.Unit || 'ชิ้น')}" data-cost="${Number(p.UnitCost || 0)}" data-pack="${Number(p.PackSize || 0)}">${esc(p.SKU)} — ${esc(p.Name)} (${esc(p.Unit || '')})</option>`).join('');
-                    const supOpts = `<option value="">-- พิมพ์ชื่อผู้จำหน่ายเอง หรือเลือกจากรายการ --</option>` + sups.map(s => `<option value="${esc(s.SupplierId)}" data-code="${esc(s.SupplierCode || '')}" data-name="${esc(s.SupplierName)}" data-addr="${esc(s.Address || '')}" data-phone="${esc(s.Phone || '')}" data-credit="${Number(s.CreditDays || 30)}">${esc(s.SupplierCode || '')} ${esc(s.SupplierName)}</option>`).join('');
+
+                    const prodByLabel = {};
+                    const prodById = {};
+                    const prodDatalistOpts = prods.map(p => {
+                        const lbl = `${p.SKU} — ${p.Name} (${p.Unit || 'ชิ้น'})`;
+                        prodByLabel[lbl] = p;
+                        prodByLabel[String(p.SKU || '').trim().toUpperCase()] = p;
+                        prodById[String(p.ProductId)] = p;
+                        return `<option value="${esc(lbl)}"></option>`;
+                    }).join('');
+
+                    const supByLabel = {};
+                    const supDatalistOpts = sups.map(s => {
+                        const lbl = `${s.SupplierCode ? (s.SupplierCode + ' — ') : ''}${s.SupplierName}`;
+                        supByLabel[lbl] = s;
+                        if (s.SupplierCode) supByLabel[String(s.SupplierCode).trim().toUpperCase()] = s;
+                        supByLabel[String(s.SupplierName || '').trim().toLowerCase()] = s;
+                        return `<option value="${esc(lbl)}"></option>`;
+                    }).join('');
+
                     const whOpts = whs.map(w => `<option value="${esc(w.WarehouseId)}">${esc(w.Code || '')} ${esc(w.Name)}</option>`).join('');
 
                     const makeLineRowHtml = (idx) => `<tr class="spo-line-row">
                         <td class="text-center text-muted spo-ln-no">${idx + 1}</td>
-                        <td><select class="form-select form-select-sm spo-prod"><option value="">-- เลือกสินค้า --</option>${prodOpts}</select></td>
+                        <td><input type="text" list="spoProdDatalist" class="form-control form-control-sm spo-prod-inp" placeholder="🔍 พิมพ์รหัส SKU หรือชื่อสินค้า..." autocomplete="off"><input type="hidden" class="spo-prod-id" value=""></td>
                         <td><input type="number" class="form-control form-control-sm text-end spo-qty" min="0.01" step="any" placeholder="0"></td>
                         <td class="text-center small text-muted spo-carton-disp text-nowrap">-</td>
                         <td><input type="number" class="form-control form-control-sm text-end spo-price" min="0" step="any" placeholder="0.00"></td>
@@ -14292,13 +14319,37 @@
                         <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 spo-del-sch"><i class="fas fa-times"></i></button></td>
                     </tr>`;
 
+                    const resolveProdFromInput = (rawVal) => {
+                        const v = String(rawVal || '').trim();
+                        if (!v) return null;
+                        if (prodByLabel[v]) return prodByLabel[v];
+                        if (prodByLabel[v.toUpperCase()]) return prodByLabel[v.toUpperCase()];
+                        const skuPrefix = v.split(/\s+—\s+|\s+/)[0].trim().toUpperCase();
+                        if (skuPrefix && prodByLabel[skuPrefix]) return prodByLabel[skuPrefix];
+                        const low = v.toLowerCase();
+                        return prods.find(p => String(p.SKU || '').toLowerCase() === low || String(p.Name || '').toLowerCase().includes(low)) || null;
+                    };
+
+                    const resolveSupFromInput = (rawVal) => {
+                        const v = String(rawVal || '').trim();
+                        if (!v) return null;
+                        if (supByLabel[v]) return supByLabel[v];
+                        if (supByLabel[v.toUpperCase()]) return supByLabel[v.toUpperCase()];
+                        if (supByLabel[v.toLowerCase()]) return supByLabel[v.toLowerCase()];
+                        const codePrefix = v.split(/\s+—\s+/)[0].trim().toUpperCase();
+                        if (codePrefix && supByLabel[codePrefix]) return supByLabel[codePrefix];
+                        return null;
+                    };
+
                     const self = this;
                     const ask = await Swal.fire({
                         title: '🧾 ออกใบสั่งซื้อ (IMS PO) · ส่วนลดหลายชั้น % & แผนทยอยส่ง',
-                        width: 1020,
+                        width: 1040,
                         html: `<div class="text-start small">
+                            <datalist id="spoSupDatalist">${supDatalistOpts}</datalist>
+                            <datalist id="spoProdDatalist">${prodDatalistOpts}</datalist>
                             <div class="row g-2 mb-2 pb-2 border-bottom">
-                                <div class="col-md-4"><label class="form-label fw-semibold mb-1">ผู้จำหน่าย (Supplier) *</label><select id="spoSupSel" class="form-select form-select-sm mb-1">${supOpts}</select><input id="spoSupName" type="text" class="form-control form-control-sm" placeholder="ชื่อบริษัทผู้จำหน่าย *"></div>
+                                <div class="col-md-4"><label class="form-label fw-semibold mb-1">ผู้จำหน่าย (พิมพ์รหัส หรือ ชื่อบริษัท) *</label><input id="spoSupSearch" type="text" list="spoSupDatalist" class="form-control form-control-sm" placeholder="🔍 พิมพ์ค้นหา เช่น 0127 หรือ สยาม..." autocomplete="off"><input id="spoSupId" type="hidden" value=""><input id="spoSupName" type="hidden" value=""></div>
                                 <div class="col-md-3"><label class="form-label fw-semibold mb-1">คลังรับเข้า *</label><select id="spoWh" class="form-select form-select-sm">${whOpts}</select></div>
                                 <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">วันที่ PO *</label><input id="spoDate" type="date" class="form-control form-control-sm" value="${today}"></div>
                                 <div class="col-6 col-md-3"><label class="form-label fw-semibold mb-1">เลขที่ PO (เว้นว่าง=รันอัตโนมัติ)</label><input id="spoNo" type="text" class="form-control form-control-sm font-monospace" placeholder="PO-YYYYMM-XXXX"></div>
@@ -14313,12 +14364,12 @@
 รับสินค้าเวลา 08.10-12.00 น. และเวลา 13.10-17.00 น.</textarea></div>
                             </div>
                             <div class="d-flex justify-content-between align-items-center mb-1">
-                                <span class="fw-bold text-primary"><i class="fas fa-list me-1"></i>รายการสินค้า (รองรับส่วนลดหลายชั้น เช่น <code>8%,3%,4%</code>)</span>
+                                <span class="fw-bold text-primary"><i class="fas fa-list me-1"></i>รายการสินค้า (${prods.length.toLocaleString()} รายการ · พิมพ์ค้นหา SKU/ชื่อได้ · ส่วนลดเช่น <code>8%,3%,4%</code>)</span>
                                 <button type="button" id="btnSpoAddLn" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">+ เพิ่มรายการ</button>
                             </div>
                             <div class="table-responsive mb-2" style="max-height:220px;overflow:auto;">
                                 <table class="table table-sm table-bordered align-middle mb-0">
-                                    <thead class="table-light sticky-top"><tr><th style="width:36px;">#</th><th>สินค้า</th><th style="width:105px;" class="text-end">จำนวน</th><th style="width:92px;" class="text-center">ลัง / เศษ</th><th style="width:105px;" class="text-end">ราคา/หน่วย</th><th style="width:130px;">ส่วนลด (%/บาท)</th><th style="width:115px;" class="text-end">จำนวนเงิน</th><th style="width:36px;"></th></tr></thead>
+                                    <thead class="table-light sticky-top"><tr><th style="width:36px;">#</th><th>สินค้า (พิมพ์ค้นหา)</th><th style="width:105px;" class="text-end">จำนวน</th><th style="width:92px;" class="text-center">ลัง / เศษ</th><th style="width:105px;" class="text-end">ราคา/หน่วย</th><th style="width:130px;">ส่วนลด (%/บาท)</th><th style="width:115px;" class="text-end">จำนวนเงิน</th><th style="width:36px;"></th></tr></thead>
                                     <tbody id="spoLinesTbody">${makeLineRowHtml(0)}</tbody>
                                 </table>
                             </div>
@@ -14345,24 +14396,34 @@
                         confirmButtonText: '<i class="fas fa-save me-1"></i>บันทึก PO & ส่งเข้าแผนรับเข้า',
                         cancelButtonText: 'ยกเลิก',
                         didOpen: () => {
-                            const supSel = document.getElementById('spoSupSel');
+                            const supSearchEl = document.getElementById('spoSupSearch');
+                            const supIdEl = document.getElementById('spoSupId');
                             const supNameEl = document.getElementById('spoSupName');
                             const tbody = document.getElementById('spoLinesTbody');
                             const schTbody = document.getElementById('spoSchTbody');
-                            if (supSel) supSel.addEventListener('change', () => {
-                                const opt = supSel.options[supSel.selectedIndex];
-                                if (opt && opt.getAttribute('data-name') && supNameEl) supNameEl.value = opt.getAttribute('data-name');
-                                const cr = Number(opt && opt.getAttribute('data-credit'));
-                                const crEl = document.getElementById('spoCredit');
-                                if (crEl && cr > 0) crEl.value = cr;
-                            });
+                            const syncSup = () => {
+                                const matched = resolveSupFromInput(supSearchEl && supSearchEl.value);
+                                if (matched) {
+                                    if (supIdEl) supIdEl.value = matched.SupplierId || '';
+                                    if (supNameEl) supNameEl.value = matched.SupplierName || '';
+                                    const crEl = document.getElementById('spoCredit');
+                                    if (crEl && Number(matched.CreditDays) > 0) crEl.value = Number(matched.CreditDays);
+                                } else {
+                                    if (supIdEl) supIdEl.value = '';
+                                    if (supNameEl) supNameEl.value = String((supSearchEl && supSearchEl.value) || '').trim();
+                                }
+                            };
+                            if (supSearchEl) {
+                                supSearchEl.addEventListener('change', syncSup);
+                                supSearchEl.addEventListener('input', syncSup);
+                            }
                             const recalc = () => {
                                 let sub = 0;
                                 tbody.querySelectorAll('.spo-line-row').forEach((tr, i) => {
                                     tr.querySelector('.spo-ln-no').textContent = i + 1;
-                                    const sel = tr.querySelector('.spo-prod');
-                                    const opt = sel && sel.options[sel.selectedIndex];
-                                    const pack = Number((opt && opt.getAttribute('data-pack')) || 0);
+                                    const pId = tr.querySelector('.spo-prod-id').value;
+                                    const pObj = prodById[pId] || resolveProdFromInput(tr.querySelector('.spo-prod-inp').value);
+                                    const pack = Number((pObj && pObj.PackSize) || 0);
                                     const qty = Number(tr.querySelector('.spo-qty').value || 0);
                                     const price = Number(tr.querySelector('.spo-price').value || 0);
                                     const discExpr = tr.querySelector('.spo-disc').value || '';
@@ -14385,15 +14446,20 @@
                                 document.getElementById('spoThaiText').textContent = `***(${self.thaiBahtTextUI(grand)})***`;
                             };
                             const bindRow = (tr) => {
-                                const sel = tr.querySelector('.spo-prod');
-                                sel.addEventListener('change', () => {
-                                    const opt = sel.options[sel.selectedIndex];
-                                    const cost = Number((opt && opt.getAttribute('data-cost')) || 0);
-                                    const pInp = tr.querySelector('.spo-price');
-                                    if (pInp && !Number(pInp.value) && cost > 0) pInp.value = cost;
+                                const pInp = tr.querySelector('.spo-prod-inp');
+                                const pHidden = tr.querySelector('.spo-prod-id');
+                                const syncProd = () => {
+                                    const matched = resolveProdFromInput(pInp.value);
+                                    pHidden.value = matched ? String(matched.ProductId) : '';
+                                    const priceEl = tr.querySelector('.spo-price');
+                                    if (matched && priceEl && !Number(priceEl.value) && Number(matched.UnitCost) > 0) {
+                                        priceEl.value = Number(matched.UnitCost);
+                                    }
                                     recalc();
-                                });
-                                tr.querySelectorAll('input').forEach(inp => inp.addEventListener('input', recalc));
+                                };
+                                pInp.addEventListener('change', syncProd);
+                                pInp.addEventListener('input', syncProd);
+                                tr.querySelectorAll('.spo-qty, .spo-price, .spo-disc').forEach(inp => inp.addEventListener('input', recalc));
                                 tr.querySelector('.spo-del-ln').addEventListener('click', () => {
                                     if (tbody.querySelectorAll('.spo-line-row').length > 1) { tr.remove(); recalc(); }
                                 });
@@ -14415,17 +14481,20 @@
                             ['spoHdrDisc', 'spoVat'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', recalc); if (el) el.addEventListener('change', recalc); });
                         },
                         preConfirm: () => {
-                            const supName = String((document.getElementById('spoSupName') || {}).value || '').trim();
-                            if (!supName) { Swal.showValidationMessage('กรุณาระบุชื่อผู้จำหน่าย'); return false; }
+                            const supSearchRaw = String((document.getElementById('spoSupSearch') || {}).value || '').trim();
+                            const matchedSup = resolveSupFromInput(supSearchRaw);
+                            const supName = (matchedSup && matchedSup.SupplierName) || String((document.getElementById('spoSupName') || {}).value || '').trim() || supSearchRaw;
+                            if (!supName) { Swal.showValidationMessage('กรุณาระบุหรือค้นหาผู้จำหน่าย'); return false; }
                             const items = [];
                             document.querySelectorAll('#spoLinesTbody .spo-line-row').forEach(tr => {
-                                const productId = tr.querySelector('.spo-prod').value;
+                                const pObj = prodById[tr.querySelector('.spo-prod-id').value] || resolveProdFromInput(tr.querySelector('.spo-prod-inp').value);
+                                const productId = pObj ? String(pObj.ProductId) : '';
                                 const qty = Number(tr.querySelector('.spo-qty').value || 0);
                                 const unitPrice = Number(tr.querySelector('.spo-price').value || 0);
                                 const discountExpr = String(tr.querySelector('.spo-disc').value || '').trim();
                                 if (productId && qty > 0) items.push({ productId, qty, unitPrice, discountExpr });
                             });
-                            if (!items.length) { Swal.showValidationMessage('กรุณาเลือกสินค้าและระบุจำนวนอย่างน้อย 1 รายการ'); return false; }
+                            if (!items.length) { Swal.showValidationMessage('กรุณาเลือกสินค้าจากรายการค้นหาและระบุจำนวนอย่างน้อย 1 รายการ'); return false; }
                             const schedules = [];
                             document.querySelectorAll('#spoSchTbody .spo-sch-row').forEach(tr => {
                                 const scheduledDate = tr.querySelector('.spo-sch-date').value;
@@ -14434,7 +14503,7 @@
                                 if (scheduledDate && scheduledQty > 0) schedules.push({ scheduledDate, scheduledQty, note });
                             });
                             return {
-                                supplierId: (document.getElementById('spoSupSel') || {}).value || '',
+                                supplierId: (matchedSup && matchedSup.SupplierId) || (document.getElementById('spoSupId') || {}).value || '',
                                 supplierName: supName,
                                 warehouseId: (document.getElementById('spoWh') || {}).value || '',
                                 poDate: (document.getElementById('spoDate') || {}).value || today,
