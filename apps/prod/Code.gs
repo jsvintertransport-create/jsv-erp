@@ -13711,6 +13711,7 @@ function buildCustomerARMap_(soPoByNumOpt) {
         EffectiveBalance: effBal,
         PendingClaim: claim,
         ConfirmedPayDate: confPay,
+        BillingNo: invSched ? String(invSched.billingNo || '') : '',
         BilledDate: invSched ? String(invSched.billedDate || '') : '',
         ScheduleNote: invSched ? String(invSched.note || '') : '',
         MissedConfirmedDays: missedConfDays,
@@ -15299,6 +15300,9 @@ function computeArCashflowCore_(user, params) {
         billingSoon: daysToBill >= 0 && daysToBill <= 7,
         confirmedInvCount: 0,
         missedConfirmedCount: 0,
+        billedInvCount: 0,
+        unbilledInvCount: 0,
+        billingNos: [],
         invoiceCount: 0,
         totalBalance: 0,
         overdueAmount: 0,
@@ -15311,6 +15315,12 @@ function computeArCashflowCore_(user, params) {
     ca.invoiceCount++;
     if (resolvedPay.source === 'CONFIRMED') ca.confirmedInvCount++;
     if (missedConfirmed) ca.missedConfirmedCount++;
+    if (invSched && invSched.billingNo) {
+      ca.billedInvCount++;
+      if (ca.billingNos.indexOf(invSched.billingNo) < 0) ca.billingNos.push(invSched.billingNo);
+    } else {
+      ca.unbilledInvCount++;
+    }
     ca.totalBalance += bal;
     if (daysOverdue > 0) ca.overdueAmount += bal;
     if (daysOverdue > 15) ca.overdueOver15Amount += bal;
@@ -15347,6 +15357,37 @@ function computeArCashflowCore_(user, params) {
   const overdueCustomers = customerList.filter(c => c.overdueAmount > 0);
   const overdueOver15Customers = customerList.filter(c => c.overdueOver15Amount > 0);
   const billingSoonCustomers = customerList.filter(c => c.billingSoon);
+  const totalBilledInvCount = customerList.reduce((acc, c) => acc + Number(c.billedInvCount || 0), 0);
+  const totalUnbilledInvCount = customerList.reduce((acc, c) => acc + Number(c.unbilledInvCount || 0), 0);
+  const recentBillingNotes = [];
+  try {
+    if (ss && ss.getSheetByName('ExpressBillingNotes')) {
+      const cutoff60Ms = Date.now() - (60 * 86400000);
+      readSheetObjects_('ExpressBillingNotes').forEach(function(b) {
+        if (String(b.DocStatus || 'N').toUpperCase() === 'C' || String(b.DocStatus || '').toUpperCase() === 'VOID') return;
+        const bDt = String(b.BillingDate || '').slice(0, 10);
+        const bMs = bDt ? Date.parse(bDt) : NaN;
+        if (!isNaN(bMs) && bMs < cutoff60Ms) return;
+        let invs = [];
+        try { invs = JSON.parse(String(b.InvoiceNumbersJson || '[]')); } catch (_eJ) {}
+        recentBillingNotes.push({
+          billingNo: String(b.BillingNo || ''),
+          billingDate: bDt,
+          billedOutDate: String(b.BilledOutDate || '').slice(0, 10),
+          expectedPayDate: String(b.ExpectedPayDate || '').slice(0, 10),
+          expressCode: String(b.ExpressCode || ''),
+          customerId: String(b.CustomerID || ''),
+          customerName: String(b.CustomerName || ''),
+          payCondition: String(b.PayCondition || ''),
+          netAmount: Number(b.NetAmount || 0),
+          invoiceCount: Number(b.InvoiceCount || invs.length || 0),
+          invoiceNumbers: invs,
+          accountingUser: String(b.AccountingUser || '')
+        });
+      });
+      recentBillingNotes.sort(function(a, b) { return String(b.billingDate).localeCompare(String(a.billingDate)) || String(b.billingNo).localeCompare(String(a.billingNo)); });
+    }
+  } catch (_eBn) {}
 
   return {
     asOfDate: todayIso,
@@ -15358,6 +15399,9 @@ function computeArCashflowCore_(user, params) {
       dueNext7DaysAmount: Number(dueNext7DaysAmount.toFixed(2)),
       dueNext30DaysAmount: Number(dueNext30DaysAmount.toFixed(2)),
       openInvoiceCount: openInvoiceCount,
+      billedInvCount: totalBilledInvCount,
+      unbilledInvCount: totalUnbilledInvCount,
+      billingNoteCount: recentBillingNotes.length,
       customerCount: customerList.length,
       overdueCustomers: overdueCustomers.length,
       overdueOver15Customers: overdueOver15Customers.length,
@@ -15365,6 +15409,7 @@ function computeArCashflowCore_(user, params) {
     },
     weeklyForecast: weeks,
     customers: customerList,
+    billingNotes: recentBillingNotes,
     overdueCustomers: overdueCustomers.slice(0, 20),
     billingSoonCustomers: billingSoonCustomers.slice(0, 20)
   };
@@ -15567,7 +15612,7 @@ function cancelArPaymentClaim_(user, payload) {
 // [ZONE: 3-LAYER AR SCHEDULES — 12-MONTH TABLE & CONFIRMED INV PAY DATES]
 // ============================================================================
 const AR_INV_SCHED_HEADERS_ = [
-  'InvoiceNo', 'CustomerID', 'ExpressCode', 'BilledDate', 'ConfirmedPayDate',
+  'InvoiceNo', 'CustomerID', 'ExpressCode', 'BillingNo', 'BilledDate', 'ConfirmedPayDate',
   'Note', 'UpdatedBy', 'UpdatedAt'
 ];
 
@@ -15590,11 +15635,15 @@ function getArInvoiceSchedulesMap_() {
     if (!ss || !ss.getSheetByName('ArInvoiceSchedules')) return out;
     readSheetObjects_('ArInvoiceSchedules').forEach(function(r) {
       const k = String(r.InvoiceNo || '').trim().toUpperCase();
-      if (!k || !String(r.ConfirmedPayDate || '').trim()) return;
+      if (!k) return;
+      const bNo = String(r.BillingNo || '').trim();
+      const cPay = String(r.ConfirmedPayDate || '').trim();
+      if (!bNo && !cPay) return;
       out[k] = {
         invoiceNo: String(r.InvoiceNo || '').trim(),
+        billingNo: bNo,
         billedDate: String(r.BilledDate || '').trim(),
-        confirmedPayDate: String(r.ConfirmedPayDate || '').trim(),
+        confirmedPayDate: cPay,
         note: String(r.Note || '').trim(),
         updatedBy: String(r.UpdatedBy || '').trim()
       };
@@ -15744,6 +15793,127 @@ function saveInvoiceConfirmedPayDates_(user, payload) {
     writeAudit_(user.Username, user.RoleCode, 'AR_SCHEDULE', 'CONFIRM_INV_PAY_DATE', 'ArInvoiceSchedules', cust.CustomerID, '',
       'ปักวันนัดโอนจริง ' + confirmedPayDate + ' จำนวน ' + invNos.length + ' บิล (' + invNos.join(', ') + ')');
     return { updatedCount: invNos.length, confirmedPayDate: confirmedPayDate };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+const EXPRESS_BILLING_HEADERS_ = [
+  'BillingNo', 'BillingDate', 'BilledOutDate', 'ExpectedPayDate', 'ExpressCode',
+  'CustomerID', 'CustomerName', 'PayCondition', 'Remark', 'NetAmount',
+  'InvoiceCount', 'InvoiceNumbersJson', 'DocStatus', 'AccountingUser', 'SyncedAt'
+];
+
+function ensureExpressBillingNotesSheet_() {
+  const ss = getDb_();
+  let ws = ss.getSheetByName('ExpressBillingNotes');
+  if (!ws) {
+    ws = ss.insertSheet('ExpressBillingNotes');
+    ws.getRange(1, 1, 1, EXPRESS_BILLING_HEADERS_.length).setValues([EXPRESS_BILLING_HEADERS_]);
+  } else {
+    ensureSheetColumns_('ExpressBillingNotes', EXPRESS_BILLING_HEADERS_);
+  }
+  return ws;
+}
+
+function syncExpressBillingNotesBatch_(items, sourceTag) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ensureExpressBillingNotesSheet_();
+    ensureArInvoiceSchedulesSheet_();
+    const custs = readCachedMasterSheet_('Customers', 180);
+    const custByExp = {};
+    custs.forEach(function(c) {
+      const ec = String(c.ExpressCode || c.CustomerCode || '').trim();
+      if (ec) {
+        custByExp[ec] = c;
+        if (/^\d{1,4}$/.test(ec)) custByExp[ec.padStart(4, '0')] = c;
+      }
+    });
+    const existingNotes = readSheetObjects_('ExpressBillingNotes', true);
+    const noteByNo = {};
+    existingNotes.forEach(function(n) {
+      if (n.BillingNo) noteByNo[String(n.BillingNo).trim().toUpperCase()] = n;
+    });
+    const existingScheds = readSheetObjects_('ArInvoiceSchedules', true);
+    const schedByInv = {};
+    existingScheds.forEach(function(s) {
+      if (s.InvoiceNo) schedByInv[String(s.InvoiceNo).trim().toUpperCase()] = s;
+    });
+
+    const now = nowIso_();
+    let inserted = 0, updated = 0, linkedInvs = 0;
+    (Array.isArray(items) ? items : []).forEach(function(raw) {
+      const bNo = String(raw.billingNo || raw.BILNUM || '').trim();
+      if (!bNo) return;
+      const rawCus = String(raw.expressCode || raw.CUSCOD || '').trim();
+      const expCode = /^\d{1,4}$/.test(rawCus) ? rawCus.padStart(4, '0') : rawCus;
+      const cust = custByExp[expCode] || custByExp[rawCus] || null;
+      const bDate = String(raw.billingDate || '').slice(0, 10);
+      const bOut = String(raw.billedOutDate || bDate).slice(0, 10);
+      const expPay = String(raw.expectedPayDate || '').slice(0, 10);
+      const invArr = Array.isArray(raw.invoiceNumbers) ? raw.invoiceNumbers.map(x => String(x || '').trim()).filter(Boolean) : [];
+      const docSt = String(raw.docStatus || 'N').trim().toUpperCase();
+      const accUser = String(raw.accountingUser || '').trim();
+
+      const rec = {
+        BillingNo: bNo,
+        BillingDate: bDate,
+        BilledOutDate: bOut,
+        ExpectedPayDate: expPay,
+        ExpressCode: expCode,
+        CustomerID: cust ? cust.CustomerID : '',
+        CustomerName: cust ? cust.CustomerName : String(raw.customerName || ''),
+        PayCondition: String(raw.payCondition || ''),
+        Remark: String(raw.remark || ''),
+        NetAmount: Number(Number(raw.netAmount || 0).toFixed(2)),
+        InvoiceCount: invArr.length,
+        InvoiceNumbersJson: JSON.stringify(invArr),
+        DocStatus: docSt,
+        AccountingUser: accUser,
+        SyncedAt: now
+      };
+      const key = bNo.toUpperCase();
+      if (noteByNo[key]) {
+        updateRowObjectByKey_('ExpressBillingNotes', 'BillingNo', noteByNo[key].BillingNo, rec);
+        updated++;
+      } else {
+        appendRowObject_('ExpressBillingNotes', rec);
+        noteByNo[key] = rec;
+        inserted++;
+      }
+
+      if (docSt !== 'C' && docSt !== 'VOID') {
+        invArr.forEach(function(invNo) {
+          const ik = invNo.toUpperCase();
+          const cur = schedByInv[ik];
+          const isManualOverride = cur && cur.UpdatedBy && cur.UpdatedBy !== 'EXPRESS_BILLING' && String(cur.ConfirmedPayDate || '').trim() !== '';
+          const sRec = {
+            InvoiceNo: invNo,
+            CustomerID: cust ? cust.CustomerID : (cur ? cur.CustomerID : ''),
+            ExpressCode: expCode || (cur ? cur.ExpressCode : ''),
+            BillingNo: bNo,
+            BilledDate: bDate || (cur ? cur.BilledDate : ''),
+            ConfirmedPayDate: isManualOverride ? cur.ConfirmedPayDate : (expPay || (cur ? cur.ConfirmedPayDate : '')),
+            Note: isManualOverride ? cur.Note : ('วางบิล Express ' + bNo + (accUser ? (' (' + accUser + ')') : '')),
+            UpdatedBy: isManualOverride ? cur.UpdatedBy : 'EXPRESS_BILLING',
+            UpdatedAt: now
+          };
+          if (cur) {
+            updateRowObjectByKey_('ArInvoiceSchedules', 'InvoiceNo', cur.InvoiceNo, sRec);
+          } else {
+            appendRowObject_('ArInvoiceSchedules', sRec);
+          }
+          schedByInv[ik] = sRec;
+          linkedInvs++;
+        });
+      }
+    });
+    invalidateSheetCache_('ExpressBillingNotes');
+    invalidateSheetCache_('ArInvoiceSchedules');
+    invalidateProdCacheVersion_();
+    return { inserted: inserted, updated: updated, linkedInvs: linkedInvs };
   } finally {
     lock.releaseLock();
   }

@@ -1279,6 +1279,28 @@ app.post('/api/express-sync/ar-invoices', requireExpressSyncAuth, async (req, re
   }
 });
 
+// 8C2. EXPRESS ARBIL.DBF + ARTRN.DBF BILLING NOTES SYNC (Detects single & multi-invoice Billing Notes BI...)
+app.post('/api/express-sync/billing-notes', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_ARBIL_DBF').trim() || 'EXPRESS_ARBIL_DBF';
+    let prodSync = null;
+    if (rawItems.length > 0) {
+      const prodEngine = getEngine('prod');
+      if (prodEngine) {
+        prodSync = await prodEngine.runFunction('syncExpressBillingNotesBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = prodSync ? Number((prodSync.inserted || 0) + (prodSync.updated || 0)) : 0;
+    await recordSyncAuditLog('/api/express-sync/billing-notes', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, prodSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/billing-notes', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // 8D. EXPRESS POPRN.DBF PURCHASE ORDER SYNC (Route 2: IMS Incoming Plan + Pending SKU Mapping Guardrail)
 app.post('/api/express-sync/po', requireExpressSyncAuth, async (req, res) => {
   const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };

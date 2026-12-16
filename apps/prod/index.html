@@ -1510,6 +1510,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <h5 class="fw-bold mb-0"><i class="bi bi-calendar2-check-fill text-primary me-2"></i>AR &amp; แผนรับเงิน (Cashflow)</h5>
 </div>
 <div class="d-flex flex-wrap gap-2">
+<button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="openArBillingNotesAuditModal()"><i class="bi bi-file-earmark-check-fill me-1"></i>ตรวจใบวางบิลบัญชี (BI) <span class="badge bg-primary ms-1" id="arCfBillingNoteCnt">0</span></button>
 <button type="button" id="btnSendArDigest" class="btn btn-sm btn-primary fw-semibold d-none" onclick="sendArDigestNowUI()"><i class="bi bi-envelope-paper-fill me-1"></i>ส่งอีเมลสรุป AR</button>
 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadArCashflowDashboard(true)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช</button>
 </div>
@@ -1534,6 +1535,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <button type="button" class="btn btn-sm btn-outline-danger" data-arcf="OVER15" onclick="setArCfFilter('OVER15')">เกิน 15 วัน (ด่วน)</button>
 <button type="button" class="btn btn-sm btn-outline-warning text-dark" data-arcf="OVERDUE" onclick="setArCfFilter('OVERDUE')">เกินกำหนดทั้งหมด</button>
 <button type="button" class="btn btn-sm btn-outline-info" data-arcf="BILL_SOON" onclick="setArCfFilter('BILL_SOON')">ถึงรอบวางบิล 7 วัน</button>
+<button type="button" class="btn btn-sm btn-outline-primary" data-arcf="UNBILLED" onclick="setArCfFilter('UNBILLED')">ยังไม่ออกใบวางบิล</button>
 <button type="button" class="btn btn-sm btn-outline-secondary" data-arcf="NO_SCHED" onclick="setArCfFilter('NO_SCHED')">ยังไม่ตั้งปฏิทิน</button>
 </div>
 <input type="text" id="arCfSearch" class="form-control form-control-sm" style="width:240px;" placeholder="ค้นหารหัส / ชื่อลูกค้า / เซลส์..." oninput="renderArCfTable()">
@@ -6122,6 +6124,7 @@ if (!c.customerId) return false;
 if (_AR_CF_FILTER === 'OVER15' && !(c.overdueOver15Amount > 0)) return false;
 if (_AR_CF_FILTER === 'OVERDUE' && !(c.overdueAmount > 0)) return false;
 if (_AR_CF_FILTER === 'BILL_SOON' && !c.billingSoon) return false;
+if (_AR_CF_FILTER === 'UNBILLED' && !(Number(c.unbilledInvCount || 0) > 0)) return false;
 if (_AR_CF_FILTER === 'NO_SCHED' && c.hasCustomSchedule) return false;
 if (q && ![c.expressCode, c.customerCode, c.customerName, c.salesOwner, c.billingScheduleLabel, c.paymentScheduleLabel].join(' ').toLowerCase().includes(q)) return false;
 return true;
@@ -6420,6 +6423,8 @@ const effSrc = String(i.EffectivePaySource || 'DUE_DATE').toUpperCase();
 const daysOver = Number(i.DaysOverdue || 0);
 const missedConfDays = Number(i.MissedConfirmedDays || 0);
 const poText = String(i.CustomerPO || i.ReferenceSO || '').trim();
+const bilNo = String(i.BillingNo || '').trim();
+const bilBadge = bilNo ? `<div class="mt-1"><span class="badge bg-info-subtle text-info-emphasis border border-info border-opacity-25 font-monospace" style="font-size:.68rem;"><i class="bi bi-file-earmark-check me-1"></i>วางบิล ${esc(bilNo)}${i.BilledDate ? (' (' + esc(fmtDateTH(i.BilledDate)) + ')') : ''}</span></div>` : '';
 let statusCell = '';
 if (cl) {
   statusCell = `<div><span class="badge ${cl.isStale3d ? 'bg-danger' : 'bg-info text-dark'}"><i class="bi bi-clock-history me-1"></i>${cl.isStale3d ? 'เกิน 3 วันยังไม่ตัด Express' : 'แจ้งโอนแล้ว · รอบัญชีตัด Express'}</span></div>
@@ -6455,7 +6460,7 @@ return `<tr class="${cl ? 'table-info bg-opacity-25' : (missedConfDays > 0 ? 'ta
 <td>${esc(fmtDateTH(i.InvoiceDate || ''))}</td>
 <td>${esc(fmtDateTH(i.DueDate || ''))}</td>
 <td class="text-end tabular-nums fw-bold ${cl ? 'text-muted text-decoration-line-through' : 'text-danger'}">${formatThb(i.BalanceAmount || 0, 2)}</td>
-<td>${statusCell}</td>
+<td>${statusCell}${bilBadge}</td>
 <td class="text-end text-nowrap">${actBtn}</td>
 </tr>`;
 }).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">ไม่มีบิลค้างชำระจาก Express</td></tr>';
@@ -7348,6 +7353,7 @@ const filtered = list.filter(c => {
 if (_AR_CF_FILTER === 'OVER15' && !(c.overdueOver15Amount > 0)) return false;
 if (_AR_CF_FILTER === 'OVERDUE' && !(c.overdueAmount > 0)) return false;
 if (_AR_CF_FILTER === 'BILL_SOON' && !c.billingSoon) return false;
+if (_AR_CF_FILTER === 'UNBILLED' && !(Number(c.unbilledInvCount || 0) > 0)) return false;
 if (_AR_CF_FILTER === 'NO_SCHED' && c.hasCustomSchedule) return false;
 if (q) {
 const hay = [c.expressCode, c.customerCode, c.customerName, c.salesOwner, c.billingScheduleLabel, c.paymentScheduleLabel].join(' ').toLowerCase();
@@ -7364,8 +7370,11 @@ const missedBadge = Number(c.missedConfirmedCount || 0) > 0
   : '';
 const annTag = c.hasAnnualSchedule ? `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 ms-1">ตาราง 12 เดือน</span>` : '';
 const confTag = Number(c.confirmedInvCount || 0) > 0 ? `<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 ms-1">📌 ปักนัด ${c.confirmedInvCount} บิล</span>` : '';
+const bilAuditTag = Number(c.billedInvCount || 0) > 0
+  ? `<span class="badge bg-info-subtle text-info-emphasis border border-info border-opacity-25 ms-1">📄 วางบิลแล้ว ${c.billedInvCount}/${c.invoiceCount}</span>`
+  : `<span class="badge bg-light text-secondary border ms-1">รอวางบิล ${c.invoiceCount} บิล</span>`;
 const billTag = c.billingSoon ? `<span class="badge bg-info text-dark ms-1">วางบิล ${fmtDateTH(c.nextBillingDate)}</span>` : '';
-const schedHtml = `<div class="fw-semibold">${esc(c.billingScheduleLabel)}${annTag}${confTag}${billTag}</div><div class="text-muted" style="font-size:.73rem;">${esc(c.paymentScheduleLabel)}${c.billingPaymentNote ? ' · ' + esc(c.billingPaymentNote) : ''}</div>`;
+const schedHtml = `<div class="fw-semibold">${esc(c.billingScheduleLabel)}${annTag}${confTag}${bilAuditTag}${billTag}</div><div class="text-muted" style="font-size:.73rem;">${esc(c.paymentScheduleLabel)}${c.billingPaymentNote ? ' · ' + esc(c.billingPaymentNote) : ''}</div>`;
 return `<tr>
 <td class="font-monospace fw-bold">${esc(c.expressCode || c.customerCode || '-')}</td>
 <td><div class="fw-semibold">${esc(c.customerName)}</div><div class="text-muted" style="font-size:.72rem;">${c.invoiceCount} บิล · เครดิต ${c.creditDays} วัน</div></td>
@@ -7397,7 +7406,8 @@ setT('arCfKpiOver15', formatThb(k.overdueOver15Amount || 0, 2));
 setT('arCfKpiOver15Sub', `${Number(k.overdueOver15Customers || 0).toLocaleString()} ราย · เกินรวม ${Number(k.overdueCustomers || 0)} ราย`);
 setT('arCfKpiNext7', formatThb(k.dueNext7DaysAmount || 0, 2));
 setT('arCfKpiNext30', formatThb(k.dueNext30DaysAmount || 0, 2));
-setT('arCfKpiBillSoonSub', `วางบิล 7 วัน: ${Number(k.billingSoonCount || 0)} ราย`);
+setT('arCfKpiBillSoonSub', `วางบิล 7 วัน: ${Number(k.billingSoonCount || 0)} ราย · ออกใบวางบิลแล้ว ${Number(k.billedInvCount || 0)}/${Number(k.openInvoiceCount || 0)} บิล`);
+setT('arCfBillingNoteCnt', Number(k.billingNoteCount || 0).toLocaleString());
 setT('arCfAsOfLabel', res && res.asOfDate ? ('ณ ' + fmtDateTH(res.asOfDate)) : '');
 const btnDigest = document.getElementById('btnSendArDigest');
 if (btnDigest) btnDigest.classList.toggle('d-none', !(res && res.canSendDigest));
@@ -7423,6 +7433,69 @@ renderArCfTable();
 } catch (err) {
 renderTableErrorRetry_('arCfTableBody', 9, 'โหลดข้อมูล AR & Cashflow ไม่สำเร็จ: ' + ((err && err.message) || ''), 'loadArCashflowDashboard(true)');
 }
+}
+
+function openArBillingNotesAuditModal() {
+const notes = (_AR_CF_DATA && _AR_CF_DATA.billingNotes) || [];
+const buildRows = (qStr) => {
+  const q = String(qStr || '').trim().toLowerCase();
+  const list = q ? notes.filter(n => [n.billingNo, n.expressCode, n.customerName, n.accountingUser, (n.invoiceNumbers || []).join(' ')].join(' ').toLowerCase().includes(q)) : notes;
+  const sumAmt = list.reduce((a, x) => a + Number(x.netAmount || 0), 0);
+  const html = list.map(n => {
+    const invs = Array.isArray(n.invoiceNumbers) ? n.invoiceNumbers : [];
+    const typeBadge = invs.length > 1
+      ? `<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25">รวม ${invs.length} บิล</span>`
+      : `<span class="badge bg-light text-dark border">บิลเดี่ยว (${invs.length || 1})</span>`;
+    const invListTxt = invs.slice(0, 6).join(', ') + (invs.length > 6 ? ` (+${invs.length - 6})` : '');
+    const btn360 = n.customerId ? `<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:.72rem;" onclick="Swal.close();openCustomer360ArTab('${esc(n.customerId)}')">360°</button>` : '-';
+    return `<tr>
+      <td class="font-monospace fw-bold text-primary text-nowrap">${esc(n.billingNo)}<div class="mt-1">${typeBadge}</div></td>
+      <td><div class="fw-semibold">${esc(n.customerName || '-')}</div><div class="text-muted" style="font-size:.7rem;">${esc(n.expressCode)} · บัญชี: ${esc(n.accountingUser || '-')}</div></td>
+      <td class="text-nowrap">${esc(fmtDateTH(n.billingDate || ''))}</td>
+      <td class="text-nowrap">${n.expectedPayDate ? `<strong class="text-success">${esc(fmtDateTH(n.expectedPayDate))}</strong>` : '<span class="text-muted">-</span>'}</td>
+      <td class="font-monospace" style="font-size:.74rem;">${esc(invListTxt || '-')}</td>
+      <td class="text-end tabular-nums fw-bold text-nowrap">${formatThb(n.netAmount || 0, 2)}</td>
+      <td class="text-end text-nowrap">${btn360}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7" class="text-center text-muted py-4">ยังไม่มีใบวางบิลที่ซิงก์จาก Express ARBIL.DBF ในช่วง 60 วันล่าสุด</td></tr>';
+  return { html, count: list.length, sumAmt };
+};
+const init = buildRows('');
+Swal.fire({
+  title: '📄 ตรวจสอบใบวางบิลของพนักงานบัญชี (Express BI)',
+  width: 1000,
+  html: `<div class="text-start small">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom">
+      <div id="arBnSummary" class="d-flex gap-2 align-items-center flex-wrap">
+        <span class="badge bg-primary-subtle text-primary border px-2 py-1">${init.count.toLocaleString()} ใบวางบิล (60 วันล่าสุด)</span>
+        <span class="badge bg-success-subtle text-success border px-2 py-1 fw-bold">ยอดรวม ${formatThb(init.sumAmt, 2)}</span>
+      </div>
+      <input type="text" id="arBnSearch" class="form-control form-control-sm" style="max-width:290px;" placeholder="🔍 ค้นหาเลข BI / ลูกค้า / เลข IV / บัญชี...">
+    </div>
+    <div class="table-responsive" style="max-height:420px;overflow:auto;">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-light sticky-top"><tr><th>เลขใบวางบิล</th><th>ลูกค้า / ผู้ทำบัญชี</th><th>วันที่วางบิล</th><th>วันนัดชำระ</th><th>รายการบิล (IV)</th><th class="text-end">ยอดวางบิล</th><th class="text-end">ดู</th></tr></thead>
+        <tbody id="arBnTbody">${init.html}</tbody>
+      </table>
+    </div>
+  </div>`,
+  confirmButtonText: 'ปิดหน้าต่าง',
+  didOpen: () => {
+    const inp = document.getElementById('arBnSearch');
+    const tb = document.getElementById('arBnTbody');
+    const sumEl = document.getElementById('arBnSummary');
+    if (inp && tb) {
+      inp.addEventListener('input', () => {
+        const res = buildRows(inp.value);
+        tb.innerHTML = res.html;
+        if (sumEl) {
+          sumEl.innerHTML = `<span class="badge bg-primary-subtle text-primary border px-2 py-1">${res.count.toLocaleString()} ใบวางบิล</span>
+            <span class="badge bg-success-subtle text-success border px-2 py-1 fw-bold">ยอดรวม ${formatThb(res.sumAmt, 2)}</span>`;
+        }
+      });
+    }
+  }
+});
 }
 
 function openArCfWeekDetailModal(weekIdx) {
