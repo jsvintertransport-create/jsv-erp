@@ -3081,7 +3081,7 @@
                                     <tr style="cursor:pointer;" @click="row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled' ? openReceiveIncomingPrompt(row) : openIncomingDetailModal(row)" :class="row.DueStatus === 'Overdue' && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled' ? 'table-danger' : (row.DueStatus === 'DueToday' && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled' ? 'table-warning' : '')">
                                         <td class="align-middle">
                                             <div class="font-monospace fw-bold text-navy text-nowrap" x-text="row.PONo"></div>
-                                            <small class="text-secondary d-block" x-show="row.HeaderNote" x-text="row.HeaderNote"></small>
+                                            <small class="text-secondary d-block text-truncate" style="max-width:190px;" x-show="row.HeaderNote && !String(row.HeaderNote).includes('แนบใบสั่งซื้อทุกครั้ง')" :title="row.HeaderNote" x-text="row.HeaderNote"></small>
                                         </td>
                                         <td class="align-middle fw-semibold text-primary" x-text="getSupplierName(row.SupplierId)"></td>
                                         <td class="align-middle text-center text-nowrap">
@@ -3116,7 +3116,8 @@
                                                         class="btn btn-sm btn-outline-info text-dark py-0 px-2" title="จัดการแผนทยอยส่งเป็นรอบๆ">
                                                     <i class="fas fa-calendar-week"></i>
                                                 </button>
-                                                <button @click.stop="printStandalonePO(row.IncomingId)"
+                                                <button x-show="hasRole('Manager', 'Admin', 'Purchasing')"
+                                                        @click.stop="printStandalonePO(row.IncomingId)"
                                                         class="btn btn-sm btn-outline-dark py-0 px-2" title="พิมพ์ใบสั่งซื้อ (PO A4)">
                                                     <i class="fas fa-print"></i>
                                                 </button>

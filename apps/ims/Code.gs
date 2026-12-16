@@ -6761,11 +6761,19 @@ function importExpressPO_(payload, ctx) {
 
       const expQty = Number(item.qty || 0);
       if (expQty > 0) {
+        const up = Number(item.unitPrice || 0) || 0;
+        const dExpr = String(item.discountExpr || '').trim();
+        const rawTot = Number(item.lineTotal || 0) || 0;
+        const calcTot = rawTot > 0 ? rawTot : (up > 0 ? parseCascadingDiscount_(expQty * up, dExpr).net : 0);
         incomingItemsList.push({
           ProductId: pObj.ProductId,
           ScheduledQty: expQty,
           POOrderedQty: expQty,
           Unit: pObj.Unit || 'ชิ้น',
+          UnitPrice: up,
+          DiscountExpr: dExpr,
+          LineTotal: calcTot,
+          NetUnitCost: expQty > 0 && calcTot > 0 ? Number((calcTot / expQty).toFixed(4)) : up,
           Note: 'PO Line ' + (item.itemNo || '')
         });
       }
@@ -6774,6 +6782,7 @@ function importExpressPO_(payload, ctx) {
     if (createdNewProducts) invalidateReferenceCache_('products');
     if (!incomingItemsList.length) fail_('INVALID_INPUT', 'ไม่พบรายการสินค้าที่มียอดสั่งซื้อมากกว่า 0');
 
+    ensureStandalonePoColumns_();
     const saveRes = saveIncomingPlan_({
       PONo: poNo,
       PODate: String(payload.poDate || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd')),
@@ -6784,6 +6793,25 @@ function importExpressPO_(payload, ctx) {
       Note: '',
       items: incomingItemsList
     }, ctx, { allowCreateFromExpressImport: true, lockAlreadyHeld: true });
+
+    // Persist Express PO pricing onto IncomingItems
+    try {
+      const savedIncId = saveRes && saveRes.data && (saveRes.data.IncomingId || saveRes.data.incomingId || (saveRes.data.header && saveRes.data.header.IncomingId));
+      if (savedIncId) {
+        const savedRows = getSheetData_('IncomingItems').filter(r => String(r.IncomingId) === String(savedIncId));
+        savedRows.forEach(r => {
+          const matchLn = incomingItemsList.find(x => String(x.ProductId) === String(r.ProductId) && Number(x.POOrderedQty) === Number(r.POOrderedQty));
+          if (matchLn && (matchLn.UnitPrice > 0 || matchLn.LineTotal > 0)) {
+            updateSheetData_('IncomingItems', 'IncomingItemId', r.IncomingItemId, {
+              UnitPrice: matchLn.UnitPrice,
+              DiscountExpr: matchLn.DiscountExpr,
+              LineTotal: matchLn.LineTotal,
+              NetUnitCost: matchLn.NetUnitCost
+            });
+          }
+        });
+      }
+    } catch (_ePr) {}
 
     logAudit_(ctx.user.EmpId, 'Import Express PO', { poNo: poNo, itemsCount: incomingItemsList.length });
 
@@ -13138,22 +13166,52 @@ function syncExpressPOsBatch_(rows, sourceTag) {
   ensureSheetWithHeaders_(getActiveSs_(), 'PendingExpressMappings', NEW_SHEET_HEADERS.PendingExpressMappings);
 
   const existingHeaders = getSheetData_('IncomingHeaders');
-  const existingPoSet = {};
+  const existingPoByNo = {};
   existingHeaders.forEach(h => {
     const pNo = String(h.PONo || '').trim().toLowerCase();
-    if (pNo && String(h.BaseStatus || '') !== 'Cancelled') existingPoSet[pNo] = true;
+    if (pNo && String(h.BaseStatus || '') !== 'Cancelled') existingPoByNo[pNo] = h;
   });
+  ensureStandalonePoColumns_();
+  const allIncItems = getSheetData_('IncomingItems');
+  const prodSkuById = {};
+  getCachedProductCatalog_().forEach(p => { prodSkuById[String(p.ProductId)] = normalizeExpressSku_(p.SKU || ''); });
 
   let imported = 0;
   let deferred = 0;
   let alreadySynced = 0;
+  let pricesBackfilled = 0;
   const errors = [];
 
   poList.forEach(po => {
     const poNo = String((po && po.poNo) || '').trim();
     if (!poNo) return;
-    if (existingPoSet[poNo.toLowerCase()]) {
+    const existHdr = existingPoByNo[poNo.toLowerCase()];
+    if (existHdr) {
       alreadySynced++;
+      // Backfill real Express PO prices onto existing IncomingItems if still blank/0
+      try {
+        const expLines = Array.isArray(po.items) ? po.items : [];
+        const curItems = allIncItems.filter(r => String(r.IncomingId) === String(existHdr.IncomingId));
+        curItems.forEach(r => {
+          if (Number(r.UnitPrice || 0) > 0) return;
+          const rSku = prodSkuById[String(r.ProductId)] || '';
+          const m = expLines.find(x => normalizeExpressSku_(x.sku || '') === rSku && Number(x.unitPrice || 0) > 0);
+          if (m) {
+            const qty = Number(r.POOrderedQty || m.qty || 0);
+            const up = Number(m.unitPrice || 0);
+            const dExpr = String(m.discountExpr || '').trim();
+            const rawTot = Number(m.lineTotal || 0);
+            const tot = rawTot > 0 ? rawTot : parseCascadingDiscount_(qty * up, dExpr).net;
+            updateSheetData_('IncomingItems', 'IncomingItemId', r.IncomingItemId, {
+              UnitPrice: up,
+              DiscountExpr: dExpr,
+              LineTotal: tot,
+              NetUnitCost: qty > 0 ? Number((tot / qty).toFixed(4)) : up
+            });
+            pricesBackfilled++;
+          }
+        });
+      } catch (_eBf) {}
       return;
     }
     try {
@@ -13165,7 +13223,7 @@ function syncExpressPOsBatch_(rows, sourceTag) {
         deferred++;
       } else {
         imported++;
-        existingPoSet[poNo.toLowerCase()] = true;
+        existingPoByNo[poNo.toLowerCase()] = { IncomingId: '' };
       }
     } catch (err) {
       errors.push({ poNo: poNo, error: err && err.message ? err.message : String(err) });
@@ -13178,6 +13236,7 @@ function syncExpressPOsBatch_(rows, sourceTag) {
     imported: imported,
     deferred: deferred,
     alreadySynced: alreadySynced,
+    pricesBackfilled: pricesBackfilled,
     errors: errors,
     timestamp: new Date().toISOString()
   };
