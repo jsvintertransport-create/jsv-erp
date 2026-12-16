@@ -2980,6 +2980,10 @@ function saveIncomingPlan_(payload,ctx,internalOptions) {
           CancelledRemainingQty:0,
           RemainingQty:schedQty,
           Unit:String(it.Unit||p.Unit||'ชิ้น'),
+          UnitPrice:Number(it.UnitPrice||0)||'',
+          DiscountExpr:String(it.DiscountExpr||''),
+          LineTotal:Number(it.LineTotal||0)||'',
+          NetUnitCost:Number(it.NetUnitCost||0)||'',
           ExpectedDate:itemExp,
           BaseStatus:baseStatus,
           DueStatus:computeIncomingDueStatus_(itemExp, baseStatus),
@@ -6829,22 +6833,40 @@ function importExpressPO_(payload, ctx) {
       items: incomingItemsList
     }, ctx, { allowCreateFromExpressImport: true, lockAlreadyHeld: true });
 
-    // Persist Express PO pricing onto IncomingItems
+    // Persist Express PO pricing onto IncomingItems & IncomingHeaders on first sync
     try {
-      const savedIncId = saveRes && saveRes.data && (saveRes.data.IncomingId || saveRes.data.incomingId || (saveRes.data.header && saveRes.data.header.IncomingId));
+      let savedIncId = saveRes && saveRes.data && (saveRes.data.IncomingId || saveRes.data.incomingId || (saveRes.data.header && saveRes.data.header.IncomingId));
+      if (!savedIncId) {
+        const latestHdr = getSheetData_('IncomingHeaders').find(h => String(h.PONo || '').trim().toLowerCase() === poNo.toLowerCase() && String(h.BaseStatus || '') !== 'Cancelled');
+        if (latestHdr) savedIncId = latestHdr.IncomingId;
+      }
       if (savedIncId) {
         const savedRows = getSheetData_('IncomingItems').filter(r => String(r.IncomingId) === String(savedIncId));
+        let subSum = 0;
         savedRows.forEach(r => {
           const matchLn = incomingItemsList.find(x => String(x.ProductId) === String(r.ProductId) && Number(x.POOrderedQty) === Number(r.POOrderedQty));
           if (matchLn && (matchLn.UnitPrice > 0 || matchLn.LineTotal > 0)) {
-            updateSheetData_('IncomingItems', 'IncomingItemId', r.IncomingItemId, {
-              UnitPrice: matchLn.UnitPrice,
-              DiscountExpr: matchLn.DiscountExpr,
-              LineTotal: matchLn.LineTotal,
-              NetUnitCost: matchLn.NetUnitCost
-            });
+            subSum += Number(matchLn.LineTotal || 0);
+            if (!(Number(r.UnitPrice || 0) > 0 && Number(r.LineTotal || 0) > 0)) {
+              updateSheetData_('IncomingItems', 'IncomingItemId', r.IncomingItemId, {
+                UnitPrice: matchLn.UnitPrice,
+                DiscountExpr: matchLn.DiscountExpr,
+                LineTotal: matchLn.LineTotal,
+                NetUnitCost: matchLn.NetUnitCost
+              });
+            }
           }
         });
+        if (subSum > 0) {
+          const vatAmt = Number((subSum * 0.07).toFixed(2));
+          updateSheetData_('IncomingHeaders', 'IncomingId', savedIncId, {
+            Subtotal: Number(subSum.toFixed(2)),
+            BeforeVat: Number(subSum.toFixed(2)),
+            VatRate: 7,
+            VatAmount: vatAmt,
+            GrandTotal: Number((subSum + vatAmt).toFixed(2))
+          });
+        }
       }
     } catch (_ePr) {}
 
