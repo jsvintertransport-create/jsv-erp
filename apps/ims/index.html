@@ -2771,30 +2771,12 @@
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 px-1 small">
+                <!-- Status Filter Indicator (แสดงเฉพาะเมื่อมีการกรองการ์ดด้านบน) -->
+                <div x-show="incomingFilterStatus !== ''" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-1 small">
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="badge bg-navy">มุมมองปัจจุบัน: <span x-text="getIncomingStatusFilterLabel()"></span></span>
-                        <span class="text-muted" x-show="!incomingState.loading && !incomingState.error && incomingViewMode === 'grouped'" x-text="'แสดง ' + formatNumber(getGroupedIncomingPOs().length) + ' ใบ PO (' + formatNumber(getGroupedIncomingPOs().reduce((s, g) => s + g.itemCount, 0)) + ' รายการสินค้า)'"></span>
-                        <span class="text-muted" x-show="!incomingState.loading && !incomingState.error && incomingViewMode === 'flat'" x-text="'แสดง ' + formatNumber(getFilteredIncomingRows().length) + ' จาก ' + formatNumber(getIncomingStats().totalCount) + ' รายการ'"></span>
-                        <button type="button" x-show="incomingFilterStatus !== ''" @click="incomingFilterStatus = ''" class="btn btn-sm btn-outline-secondary py-0 px-2">
+                        <span class="badge bg-navy">กำลังกรอง: <span x-text="getIncomingStatusFilterLabel()"></span></span>
+                        <button type="button" @click="incomingFilterStatus = ''" class="btn btn-sm btn-outline-secondary py-0 px-2">
                             <i class="fas fa-filter-circle-xmark me-1"></i>แสดงทุกสถานะ
-                        </button>
-                    </div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <div class="btn-group btn-group-sm" role="group" aria-label="สลับมุมมองตาราง PO">
-                            <button type="button" @click="incomingViewMode = 'grouped'" class="btn py-0 px-2 fw-semibold" :class="incomingViewMode === 'grouped' ? 'btn-navy' : 'btn-outline-secondary'">
-                                <i class="fas fa-layer-group me-1"></i>รวมตาม PO (คิว)
-                            </button>
-                            <button type="button" @click="incomingViewMode = 'flat'" class="btn py-0 px-2 fw-semibold" :class="incomingViewMode === 'flat' ? 'btn-navy' : 'btn-outline-secondary'">
-                                <i class="fas fa-list me-1"></i>แตกรายการเดิม
-                            </button>
-                        </div>
-                        <button type="button" x-show="hasRole('Manager', 'Admin', 'Purchasing')" @click="openCreateStandalonePOModal()" class="btn btn-sm btn-primary fw-semibold py-0 px-2">
-                            <i class="fas fa-file-invoice-dollar me-1"></i>+ ออกใบ PO (ส่วนลด % / ทยอยส่ง)
-                        </button>
-                        <button type="button" @click="loadIncomingPlans(true)" :disabled="incomingState.loading" class="btn btn-sm btn-outline-primary py-0 px-2">
-                            <i class="fas fa-rotate me-1" :class="incomingState.loading ? 'fa-spin' : ''"></i>
-                            <span x-text="incomingState.loading ? 'กำลังโหลด...' : 'รีเฟรชข้อมูล PO'"></span>
                         </button>
                     </div>
                 </div>
@@ -2999,27 +2981,80 @@
                     </form>
                 </div>
 
-                <!-- Incoming Goods Schedule Table -->
+                <!-- Incoming Goods Schedule Table (Clean 360° Style) -->
                 <div class="card kpi-card p-3">
                     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-                        <div>
-                            <h6 class="fw-bold mb-0"><i class="fas fa-calendar-check text-primary me-2"></i>ตารางติดตาม PO & แผนสินค้าเข้า & ตรวจรับตามใบสั่งซื้อ (Incoming PO Schedule)</h6>
-                            <small class="text-muted">แสดงเฉพาะรายการที่มีการเปิดใบสั่งซื้อ (PO) แล้วเท่านั้น</small>
+                        <!-- แท็บสลับมุมมองหลัก 2 แท็บ (สะอาดตาเหมือนฝั่ง AR 360°) -->
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="btn-group btn-group-sm" role="group" aria-label="แท็บแผนสินค้าเข้า">
+                                <button type="button"
+                                        @click="incomingViewMode = 'grouped'"
+                                        class="btn fw-semibold px-3"
+                                        :class="(incomingViewMode === 'grouped' || incomingViewMode === 'flat') ? 'btn-navy' : 'btn-outline-secondary'">
+                                    <i class="fas fa-clipboard-list me-1"></i>คิวตามใบ PO
+                                    <span class="badge bg-light text-dark ms-1" x-text="getGroupedIncomingPOs().length"></span>
+                                </button>
+                                <button type="button"
+                                        @click="incomingViewMode = 'suppliers'"
+                                        class="btn fw-semibold px-3"
+                                        :class="incomingViewMode === 'suppliers' ? 'btn-navy' : 'btn-outline-secondary'">
+                                    <i class="fas fa-building me-1"></i>รายผู้จำหน่าย (Supplier 360°)
+                                    <span class="badge bg-light text-dark ms-1" x-text="getGroupedIncomingSuppliers().length"></span>
+                                </button>
+                            </div>
+                            <span class="small text-muted d-none d-md-inline" x-show="incomingViewMode === 'flat'">
+                                <span class="badge bg-info-subtle text-dark border">กำลังดูแบบแตกรายการ</span>
+                                <a href="#" @click.prevent="incomingViewMode = 'grouped'" class="ms-1 text-decoration-none">กลับรวมตาม PO</a>
+                            </span>
                         </div>
-                        <div class="d-flex flex-wrap gap-2">
-                            <button x-show="hasRole('Manager', 'Admin', 'Purchasing')"
-                                    @click="openExpressPOImportModal()"
-                                    class="btn btn-sm btn-outline-primary fw-semibold">
-                                <i class="fas fa-file-import me-1"></i> นำเข้า PO จาก Express (POPR.csv)
+
+                        <!-- ปุ่มหลักแค่ 3 ปุ่ม (ยุบเครื่องมือรองไว้ในดรอปดาวน์) -->
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <button type="button"
+                                    x-show="hasRole('Manager', 'Admin', 'Purchasing')"
+                                    @click="openCreateStandalonePOModal()"
+                                    class="btn btn-sm btn-primary fw-semibold px-3">
+                                <i class="fas fa-plus me-1"></i>ออกใบ PO ใหม่
                             </button>
-                            <button x-show="hasRole('Manager', 'Admin', 'Purchasing')"
-                                    @click="if(!showIncomingForm){ resetIncomingForm(); showIncomingForm = true; } else { showIncomingForm = false; }"
-                                    class="btn btn-sm" :class="showIncomingForm ? 'btn-secondary' : 'btn-navy'">
-                                <i class="fas me-1" :class="showIncomingForm ? 'fa-eye-slash' : 'fa-plus'"></i>
-                                <span x-text="showIncomingForm ? 'ซ่อนฟอร์มสร้างแผน' : '+ สร้างแผน PO ใหม่'"></span>
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle fw-semibold" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                    <i class="fas fa-sliders me-1"></i>เครื่องมือ
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
+                                    <li>
+                                        <a class="dropdown-item" href="#" @click.prevent="incomingViewMode = (incomingViewMode === 'flat' ? 'grouped' : 'flat')">
+                                            <i class="fas fa-list me-2 text-primary"></i>
+                                            <span x-text="incomingViewMode === 'flat' ? 'กลับมุมมองรวมตาม PO' : 'สลับดูตารางแตกรายการเดิม'"></span>
+                                        </a>
+                                    </li>
+                                    <li><hr class="dropdown-divider my-1"></li>
+                                    <li x-show="hasRole('Manager', 'Admin', 'Purchasing')">
+                                        <a class="dropdown-item" href="#" @click.prevent="if(!showIncomingForm){ resetIncomingForm(); showIncomingForm = true; } else { showIncomingForm = false; }">
+                                            <i class="fas fa-calendar-plus me-2 text-navy"></i>สร้างแผน PO แบบด่วน (Manual)
+                                        </a>
+                                    </li>
+                                    <li x-show="hasRole('Manager', 'Admin', 'Purchasing')">
+                                        <a class="dropdown-item" href="#" @click.prevent="openExpressPOImportModal()">
+                                            <i class="fas fa-file-import me-2 text-info"></i>นำเข้า PO จาก Express (CSV)
+                                        </a>
+                                    </li>
+                                    <li><hr class="dropdown-divider my-1"></li>
+                                    <li>
+                                        <a class="dropdown-item" href="#" @click.prevent="exportIncomingCSV()">
+                                            <i class="fas fa-file-csv me-2 text-success"></i>Export CSV
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a class="dropdown-item" href="#" @click.prevent="printIncomingStandardReport()">
+                                            <i class="fas fa-print me-2 text-dark"></i>พิมพ์แผนสินค้าเข้า A4
+                                        </a>
+                                    </li>
+                                </ul>
+                            </div>
+                            <button type="button" @click="loadIncomingPlans(true)" :disabled="incomingState.loading" class="btn btn-sm btn-outline-primary">
+                                <i class="fas fa-rotate me-1" :class="incomingState.loading ? 'fa-spin' : ''"></i>
+                                <span x-text="incomingState.loading ? 'โหลด...' : 'รีเฟรช'"></span>
                             </button>
-                            <button @click="exportIncomingCSV()" class="btn btn-sm btn-outline-success"><i class="fas fa-file-csv me-1"></i>Export CSV</button>
-                            <button @click="printIncomingStandardReport()" class="btn btn-sm btn-dark fw-semibold"><i class="fas fa-print me-1"></i>พิมพ์แผนสินค้าเข้า A4</button>
                         </div>
                     </div>
 
@@ -3211,6 +3246,67 @@
                                 </template>
                                 <tr x-show="!incomingState.loading && !incomingState.error && getGroupedIncomingPOs().length === 0">
                                     <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 9 : 8" class="text-center text-muted py-4">ยังไม่มีรายการแผนสินค้าเข้า (PO) ตามเงื่อนไขที่เลือก</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- มุมมองที่ 3: รายผู้จำหน่าย (Supplier 360° — ถอดแบบ AR 360°) -->
+                    <div class="table-responsive" x-show="incomingViewMode === 'suppliers'" x-cloak>
+                        <table class="table table-bordered table-hover align-middle small mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-center" style="width:90px;">รหัส</th>
+                                    <th style="min-width:220px;">ชื่อผู้จำหน่าย (Supplier)</th>
+                                    <th class="text-center" style="width:120px;">PO ค้างรับ</th>
+                                    <th class="text-center" style="width:155px;">วันรถเข้าถัดไป</th>
+                                    <th class="text-end" style="width:155px;">รายการ/รอบค้างรับ</th>
+                                    <th class="text-end" style="width:140px;" x-show="hasRole('Manager', 'Admin', 'Purchasing')">มูลค่ารวม (฿)</th>
+                                    <th class="text-center" style="width:205px;">จัดการ 360°</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="sup in getGroupedIncomingSuppliers()" :key="sup.SupplierId">
+                                    <tr style="cursor:pointer;"
+                                        @click="openSupplier360Modal(sup.SupplierId)"
+                                        :class="sup.DueStatus === 'Overdue' && sup.openPoCount > 0 ? 'table-danger' : (sup.DueStatus === 'DueToday' && sup.openPoCount > 0 ? 'table-warning' : '')">
+                                        <td class="text-center font-monospace fw-bold text-navy text-nowrap" x-text="sup.SupplierCode || '-'"></td>
+                                        <td>
+                                            <div class="fw-bold text-primary" x-text="sup.SupplierName"></div>
+                                            <small class="text-muted" x-show="sup.Phone" x-text="'โทร. ' + sup.Phone"></small>
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge rounded-pill" :class="sup.openPoCount > 0 ? 'bg-primary' : 'bg-success'" x-text="sup.openPoCount + ' ใบ PO'"></span>
+                                            <div class="text-muted" style="font-size:11px;" x-show="sup.totalPoCount > sup.openPoCount" x-text="'(ทั้งหมด ' + sup.totalPoCount + ')'"></div>
+                                        </td>
+                                        <td class="text-center text-nowrap">
+                                            <div class="fw-semibold" x-text="sup.nextExpectedDate ? formatDateThai(sup.nextExpectedDate) : '-'"></div>
+                                            <span class="badge"
+                                                  :class="sup.DueStatus === 'Overdue' ? 'bg-danger' : (sup.DueStatus === 'DueToday' ? 'bg-warning text-dark' : (sup.DueStatus === 'Completed' ? 'bg-success' : 'bg-info text-dark'))"
+                                                  x-text="getDueStatusLabel(sup.DueStatus)"></span>
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            <div class="fw-bold text-dark" x-text="sup.openItemCount + ' รายการสินค้า'"></div>
+                                            <small class="text-indigo fw-semibold" style="color:#4f46e5;" x-show="sup.openRoundsCount > 0" x-text="'ทยอยส่งรอรับ ' + sup.openRoundsCount + ' รอบ'"></small>
+                                        </td>
+                                        <td class="text-end text-nowrap" x-show="hasRole('Manager', 'Admin', 'Purchasing')">
+                                            <div class="fw-bold text-navy" x-text="sup.totalGrandTotal > 0 ? ('฿' + Number(sup.totalGrandTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-'"></div>
+                                            <small class="text-muted" style="font-size:11px;" x-show="sup.totalBeforeVat > 0" x-text="'ก่อน VAT ฿' + Number(sup.totalBeforeVat).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></small>
+                                        </td>
+                                        <td class="text-center text-nowrap" @click.stop>
+                                            <div class="d-flex justify-content-center gap-1">
+                                                <button type="button" @click="openSupplier360Modal(sup.SupplierId)" class="btn btn-sm btn-primary fw-semibold py-0 px-2">
+                                                    <i class="fas fa-magnifying-glass-chart me-1"></i>เปิด 360°
+                                                </button>
+                                                <button type="button" @click="openSupplier360CaptureCard(sup.SupplierId)" class="btn btn-sm btn-warning text-dark fw-semibold py-0 px-2" title="แคปแผนส่งรวมทุก PO ของเจ้านี้ส่ง LINE">
+                                                    <i class="fas fa-camera"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </template>
+                                <tr x-show="!incomingState.loading && !incomingState.error && getGroupedIncomingSuppliers().length === 0">
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 7 : 6" class="text-center text-muted py-4">ไม่พบข้อมูลผู้จำหน่ายตามเงื่อนไขที่เลือก</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -6573,6 +6669,246 @@
         </div>
     </div>
 
+    <!-- Modal: Supplier 360° (ถอดแบบ AR Customer 360° — ขนาดคงที่ + ลูกศรเลื่อนรายก่อน/ถัดไป + 3 แท็บ) -->
+    <div class="modal fade no-print" id="supplier360Modal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" x-data="{}">
+                <template x-if="getActiveSupplier360Data()">
+                    <div class="d-flex flex-column" style="height: 84vh; max-height: 84vh;">
+                        <!-- Header -->
+                        <div class="modal-header bg-navy text-white py-3 px-4 flex-shrink-0">
+                            <div class="d-flex align-items-center gap-3 min-w-0">
+                                <div class="btn-group btn-group-sm flex-shrink-0">
+                                    <button type="button" @click="navigateSupplier360(-1)" class="btn btn-outline-light" title="ผู้จำหน่ายรายก่อนหน้า">
+                                        <i class="fas fa-chevron-left"></i>
+                                    </button>
+                                    <button type="button" @click="navigateSupplier360(1)" class="btn btn-outline-light" title="ผู้จำหน่ายรายถัดไป">
+                                        <i class="fas fa-chevron-right"></i>
+                                    </button>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="badge bg-warning text-dark font-monospace fw-bold" x-show="getActiveSupplier360Data().SupplierCode" x-text="getActiveSupplier360Data().SupplierCode"></span>
+                                        <h5 class="modal-title fw-bold mb-0 text-truncate" x-text="getActiveSupplier360Data().SupplierName"></h5>
+                                    </div>
+                                    <div class="small text-white-50 mt-1 d-flex flex-wrap gap-3">
+                                        <span><i class="fas fa-file-invoice me-1 text-warning"></i>PO ค้างรับ: <strong class="text-white" x-text="getActiveSupplier360Data().activePos.length + ' ใบ'"></strong> (ทั้งหมด <span x-text="getActiveSupplier360Data().allPos.length"></span> ใบ)</span>
+                                        <span x-show="hasRole('Manager', 'Admin', 'Purchasing') && getActiveSupplier360Data().totalActiveGrandTotal > 0">
+                                            <i class="fas fa-baht-sign me-1 text-success"></i>มูลค่าค้างรับรวม: <strong class="text-warning" x-text="'฿' + Number(getActiveSupplier360Data().totalActiveGrandTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></strong>
+                                        </span>
+                                        <span x-show="getActiveSupplier360Data().Phone"><i class="fas fa-phone me-1"></i><span x-text="getActiveSupplier360Data().Phone"></span></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                <button type="button"
+                                        @click="openSupplier360CaptureCard(getActiveSupplier360Data().SupplierId)"
+                                        class="btn btn-sm btn-warning text-dark fw-bold">
+                                    <i class="fas fa-camera me-1"></i>แคปส่งซัพพลายเออร์ (รวมทุก PO)
+                                </button>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                        </div>
+
+                        <!-- 3-Tab Switcher Bar -->
+                        <div class="bg-white border-bottom px-4 pt-2 flex-shrink-0">
+                            <ul class="nav nav-tabs border-bottom-0 small fw-bold">
+                                <li class="nav-item">
+                                    <button type="button" class="nav-link" :class="supplier360Tab === 'timeline' ? 'active text-primary' : 'text-secondary'" @click="supplier360Tab = 'timeline'">
+                                        <i class="fas fa-truck-fast me-1"></i>แผนส่งรวมทุก PO (Timeline)
+                                        <span class="badge rounded-pill ms-1" :class="supplier360Tab === 'timeline' ? 'bg-primary' : 'bg-secondary'" x-text="getActiveSupplier360Data().timeline.length"></span>
+                                    </button>
+                                </li>
+                                <li class="nav-item">
+                                    <button type="button" class="nav-link" :class="supplier360Tab === 'pos' ? 'active text-primary' : 'text-secondary'" @click="supplier360Tab = 'pos'">
+                                        <i class="fas fa-file-lines me-1"></i>ใบสั่งซื้อ (PO) ทั้งหมด
+                                        <span class="badge rounded-pill ms-1" :class="supplier360Tab === 'pos' ? 'bg-primary' : 'bg-secondary'" x-text="getActiveSupplier360Data().allPos.length"></span>
+                                    </button>
+                                </li>
+                                <li class="nav-item">
+                                    <button type="button" class="nav-link" :class="supplier360Tab === 'history' ? 'active text-primary' : 'text-secondary'" @click="supplier360Tab = 'history'">
+                                        <i class="fas fa-clock-rotate-left me-1"></i>ประวัติตรวจรับ &amp; ข้อมูลผู้จำหน่าย
+                                        <span class="badge rounded-pill ms-1" :class="supplier360Tab === 'history' ? 'bg-success' : 'bg-secondary'" x-text="getActiveSupplier360Data().receipts.length"></span>
+                                    </button>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <!-- Fixed-Height Scrollable Body -->
+                        <div class="modal-body p-3 p-md-4 bg-light flex-grow-1" style="overflow-y:auto;">
+                            <!-- แท็บ 1: Timeline แผนส่งรวมทุก PO -->
+                            <div x-show="supplier360Tab === 'timeline'">
+                                <div class="card border-0 shadow-sm">
+                                    <div class="card-body p-0">
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered table-hover align-middle small mb-0 bg-white">
+                                                <thead class="table-primary bg-opacity-25">
+                                                    <tr>
+                                                        <th class="text-center" style="width:140px;">วันนัดส่ง</th>
+                                                        <th style="width:120px;">เลขที่ PO / รอบ</th>
+                                                        <th>รหัสสินค้า / รายการ</th>
+                                                        <th class="text-end" style="width:100px;">จำนวนนัด</th>
+                                                        <th class="text-end" style="width:90px;">รับแล้ว</th>
+                                                        <th class="text-end" style="width:95px;">ค้างรับ</th>
+                                                        <th class="text-center" style="width:145px;">ตรวจรับเข้าคลัง</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <template x-for="t in getActiveSupplier360Data().timeline" :key="t.key">
+                                                        <tr :class="t.done ? 'table-success bg-opacity-25' : (t.dueStatus === 'Overdue' ? 'table-danger' : (t.dueStatus === 'DueToday' ? 'table-warning' : ''))">
+                                                            <td class="text-center text-nowrap">
+                                                                <span class="fw-bold" x-text="formatDateThai(t.date)"></span>
+                                                                <span class="badge ms-1"
+                                                                      :class="t.done ? 'bg-success' : (t.dueStatus === 'Overdue' ? 'bg-danger' : (t.dueStatus === 'DueToday' ? 'bg-warning text-dark' : 'bg-info text-dark'))"
+                                                                      x-text="t.done ? 'ครบแล้ว' : getDueStatusLabel(t.dueStatus)"></span>
+                                                            </td>
+                                                            <td class="text-nowrap">
+                                                                <div class="font-monospace fw-bold text-navy" x-text="t.poNo"></div>
+                                                                <small class="fw-semibold" style="color:#4f46e5;" x-text="t.roundLabel"></small>
+                                                            </td>
+                                                            <td class="fw-semibold" x-text="t.itemText"></td>
+                                                            <td class="text-end fw-bold text-nowrap" x-text="formatNumber(t.scheduledQty) + (t.unit ? (' ' + t.unit) : '')"></td>
+                                                            <td class="text-end text-success fw-bold text-nowrap" x-text="formatNumber(t.receivedQty)"></td>
+                                                            <td class="text-end fw-bold text-nowrap" :class="t.remainingQty > 0 ? 'text-danger' : 'text-muted'" x-text="formatNumber(t.remainingQty)"></td>
+                                                            <td class="text-center text-nowrap">
+                                                                <button type="button"
+                                                                        x-show="hasRole('Manager', 'Admin', 'Warehouse', 'Purchasing') && !t.done && t.remainingQty > 0"
+                                                                        @click="t.schObj ? openReceiveIncomingRoundPrompt(t.poObj, t.schObj) : openReceiveIncomingPrompt(t.itemObj)"
+                                                                        class="btn btn-sm btn-success py-0 px-2 fw-semibold">
+                                                                    <i class="fas fa-check-double me-1"></i>
+                                                                    <span x-text="t.schObj ? 'รับของรอบนี้' : 'รับตามแผน'"></span>
+                                                                </button>
+                                                                <span x-show="t.done || t.remainingQty <= 0" class="text-success fw-semibold"><i class="fas fa-circle-check me-1"></i>เรียบร้อย</span>
+                                                            </td>
+                                                        </tr>
+                                                    </template>
+                                                    <tr x-show="getActiveSupplier360Data().timeline.length === 0">
+                                                        <td colspan="7" class="text-center text-muted py-4">ไม่มีคิวส่งสินค้าค้างรับสำหรับผู้จำหน่ายรายนี้</td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- แท็บ 2: รายการใบ PO ทั้งหมดของซัพพลายเออร์รายนี้ -->
+                            <div x-show="supplier360Tab === 'pos'">
+                                <div class="card border-0 shadow-sm">
+                                    <div class="card-body p-0">
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered table-hover align-middle small mb-0 bg-white">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th style="width:130px;">เลขที่ PO</th>
+                                                        <th class="text-center" style="width:105px;">วันที่ PO</th>
+                                                        <th>สรุปรายการสินค้า</th>
+                                                        <th class="text-center" style="width:125px;">วันเข้าถัดไป</th>
+                                                        <th class="text-end" style="width:130px;">รับแล้ว / สั่ง</th>
+                                                        <th class="text-end" style="width:125px;" x-show="hasRole('Manager', 'Admin', 'Purchasing')">มูลค่ารวม (฿)</th>
+                                                        <th class="text-center" style="width:95px;">สถานะ</th>
+                                                        <th class="text-center" style="width:160px;">จัดการ</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <template x-for="po in getActiveSupplier360Data().allPos" :key="po.IncomingId">
+                                                        <tr>
+                                                            <td class="font-monospace fw-bold text-navy text-nowrap" x-text="po.PONo"></td>
+                                                            <td class="text-center text-nowrap" x-text="formatDateThai(po.PODate)"></td>
+                                                            <td>
+                                                                <span class="badge bg-secondary me-1" x-text="po.itemCount + ' รายการ'"></span>
+                                                                <span class="fw-semibold" x-text="po.firstTitle"></span>
+                                                                <span class="badge text-white ms-1" style="background-color:#4f46e5;" x-show="po.totalSchedulesCount > 0" x-text="'ทยอยส่ง ' + po.totalSchedulesCount + ' รอบ'"></span>
+                                                            </td>
+                                                            <td class="text-center text-nowrap" x-text="formatDateThai(po.ExpectedDate)"></td>
+                                                            <td class="text-end text-nowrap">
+                                                                <span class="text-success fw-bold" x-text="formatNumber(po.totalReceivedQty)"></span>
+                                                                /
+                                                                <span class="fw-bold" x-text="formatNumber(po.totalScheduledQty)"></span>
+                                                            </td>
+                                                            <td class="text-end fw-bold text-navy text-nowrap" x-show="hasRole('Manager', 'Admin', 'Purchasing')" x-text="po.grandTotal > 0 ? ('฿' + Number(po.grandTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-'"></td>
+                                                            <td class="text-center"><span class="badge" :class="getIncomingStatusBadge(po.BaseStatus)" x-text="po.BaseStatus"></span></td>
+                                                            <td class="text-center text-nowrap">
+                                                                <div class="d-flex justify-content-center gap-1">
+                                                                    <button type="button" @click="openIncomingPoQueueModal(po.IncomingId)" class="btn btn-sm btn-outline-primary py-0 px-2" title="เปิดรายละเอียด PO">ดูคิว</button>
+                                                                    <button type="button" x-show="hasRole('Manager', 'Admin', 'Purchasing') && po.BaseStatus !== 'Cancelled' && po.primaryItem" @click="openIncomingSplitSchedulesModal(po.primaryItem)" class="btn btn-sm btn-outline-info text-dark py-0 px-2" title="ตั้งแผนทยอยส่ง"><i class="fas fa-calendar-week"></i></button>
+                                                                    <button type="button" x-show="hasRole('Manager', 'Admin', 'Purchasing')" @click="printStandalonePO(po.IncomingId)" class="btn btn-sm btn-outline-dark py-0 px-2" title="พิมพ์ PO A4"><i class="fas fa-print"></i></button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    </template>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- แท็บ 3: ประวัติตรวจรับ & ข้อมูลผู้จำหน่าย -->
+                            <div x-show="supplier360Tab === 'history'">
+                                <div class="card border-0 shadow-sm mb-3">
+                                    <div class="card-body py-2 px-3 small">
+                                        <div class="fw-bold text-navy mb-1"><i class="fas fa-address-card text-primary me-1"></i>ข้อมูลติดต่อผู้จำหน่าย</div>
+                                        <div class="row g-2">
+                                            <div class="col-md-6"><strong>ชื่อบริษัท:</strong> <span x-text="getActiveSupplier360Data().SupplierName"></span></div>
+                                            <div class="col-md-3"><strong>รหัส:</strong> <span class="font-monospace" x-text="getActiveSupplier360Data().SupplierCode || '-'"></span></div>
+                                            <div class="col-md-3"><strong>โทร.:</strong> <span x-text="getActiveSupplier360Data().Phone || '-'"></span></div>
+                                            <div class="col-12" x-show="getActiveSupplier360Data().Address"><strong>ที่อยู่:</strong> <span x-text="getActiveSupplier360Data().Address"></span></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="card border-0 shadow-sm">
+                                    <div class="card-header bg-white py-2 px-3 fw-bold text-navy small">
+                                        <i class="fas fa-clock-rotate-left text-success me-1"></i>ประวัติการตรวจรับสินค้าเข้าคลัง (<span x-text="getActiveSupplier360Data().receipts.length"></span> ครั้ง)
+                                    </div>
+                                    <div class="card-body p-0">
+                                        <div class="table-responsive">
+                                            <table class="table table-sm table-bordered align-middle small mb-0 bg-white">
+                                                <thead class="table-light">
+                                                    <tr>
+                                                        <th class="text-center" style="width:105px;">วันที่รับ</th>
+                                                        <th style="width:120px;">เลขที่ PO</th>
+                                                        <th style="width:150px;">เลขที่ใบรับ</th>
+                                                        <th class="text-end" style="width:95px;">จำนวนรับ</th>
+                                                        <th style="width:105px;">LOT</th>
+                                                        <th style="width:90px;">ผู้รับ</th>
+                                                        <th>หมายเหตุ</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    <template x-for="rc in getActiveSupplier360Data().receipts" :key="rc.IncomingReceiptId || rc.TxId">
+                                                        <tr>
+                                                            <td class="text-center text-nowrap" x-text="formatDateThai(rc.ReceivedDate)"></td>
+                                                            <td class="font-monospace fw-bold text-primary" x-text="rc.PONo"></td>
+                                                            <td class="font-monospace fw-semibold text-navy" x-text="rc.TxId || '-'"></td>
+                                                            <td class="text-end text-success fw-bold" x-text="formatNumber(rc.ReceivedQty)"></td>
+                                                            <td class="font-monospace" x-text="rc.LotNo || '-'"></td>
+                                                            <td x-text="rc.ReceivedBy || '-'"></td>
+                                                            <td class="text-secondary" x-text="rc.Note || '-'"></td>
+                                                        </tr>
+                                                    </template>
+                                                    <tr x-show="getActiveSupplier360Data().receipts.length === 0">
+                                                        <td colspan="7" class="text-center text-muted py-4">ยังไม่มีประวัติการตรวจรับสินค้าจากผู้จำหน่ายรายนี้</td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Footer -->
+                        <div class="modal-footer bg-white py-2 px-4 d-flex justify-content-between flex-shrink-0">
+                            <span class="small text-muted">ใช้ปุ่ม ◀ ▶ มุมซ้ายบนเพื่อเลื่อนดูผู้จำหน่ายรายถัดไปได้ทันที</span>
+                            <button type="button" class="btn btn-sm btn-secondary px-4" data-bs-dismiss="modal">ปิดหน้าต่าง</button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade no-print" id="supplierModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content border-0 shadow">
@@ -7785,6 +8121,8 @@
                 activeIncomingPoModalId: '',
                 incomingFilterSupplier: '',
                 selectedIncomingPoIds: [],
+                activeSupplier360Id: '',
+                supplier360Tab: 'timeline',
                 serverNotifications: [],
                 readNotifIds: [],
 
@@ -10554,6 +10892,179 @@
                         .filter(r => String(r.IncomingId) === id)
                         .slice()
                         .sort((a, b) => String(b.ReceivedDate || b.CreatedAt || '').localeCompare(String(a.ReceivedDate || a.CreatedAt || '')));
+                },
+
+                getGroupedIncomingSuppliers() {
+                    const pos = this.getGroupedIncomingPOs();
+                    const supById = {};
+                    (this.suppliers || []).forEach(s => { supById[String(s.SupplierId)] = s; });
+                    const map = {};
+                    const order = [];
+                    pos.forEach(po => {
+                        const sid = String(po.SupplierId || 'UNKNOWN');
+                        if (!map[sid]) {
+                            const sObj = supById[sid] || {};
+                            map[sid] = {
+                                SupplierId: sid,
+                                SupplierCode: String(sObj.SupplierCode || sObj.Code || '').trim(),
+                                SupplierName: po.SupplierName || sObj.SupplierName || sid,
+                                Phone: String(sObj.Phone || '').trim(),
+                                Address: String(sObj.Address || '').trim(),
+                                Email: String(sObj.Email || '').trim(),
+                                ContactName: String(sObj.ContactName || '').trim(),
+                                pos: []
+                            };
+                            order.push(sid);
+                        }
+                        map[sid].pos.push(po);
+                    });
+
+                    return order.map(sid => {
+                        const g = map[sid];
+                        const openPos = g.pos.filter(p => p.totalRemainingQty > 0 && p.BaseStatus !== 'Cancelled');
+                        const openItemCount = openPos.reduce((s, p) => s + Number(p.activeItemCount || 0), 0);
+                        const openRoundsCount = openPos.reduce((s, p) => s + Number(p.openSchedulesCount || 0), 0);
+                        const totalGrandTotal = openPos.reduce((s, p) => s + Number(p.grandTotal || 0), 0);
+                        const totalBeforeVat = openPos.reduce((s, p) => s + Number(p.beforeVat || 0), 0);
+                        const nextExpectedDate = (openPos.length ? openPos : g.pos)
+                            .map(p => p.ExpectedDate).filter(Boolean).sort()[0] || '';
+                        let dueStatus = 'OnTime';
+                        if (openPos.length === 0) dueStatus = 'Completed';
+                        else if (openPos.some(p => p.DueStatus === 'Overdue')) dueStatus = 'Overdue';
+                        else if (openPos.some(p => p.DueStatus === 'DueToday')) dueStatus = 'DueToday';
+                        return {
+                            ...g,
+                            totalPoCount: g.pos.length,
+                            openPoCount: openPos.length,
+                            openItemCount,
+                            openRoundsCount,
+                            totalGrandTotal,
+                            totalBeforeVat,
+                            nextExpectedDate,
+                            DueStatus: dueStatus
+                        };
+                    }).sort((a, b) => {
+                        const cA = a.SupplierCode || 'ZZZZ';
+                        const cB = b.SupplierCode || 'ZZZZ';
+                        return cA.localeCompare(cB, 'th', { numeric: true }) || String(a.SupplierName).localeCompare(String(b.SupplierName), 'th');
+                    });
+                },
+
+                openSupplier360Modal(supplierId) {
+                    const sid = String(supplierId || '');
+                    if (!sid) return;
+                    this.activeSupplier360Id = sid;
+                    this.supplier360Tab = 'timeline';
+                    const el = document.getElementById('supplier360Modal');
+                    if (el) bootstrap.Modal.getOrCreateInstance(el, { focus: false }).show();
+                },
+
+                navigateSupplier360(delta) {
+                    const list = this.getGroupedIncomingSuppliers();
+                    if (!list.length) return;
+                    const idx = list.findIndex(s => String(s.SupplierId) === String(this.activeSupplier360Id));
+                    const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
+                    this.activeSupplier360Id = String(list[nextIdx].SupplierId);
+                },
+
+                getActiveSupplier360Data() {
+                    const sid = String(this.activeSupplier360Id || '');
+                    if (!sid) return null;
+                    const sObj = (this.suppliers || []).find(s => String(s.SupplierId) === sid) || {};
+                    const allPos = this.getGroupedIncomingPOs(true).filter(po => String(po.SupplierId || 'UNKNOWN') === sid);
+                    const activePos = allPos.filter(po => po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled');
+                    const timeline = [];
+                    activePos.forEach(po => {
+                        const schs = po.schedules || [];
+                        const itemSummary = po.itemCount === 1
+                            ? `${po.firstSku ? (po.firstSku + ' — ') : ''}${po.firstTitle}`
+                            : `${po.firstTitle} (+อีก ${po.itemCount - 1} รายการ)`;
+                        if (schs.length > 0) {
+                            schs.forEach(s => {
+                                timeline.push({
+                                    key: 'sch-' + (s.ScheduleId || (po.IncomingId + '-' + s.RoundNo)),
+                                    date: String(s.ScheduledDate || po.ExpectedDate || '').slice(0, 10),
+                                    dueStatus: s.DueStatus || 'OnTime',
+                                    poNo: po.PONo,
+                                    roundLabel: `รอบที่ ${s.RoundNo}`,
+                                    itemText: itemSummary,
+                                    scheduledQty: Number(s.ScheduledQty || 0),
+                                    receivedQty: Number(s.ReceivedQty || 0),
+                                    remainingQty: Number(s.RemainingQty || 0),
+                                    unit: po.unitLabel && po.unitLabel !== 'รายการ' ? po.unitLabel : '',
+                                    done: s.Status === 'Completed' || Number(s.RemainingQty || 0) <= 0,
+                                    note: s.Note || '-',
+                                    poObj: po,
+                                    schObj: s,
+                                    itemObj: null
+                                });
+                            });
+                        } else {
+                            (po.items || []).forEach(it => {
+                                const sku = this.getProductSku(it.ProductId);
+                                const title = this.getProductTitle(it.ProductId);
+                                const done = it.BaseStatus === 'Completed' || Number(it.RemainingQty || 0) <= 0;
+                                timeline.push({
+                                    key: 'it-' + it.IncomingItemId,
+                                    date: String(it.ExpectedDate || po.ExpectedDate || '').slice(0, 10),
+                                    dueStatus: it.DueStatus || po.DueStatus || 'OnTime',
+                                    poNo: po.PONo,
+                                    roundLabel: 'ส่งตาม PO',
+                                    itemText: `${sku ? (sku + ' — ') : ''}${title}`,
+                                    scheduledQty: Number(it.ScheduledQty || 0),
+                                    receivedQty: Number(it.ReceivedQty || 0),
+                                    remainingQty: Number(it.RemainingQty || 0),
+                                    unit: String(it.Unit || '').trim(),
+                                    done,
+                                    note: '-',
+                                    poObj: po,
+                                    schObj: null,
+                                    itemObj: it
+                                });
+                            });
+                        }
+                    });
+                    timeline.sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99')));
+
+                    const poIdSet = new Set(allPos.map(p => String(p.IncomingId)));
+                    const poNoById = {};
+                    allPos.forEach(p => { poNoById[String(p.IncomingId)] = p.PONo; });
+                    const receipts = (this.incomingReceipts || [])
+                        .filter(r => poIdSet.has(String(r.IncomingId)))
+                        .map(r => ({ ...r, PONo: poNoById[String(r.IncomingId)] || r.IncomingId }))
+                        .sort((a, b) => String(b.ReceivedDate || b.CreatedAt || '').localeCompare(String(a.ReceivedDate || a.CreatedAt || '')));
+
+                    return {
+                        SupplierId: sid,
+                        SupplierCode: String(sObj.SupplierCode || sObj.Code || '').trim(),
+                        SupplierName: sObj.SupplierName || (allPos[0] && allPos[0].SupplierName) || this.getSupplierName(sid),
+                        Phone: String(sObj.Phone || '').trim(),
+                        Address: String(sObj.Address || '').trim(),
+                        Email: String(sObj.Email || '').trim(),
+                        ContactName: String(sObj.ContactName || '').trim(),
+                        allPos,
+                        activePos,
+                        timeline,
+                        receipts,
+                        totalActiveGrandTotal: activePos.reduce((s, p) => s + Number(p.grandTotal || 0), 0),
+                        totalActiveBeforeVat: activePos.reduce((s, p) => s + Number(p.beforeVat || 0), 0)
+                    };
+                },
+
+                openSupplier360CaptureCard(supplierId) {
+                    const sid = String(supplierId || this.activeSupplier360Id || '');
+                    const activePos = this.getGroupedIncomingPOs(true).filter(po => String(po.SupplierId || 'UNKNOWN') === sid && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled');
+                    if (!activePos.length) {
+                        Swal.fire('ไม่มี PO ค้างส่งสำหรับผู้จำหน่ายรายนี้', '', 'info');
+                        return;
+                    }
+                    const prevFilter = this.incomingFilterSupplier;
+                    const prevSel = this.selectedIncomingPoIds;
+                    this.incomingFilterSupplier = sid;
+                    this.selectedIncomingPoIds = activePos.map(p => String(p.IncomingId));
+                    this.openMultiPoSupplierDeliveryPlanCard();
+                    this.incomingFilterSupplier = prevFilter;
+                    this.selectedIncomingPoIds = prevSel;
                 },
 
                 getSchedulesForIncoming(incomingId) {
