@@ -3069,16 +3069,17 @@
                                     <th style="min-width:220px;">สรุปรายการสินค้า</th>
                                     <th class="text-center" style="min-width:145px;">วันเข้าถัดไป / รอบส่ง</th>
                                     <th class="text-end" style="min-width:165px;">ความคืบหน้า (รับ / สั่ง)</th>
+                                    <th class="text-end" style="min-width:125px;" x-show="hasRole('Manager', 'Admin', 'Purchasing')">มูลค่ารวม (฿)</th>
                                     <th class="text-center" style="width:100px;">สถานะ</th>
                                     <th class="text-center" style="min-width:150px;">จัดการ PO</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr x-show="incomingState.loading && !incomingState.loaded">
-                                    <td colspan="7" class="text-center text-primary py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังโหลดแผนสินค้าเข้า (PO) จากระบบ...</td>
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 8 : 7" class="text-center text-primary py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังโหลดแผนสินค้าเข้า (PO) จากระบบ...</td>
                                 </tr>
                                 <tr x-show="!incomingState.loading && incomingState.error">
-                                    <td colspan="7" class="text-center text-danger py-4">
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 8 : 7" class="text-center text-danger py-4">
                                         <i class="fas fa-triangle-exclamation me-2"></i><span x-text="incomingState.error"></span>
                                         <button type="button" @click="loadIncomingPlans(true)" class="btn btn-sm btn-outline-danger ms-2">ลองใหม่</button>
                                     </td>
@@ -3131,6 +3132,10 @@
                                                 <span x-show="po.totalRemainingQty <= 0" class="text-success fw-semibold">รับครบแล้ว</span>
                                             </div>
                                         </td>
+                                        <td class="align-middle text-end text-nowrap" x-show="hasRole('Manager', 'Admin', 'Purchasing')">
+                                            <div class="fw-bold text-navy" x-text="po.grandTotal > 0 ? ('฿' + Number(po.grandTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-'"></div>
+                                            <small class="text-muted d-block" style="font-size:11px;" x-show="po.beforeVat > 0" x-text="'ก่อน VAT ฿' + Number(po.beforeVat).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></small>
+                                        </td>
                                         <td class="align-middle text-center text-nowrap">
                                             <span class="badge" :class="getIncomingStatusBadge(po.BaseStatus)" x-text="po.BaseStatus"></span>
                                         </td>
@@ -3162,7 +3167,7 @@
                                     </tr>
                                 </template>
                                 <tr x-show="!incomingState.loading && !incomingState.error && getGroupedIncomingPOs().length === 0">
-                                    <td colspan="7" class="text-center text-muted py-4">ยังไม่มีรายการแผนสินค้าเข้า (PO) ตามเงื่อนไขที่เลือก</td>
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 8 : 7" class="text-center text-muted py-4">ยังไม่มีรายการแผนสินค้าเข้า (PO) ตามเงื่อนไขที่เลือก</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -6280,9 +6285,9 @@
 
                         <!-- Modal Body -->
                         <div class="modal-body p-3 p-md-4 bg-light" style="overflow-y:auto;">
-                            <!-- 3 KPI Cards สรุปยอด PO -->
+                            <!-- KPI Cards สรุปยอด PO (แสดงมูลค่ารวมเฉพาะ Manager/Admin/Purchasing) -->
                             <div class="row g-2 mb-3">
-                                <div class="col-4">
+                                <div :class="hasRole('Manager', 'Admin', 'Purchasing') ? 'col-6 col-md-3' : 'col-4'">
                                     <div class="bg-white rounded-3 border p-2 px-3 h-100 shadow-sm">
                                         <div class="text-muted small">ยอดสั่งรวมทั้งหมด</div>
                                         <div class="fs-5 fw-bold text-navy">
@@ -6291,7 +6296,7 @@
                                         </div>
                                     </div>
                                 </div>
-                                <div class="col-4">
+                                <div :class="hasRole('Manager', 'Admin', 'Purchasing') ? 'col-6 col-md-3' : 'col-4'">
                                     <div class="bg-white rounded-3 border p-2 px-3 h-100 shadow-sm">
                                         <div class="d-flex justify-content-between align-items-center">
                                             <span class="text-muted small">ตรวจรับเข้าแล้ว</span>
@@ -6306,13 +6311,20 @@
                                         </div>
                                     </div>
                                 </div>
-                                <div class="col-4">
+                                <div :class="hasRole('Manager', 'Admin', 'Purchasing') ? 'col-6 col-md-3' : 'col-4'">
                                     <div class="bg-white rounded-3 border p-2 px-3 h-100 shadow-sm">
                                         <div class="text-muted small">คงเหลือค้างรับ</div>
                                         <div class="fs-5 fw-bold" :class="getActiveIncomingPoModalData().totalRemainingQty > 0 ? 'text-danger' : 'text-success'">
                                             <span x-text="formatNumber(getActiveIncomingPoModalData().totalRemainingQty)"></span>
                                             <small class="fs-6 text-muted fw-normal" x-text="getActiveIncomingPoModalData().unitLabel"></small>
                                         </div>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-3" x-show="hasRole('Manager', 'Admin', 'Purchasing')">
+                                    <div class="bg-white rounded-3 border border-primary border-opacity-25 p-2 px-3 h-100 shadow-sm">
+                                        <div class="text-muted small">มูลค่ารวม PO (รวม VAT)</div>
+                                        <div class="fs-5 fw-bold text-primary text-nowrap" x-text="getActiveIncomingPoModalData().grandTotal > 0 ? ('฿' + Number(getActiveIncomingPoModalData().grandTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-'"></div>
+                                        <div class="text-muted text-nowrap" style="font-size:11px;" x-show="getActiveIncomingPoModalData().beforeVat > 0" x-text="'ก่อน VAT ฿' + Number(getActiveIncomingPoModalData().beforeVat).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></div>
                                     </div>
                                 </div>
                             </div>
@@ -6411,9 +6423,11 @@
                                                     <th class="text-end" style="width:90px;">สั่ง</th>
                                                     <th class="text-end" style="width:85px;">รับแล้ว</th>
                                                     <th class="text-end" style="width:90px;">ค้างรับ</th>
-                                                    <th class="text-center" style="width:70px;">หน่วย</th>
-                                                    <th class="text-center" style="width:95px;">สถานะ</th>
-                                                    <th class="text-center" style="width:180px;">ดำเนินการ</th>
+                                                    <th class="text-center" style="width:65px;">หน่วย</th>
+                                                    <th class="text-end" style="width:95px;" x-show="hasRole('Manager', 'Admin', 'Purchasing')">ราคา/หน่วย</th>
+                                                    <th class="text-end" style="width:110px;" x-show="hasRole('Manager', 'Admin', 'Purchasing')">จำนวนเงิน</th>
+                                                    <th class="text-center" style="width:90px;">สถานะ</th>
+                                                    <th class="text-center" style="width:170px;">ดำเนินการ</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -6427,6 +6441,11 @@
                                                         <td class="text-end text-success fw-bold" x-text="formatNumber(row.ReceivedQty)"></td>
                                                         <td class="text-end fw-bold" :class="row.RemainingQty > 0 ? 'text-danger' : 'text-muted'" x-text="formatNumber(row.RemainingQty)"></td>
                                                         <td class="text-center text-muted" x-text="row.Unit || '-'"></td>
+                                                        <td class="text-end text-nowrap" x-show="hasRole('Manager', 'Admin', 'Purchasing')">
+                                                            <div class="fw-semibold text-dark" x-text="row._unitPrice > 0 ? Number(row._unitPrice).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'"></div>
+                                                            <small class="badge bg-warning-subtle text-dark" style="font-size:10px;" x-show="row._discountExpr" x-text="'-' + row._discountExpr"></small>
+                                                        </td>
+                                                        <td class="text-end fw-bold text-primary text-nowrap" x-show="hasRole('Manager', 'Admin', 'Purchasing')" x-text="row._lineTotal > 0 ? Number(row._lineTotal).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'"></td>
                                                         <td class="text-center">
                                                             <span class="badge" :class="getIncomingStatusBadge(row.BaseStatus)" x-text="row.BaseStatus"></span>
                                                         </td>
@@ -10593,9 +10612,32 @@
                         const firstSku = primaryItem ? this.getProductSku(primaryItem.ProductId) : '';
                         const firstTitle = primaryItem ? this.getProductTitle(primaryItem.ProductId) : '-';
 
+                        // Pricing calculation (displayed only for Manager / Admin / Purchasing)
+                        const hdrObj = (this.incomingHeaders || []).find(h => String(h.IncomingId) === id) || {};
+                        let calcSub = 0;
+                        const pricedItems = items.map(it => {
+                            const qOrd = Number(it.POOrderedQty || it.ScheduledQty || 0);
+                            const up = Number(it.UnitPrice || 0);
+                            const dExpr = String(it.DiscountExpr || '').trim();
+                            const lt = (it.LineTotal !== undefined && it.LineTotal !== '' && Number(it.LineTotal) > 0)
+                                ? Number(it.LineTotal)
+                                : this.parseCascadingDiscountUI(qOrd * up, dExpr).net;
+                            calcSub += lt;
+                            return { ...it, _unitPrice: up, _discountExpr: dExpr, _lineTotal: lt };
+                        });
+                        const subtotal = Number(hdrObj.Subtotal || calcSub || 0);
+                        const hdrDiscAmt = Number(hdrObj.HeaderDiscountAmt || 0);
+                        const beforeVat = Number(hdrObj.BeforeVat || Math.max(0, subtotal - hdrDiscAmt));
+                        const vatRate = (hdrObj.VatRate !== undefined && hdrObj.VatRate !== '') ? Number(hdrObj.VatRate) : 7;
+                        const vatAmount = (hdrObj.VatAmount !== undefined && hdrObj.VatAmount !== '')
+                            ? Number(hdrObj.VatAmount)
+                            : Number((beforeVat * vatRate / 100).toFixed(2));
+                        const grandTotal = Number(hdrObj.GrandTotal || (beforeVat + vatAmount));
+
                         return {
                             ...g,
-                            itemCount: items.length,
+                            items: pricedItems,
+                            itemCount: pricedItems.length,
                             activeItemCount: activeItems.length,
                             schedules,
                             totalSchedulesCount: schedules.length,
@@ -10610,7 +10652,11 @@
                             unitLabel,
                             primaryItem,
                             firstSku,
-                            firstTitle
+                            firstTitle,
+                            subtotal,
+                            beforeVat,
+                            vatAmount,
+                            grandTotal
                         };
                     });
 
@@ -13299,57 +13345,136 @@
                         pr = (response.data || []).find(item => item.IncomingId === pr.IncomingId);
                         if (!pr) throw new Error('ไม่พบใบขอซื้อ');
                     } catch (error) { Swal.fire('พิมพ์ไม่สำเร็จ', error.message, 'error'); return; }
-                    const statusLabel = this.normalizePRStatus(pr.Status) === 'PR_APPROVED' ? 'อนุมัติแล้ว (APPROVED)' : (this.normalizePRStatus(pr.Status) === 'PR_REJECTED' ? 'ไม่อนุมัติ (REJECTED)' : 'รออนุมัติ (PENDING)');
-                    const rows = (pr.Items || []).map((it, idx) => ({
-                        no: idx + 1,
-                        sku: this.escapeHtml(it.SKU || '-'),
-                        name: this.escapeHtml(it.ProductName || '-'),
-                        desc: this.escapeHtml(it.Category || '-'),
-                        currentStock: this.formatNumber(it.CurrentStock || 0),
-                        minStock: this.formatNumber(it.MinStock || 0),
-                        reqQty: this.formatNumber(it.RequestedQty || 0),
-                        unit: this.escapeHtml(it.Unit || '-'),
-                        note: this.escapeHtml(it.Note || '-')
-                    }));
 
-                    this.executeEnterpriseDocumentPrint({
-                        orientation: 'portrait',
-                        titleTH: 'ใบขอซื้อสินค้า / วัตถุดิบ',
-                        titleEN: 'PURCHASE REQUISITION (PR)',
-                        docCode: 'JSV-PR-F01',
-                        docNo: pr.PRNo || pr.IncomingId,
-                        txDate: this.formatDateThai(pr.RequestDate),
-                        extraMetaRight: pr.ExpectedDate ? [{ label: 'วันที่ต้องการสินค้า', val: this.formatDateThai(pr.ExpectedDate) }] : [],
-                        docStatus: statusLabel,
-                        refNo: '',
-                        warehouseText: pr.WarehouseName || this.getWarehouseName(pr.WarehouseId),
-                        requesterLabel: 'ผู้ขอซื้อ',
-                        createdBy: pr.Purchaser || pr.CreatedBy,
-                        createdAt: pr.CreatedAt,
-                        reviewedBy: pr.ReviewedName || pr.ReviewedBy || '', reviewedAt: pr.ReviewedAt,
-                        approvedBy: pr.ApprovedName || pr.ApprovedBy || '', approvedAt: pr.ApprovedAt,
-                        approvedByText: pr.ApprovedName || pr.ApprovedBy || 'ยังไม่มีผู้อนุมัติ',
-                        remarkText: pr.Note || '-',
-                        summaryKPIs: [
-                            { label: 'จำนวนรายการที่ขอซื้อ', value: `${pr.ItemCount || rows.length} รายการ`, color: '#1E3A8A' },
-                            { label: 'จำนวนหน่วยขอซื้อรวม', value: `${this.formatNumber(pr.TotalRequestedQty)} หน่วย`, color: '#16A34A' },
-                            { label: 'วันที่ต้องการใช้งาน', value: this.formatDateThai(pr.ExpectedDate), color: '#DC2626' }
-                        ],
-                        columns: [
-                            { key: 'no', label: 'ลำดับ', align: 'center', width: '40px' },
-                            { key: 'sku', label: 'รหัสสินค้า (SKU)', mono: true, bold: true, width: '105px' },
-                            { key: 'name', label: 'ชื่อสินค้า' },
-                            { key: 'reqQty', label: 'จำนวนขอซื้อ', align: 'right', bold: true, width: '85px' },
-                            { key: 'unit', label: 'หน่วย', align: 'center', width: '60px' },
-                            { key: 'note', label: 'หมายเหตุ', width: '125px' }
-                        ],
-                        rows: rows,
-                        footerCells: [
-                            { colspan: 3, text: 'รวมจำนวนที่ขอซื้อทั้งสิ้น', align: 'right' },
-                            { colspan: 1, text: this.formatNumber(pr.TotalRequestedQty), align: 'right' },
-                            { colspan: 2, text: `${rows.length} รายการ`, align: 'left' }
-                        ]
-                    });
+                    const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                    const fmtQty = (v) => {
+                        const n = Number(v || 0);
+                        return Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    };
+                    const stCode = this.normalizePRStatus(pr.Status);
+                    const statusLabel = stCode === 'PR_APPROVED' ? 'อนุมัติแล้ว (APPROVED)' : (stCode === 'PR_REJECTED' ? 'ไม่อนุมัติ (REJECTED)' : 'รออนุมัติ (PENDING)');
+                    const items = pr.Items || [];
+                    const totalQty = Number(pr.TotalRequestedQty || items.reduce((s, it) => s + Number(it.RequestedQty || 0), 0));
+                    const whName = pr.WarehouseName || this.getWarehouseName(pr.WarehouseId) || '-';
+                    const requester = pr.Purchaser || pr.CreatedBy || '-';
+                    const reviewer = pr.ReviewedName || pr.ReviewedBy || '';
+                    const approver = pr.ApprovedName || pr.ApprovedBy || '';
+                    const prNo = pr.PRNo || pr.IncomingId || '-';
+
+                    const rowsHtml = items.map((it, idx) => {
+                        const skuTxt = String(it.SKU || '').trim();
+                        const nameTxt = String(it.ProductName || it.ProductId || '-').trim();
+                        const unitTxt = String(it.Unit || '').trim();
+                        const skuPart = skuTxt ? (`<strong>${esc(skuTxt)}</strong> - `) : '';
+                        return `<tr class="item-row">
+                            <td style="text-align:center;">${idx + 1}</td>
+                            <td class="col-desc">${skuPart}${esc(nameTxt)}</td>
+                            <td style="text-align:right;white-space:nowrap;">${fmtQty(it.RequestedQty || 0)}${unitTxt ? (' ' + esc(unitTxt)) : ''}</td>
+                            <td class="col-note">${esc(it.Note || '-')}</td>
+                        </tr>`;
+                    }).join('');
+                    const emptySpacerRow = `<tr class="spacer-row"><td>&nbsp;</td><td></td><td></td><td></td></tr>`;
+
+                    const win = window.open('', '_blank', 'width=880,height=920');
+                    if (!win) { Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์ใบขอซื้อ (PR)', 'warning'); return; }
+                    win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ใบขอซื้อ ${esc(prNo)}</title>
+                    <style>
+                      @page { size: A4 portrait; margin: 11mm; }
+                      body { font-family: 'TH Sarabun New', 'Sarabun', 'Cordia New', Tahoma, sans-serif; font-size: 15px; line-height: 1.36; color: #000; margin: 14px; }
+                      .no-print { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 10px; padding: 8px 12px; background: #f1f5f9; border-radius: 8px; }
+                      .pr-wrap { max-width: 780px; margin: 0 auto; }
+                      .hdr-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+                      .hdr-brand { display: flex; align-items: flex-start; gap: 12px; }
+                      .hdr-logo { height: 64px; width: auto; object-fit: contain; border-radius: 4px; }
+                      .comp-name { font-size: 21px; font-weight: 700; letter-spacing: 0.2px; }
+                      .pr-title-box { text-align: right; margin-top: 6px; margin-right: 8px; }
+                      .pr-title { font-size: 26px; font-weight: 700; line-height: 1.1; }
+                      .pr-sub { font-size: 13px; color: #334155; letter-spacing: 0.5px; }
+                      .info-grid { display: flex; justify-content: space-between; gap: 14px; margin-bottom: 10px; padding-top: 6px; border-top: 1px solid #000; }
+                      .info-left { width: 56%; }
+                      .info-right { width: 40%; }
+                      .info-row { display: flex; gap: 8px; margin-bottom: 2px; }
+                      .info-lbl { min-width: 105px; font-weight: 700; }
+                      table.pr-tbl { width: 100%; border-collapse: collapse; border: 1px solid #000; table-layout: fixed; }
+                      table.pr-tbl th { border: 1px solid #000; padding: 6px 6px; text-align: center; font-weight: 700; background: #fff; white-space: nowrap; }
+                      table.pr-tbl td { border-left: 1px solid #000; border-right: 1px solid #000; padding: 5px 7px; vertical-align: top; }
+                      table.pr-tbl td.col-desc, table.pr-tbl td.col-note { word-break: break-word; }
+                      table.pr-tbl tr.spacer-row td { height: 300px; }
+                      .sum-box { display: flex; justify-content: space-between; align-items: center; border: 1px solid #000; border-top: 1px solid #000; padding: 8px 12px; }
+                      .sig-box { border: 1px solid #000; border-top: none; padding: 28px 18px 16px; display: flex; justify-content: space-between; gap: 18px; text-align: center; }
+                      .sig-col { flex: 1; }
+                      .sig-name { min-height: 22px; margin-bottom: 12px; font-weight: 600; }
+                      .sig-line { border-top: 1px solid #000; padding-top: 5px; font-weight: 700; }
+                      .sig-date { font-size: 13px; color: #334155; margin-top: 4px; }
+                      @media print { body { margin: 0; } .no-print { display: none !important; } }
+                    </style></head><body>
+                    <div class="no-print">
+                      <button onclick="window.print()" style="padding:6px 16px;font-weight:700;cursor:pointer;font-size:14px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;">🖨️ พิมพ์ใบขอซื้อ (A4)</button>
+                    </div>
+                    <div class="pr-wrap">
+                      <div class="hdr-top">
+                        <div class="hdr-brand">
+                          <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV" class="hdr-logo">
+                          <div>
+                            <div class="comp-name">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div>
+                            <div>2/9 หมู่ 3 ต.มาบไผ่ อ.บ้านบึง จ.ชลบุรี 20170</div>
+                            <div>โทร. 038-206-168, 088-1809449</div>
+                            <div>เลขประจำตัวผู้เสียภาษี 0205563027781 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; สำนักงานใหญ่</div>
+                          </div>
+                        </div>
+                        <div class="pr-title-box">
+                          <div class="pr-title">ใบขอซื้อ</div>
+                          <div class="pr-sub">PURCHASE REQUISITION (PR)</div>
+                        </div>
+                      </div>
+                      <div class="info-grid">
+                        <div class="info-left">
+                          <div class="info-row"><span class="info-lbl">หน่วยงาน / คลัง</span><span>${esc(whName)}</span></div>
+                          <div class="info-row"><span class="info-lbl">ผู้ขอซื้อ</span><span>${esc(requester)}</span></div>
+                          <div class="info-row"><span class="info-lbl">หมายเหตุ</span><span>${esc(pr.Note || '-')}</span></div>
+                        </div>
+                        <div class="info-right">
+                          <div class="info-row"><span class="info-lbl">เลขที่ใบขอซื้อ</span><span><strong>${esc(prNo)}</strong></span></div>
+                          <div class="info-row"><span class="info-lbl">วันที่เอกสาร</span><span>${esc(this.formatDateThai(pr.RequestDate))}</span></div>
+                          <div class="info-row"><span class="info-lbl">วันที่ต้องการสินค้า</span><span><strong>${esc(this.formatDateThai(pr.ExpectedDate))}</strong></span></div>
+                          <div class="info-row"><span class="info-lbl">สถานะเอกสาร</span><span>${esc(statusLabel)}</span></div>
+                        </div>
+                      </div>
+                      <table class="pr-tbl">
+                        <thead>
+                          <tr>
+                            <th style="width:42px;">No.</th>
+                            <th>รหัสสินค้า/รายละเอียด</th>
+                            <th style="width:125px;">จำนวนขอซื้อ</th>
+                            <th style="width:170px;">หมายเหตุ</th>
+                          </tr>
+                        </thead>
+                        <tbody>${rowsHtml}${emptySpacerRow}</tbody>
+                      </table>
+                      <div class="sum-box">
+                        <div><strong>รวมรายการที่ขอซื้อ:</strong> ${items.length} รายการ</div>
+                        <div><strong>รวมจำนวนขอซื้อทั้งสิ้น:</strong> ${fmtQty(totalQty)} หน่วย</div>
+                      </div>
+                      <div class="sig-box">
+                        <div class="sig-col">
+                          <div class="sig-name">${esc(requester)}</div>
+                          <div class="sig-line">ผู้ขอซื้อ</div>
+                          <div class="sig-date">วันที่ ${esc(this.formatDateThai(pr.RequestDate) || '____/____/______')}</div>
+                        </div>
+                        <div class="sig-col">
+                          <div class="sig-name">${esc(reviewer)}</div>
+                          <div class="sig-line">ผู้ตรวจสอบ / หัวหน้าแผนก</div>
+                          <div class="sig-date">วันที่ ${pr.ReviewedAt ? esc(this.formatDateThai(pr.ReviewedAt)) : '____/____/______'}</div>
+                        </div>
+                        <div class="sig-col">
+                          <div class="sig-name">${esc(approver)}</div>
+                          <div class="sig-line">ผู้อนุมัติ</div>
+                          <div class="sig-date">วันที่ ${pr.ApprovedAt ? esc(this.formatDateThai(pr.ApprovedAt)) : '____/____/______'}</div>
+                        </div>
+                      </div>
+                    </div>
+                    </body></html>`);
+                    win.document.close();
                 },
 
                 printPRSummaryStandardReport() {
