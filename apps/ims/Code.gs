@@ -430,6 +430,7 @@ function dispatchAction_(action, payload, ctx) {
       case 'getSourceStockBalance': requirePermission_(ctx,'PRODUCT_VIEW'); return getSourceStockBalance_(payload || {}, ctx);
       case 'getSourceStockBalances': requirePermission_(ctx,'PRODUCT_VIEW'); return getSourceStockBalances_(payload || {}, ctx);
       case 'getDeadStockReport': requirePermission_(ctx,'PRODUCT_VIEW'); return getDeadStockReport_(payload || {}, ctx);
+      case 'getExpressDeadStock': requirePermission_(ctx,'PRODUCT_VIEW'); return getExpressDeadStock_(payload || {}, ctx);
       case 'getCountSheetPage': requirePermission_(ctx,'STOCK_COUNT'); return getCountSheetPage_(payload || {}, ctx);
       case 'checkTransactionStatus': requirePermission_(ctx,'PRODUCT_VIEW'); return checkTransactionStatus_(payload || {}, ctx);
       case 'recoverIncompleteTransfers': requirePermission_(ctx,'USER_MANAGE'); return recoverIncompleteTransfers_(payload || {}, ctx);
@@ -14440,4 +14441,113 @@ function syncExpressSuppliersBatch_(items, sourceTag) {
   } finally {
     lock.releaseLock();
   }
+}
+
+const EXPRESS_DEADSTOCK_HEADERS_ = [
+  'SKU', 'ProductName', 'Category', 'Unit',
+  'OnHandQty', 'UnitCost', 'StockValue',
+  'LastOutDate', 'LastInDate', 'DaysSinceLastOut',
+  'OutQty30d', 'OutQty90d', 'OutQty180d',
+  'AvgMonthlyOut', 'MonthsOfSupply', 'MovementClass', 'SyncedAt'
+];
+
+function syncExpressDeadStockBatch_(items, sourceTag) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = getActiveSs_();
+    let sh = ss.getSheetByName('ExpressDeadStock');
+    if (!sh) {
+      sh = ss.insertSheet('ExpressDeadStock');
+    }
+    const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+    const cleanRows = (items || [])
+      .filter(r => r && String(r.sku || r.SKU || '').trim() && Number(r.onHandQty || r.OnHandQty || 0) > 0)
+      .map(r => [
+        String(r.sku || r.SKU || '').trim(),
+        String(r.productName || r.ProductName || '').trim(),
+        String(r.category || r.Category || 'ทั่วไป').trim(),
+        String(r.unit || r.Unit || 'ชิ้น').trim(),
+        Number(r.onHandQty || r.OnHandQty || 0),
+        Number(r.unitCost || r.UnitCost || 0),
+        Number(r.stockValue || r.StockValue || 0),
+        String(r.lastOutDate || r.LastOutDate || '').slice(0, 10),
+        String(r.lastInDate || r.LastInDate || '').slice(0, 10),
+        Number(r.daysSinceLastOut !== undefined ? r.daysSinceLastOut : (r.DaysSinceLastOut !== undefined ? r.DaysSinceLastOut : 999)),
+        Number(r.outQty30d || r.OutQty30d || 0),
+        Number(r.outQty90d || r.OutQty90d || 0),
+        Number(r.outQty180d || r.OutQty180d || 0),
+        Number(r.avgMonthlyOut || r.AvgMonthlyOut || 0),
+        Number(r.monthsOfSupply !== undefined ? r.monthsOfSupply : (r.MonthsOfSupply !== undefined ? r.MonthsOfSupply : 999)),
+        String(r.movementClass || r.MovementClass || 'ACTIVE').trim(),
+        nowStr
+      ]);
+
+    sh.clearContents();
+    const out = [EXPRESS_DEADSTOCK_HEADERS_].concat(cleanRows);
+    sh.getRange(1, 1, out.length, EXPRESS_DEADSTOCK_HEADERS_.length).setValues(out);
+    logAudit_('EXPRESS-SYNC', 'Sync Express DeadStock', (sourceTag || 'EXPRESS_STCRD_STLOC') + ' (' + cleanRows.length + ' SKUs)');
+    return { saved: cleanRows.length, syncedAt: nowStr };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getExpressDeadStock_(payload, ctx) {
+  const ss = getActiveSs_();
+  const sh = ss.getSheetByName('ExpressDeadStock');
+  if (!sh) {
+    return okResponse_('ยังไม่มีข้อมูล Dead Stock จาก Express', {
+      items: [],
+      summary: { totalSkus: 0, totalValue: 0, dead180Count: 0, dead180Value: 0, dead90Count: 0, dead90Value: 0, slowCount: 0, slowValue: 0, activeCount: 0, activeValue: 0, syncedAt: '' }
+    });
+  }
+  const rows = getSheetData_('ExpressDeadStock');
+  let totalValue = 0, dead180Count = 0, dead180Value = 0, dead90Count = 0, dead90Value = 0, slowCount = 0, slowValue = 0, activeCount = 0, activeValue = 0;
+  let syncedAt = '';
+  const items = rows.map(r => {
+    const val = Number(r.StockValue || 0);
+    const cls = String(r.MovementClass || 'ACTIVE').toUpperCase();
+    totalValue += val;
+    if (cls === 'DEAD_180') { dead180Count++; dead180Value += val; }
+    else if (cls === 'DEAD_90') { dead90Count++; dead90Value += val; }
+    else if (cls === 'SLOW') { slowCount++; slowValue += val; }
+    else { activeCount++; activeValue += val; }
+    if (!syncedAt && r.SyncedAt) syncedAt = String(r.SyncedAt);
+    return {
+      SKU: String(r.SKU || ''),
+      ProductName: String(r.ProductName || ''),
+      Category: String(r.Category || ''),
+      Unit: String(r.Unit || ''),
+      OnHandQty: Number(r.OnHandQty || 0),
+      UnitCost: Number(r.UnitCost || 0),
+      StockValue: val,
+      LastOutDate: String(r.LastOutDate || ''),
+      LastInDate: String(r.LastInDate || ''),
+      DaysSinceLastOut: Number(r.DaysSinceLastOut || 0),
+      OutQty30d: Number(r.OutQty30d || 0),
+      OutQty90d: Number(r.OutQty90d || 0),
+      OutQty180d: Number(r.OutQty180d || 0),
+      AvgMonthlyOut: Number(r.AvgMonthlyOut || 0),
+      MonthsOfSupply: Number(r.MonthsOfSupply || 0),
+      MovementClass: cls
+    };
+  }).sort((a, b) => b.StockValue - a.StockValue);
+
+  return okResponse_('โหลดข้อมูล Dead Stock จาก Express สำเร็จ', {
+    items: items,
+    summary: {
+      totalSkus: items.length,
+      totalValue: Number(totalValue.toFixed(2)),
+      dead180Count: dead180Count,
+      dead180Value: Number(dead180Value.toFixed(2)),
+      dead90Count: dead90Count,
+      dead90Value: Number(dead90Value.toFixed(2)),
+      slowCount: slowCount,
+      slowValue: Number(slowValue.toFixed(2)),
+      activeCount: activeCount,
+      activeValue: Number(activeValue.toFixed(2)),
+      syncedAt: syncedAt
+    }
+  });
 }

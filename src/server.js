@@ -1367,6 +1367,28 @@ app.post('/api/express-sync/suppliers', requireExpressSyncAuth, async (req, res)
   }
 });
 
+// Sync Express Dead Stock / Slow-Moving snapshot (STLOC.DBF + STMAS.DBF + STCRD.DBF) into IMS
+app.post('/api/express-sync/dead-stock', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_STCRD_STLOC').trim() || 'EXPRESS_STCRD_STLOC';
+    let imsSync = null;
+    if (rawItems.length > 0) {
+      const imsEngine = getEngine('ims');
+      if (imsEngine) {
+        imsSync = await imsEngine.runFunction('syncExpressDeadStockBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = imsSync ? Number(imsSync.saved || 0) : 0;
+    await recordSyncAuditLog('/api/express-sync/dead-stock', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/dead-stock', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // Sync STTRN.DBF internal material issues (PD*) into Costing App (with 3-Layer Cost Spike Guardrail)
 app.post('/api/express-sync/material-issues', requireExpressSyncAuth, async (req, res) => {
   const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };

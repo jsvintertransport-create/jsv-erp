@@ -2190,6 +2190,134 @@
                     </div>
                 </div>
 
+                <!-- แท็บสลับแหล่งข้อมูล: Express (ย้อนหลังจริง) vs IMS -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" @click="deadStockSourceTab = 'express'; loadExpressDeadStock(false);"
+                                class="btn fw-semibold px-3"
+                                :class="deadStockSourceTab === 'express' ? 'btn-navy' : 'btn-outline-secondary'">
+                            <i class="fas fa-database me-1"></i>ข้อมูลจริงจาก Express (STLOC + STCRD)
+                            <span class="badge bg-warning text-dark ms-1" x-show="expressDeadStock.summary.totalSkus > 0" x-text="expressDeadStock.summary.totalSkus + ' SKU'"></span>
+                        </button>
+                        <button type="button" @click="deadStockSourceTab = 'ims'"
+                                class="btn fw-semibold px-3"
+                                :class="deadStockSourceTab === 'ims' ? 'btn-navy' : 'btn-outline-secondary'">
+                            <i class="fas fa-warehouse me-1"></i>ข้อมูลจากรายการคลัง IMS
+                        </button>
+                    </div>
+                    <small class="text-muted" x-show="deadStockSourceTab === 'express' && expressDeadStock.summary.syncedAt">
+                        <i class="fas fa-clock me-1"></i>ซิงก์จาก Express ล่าสุด: <strong x-text="expressDeadStock.summary.syncedAt"></strong>
+                    </small>
+                </div>
+
+                <!-- Express Dead Stock / Slow-Moving Panel -->
+                <div x-show="deadStockSourceTab === 'express'" x-cloak>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card jsv-status-card border-left-danger p-3 h-100" role="button"
+                                 @click="expressDeadStock.filterClass = (expressDeadStock.filterClass === 'DEAD_180' ? 'DEAD_ALL' : 'DEAD_180')"
+                                 :class="expressDeadStock.filterClass === 'DEAD_180' ? 'is-active-danger bg-danger bg-opacity-10' : ''">
+                                <div class="small fw-bold text-danger">🔴 Dead Stock ≥ 180 วัน</div>
+                                <h4 class="fw-bold text-danger mb-1 mt-1" x-text="formatNumber(expressDeadStock.summary.dead180Count || 0) + ' SKU'"></h4>
+                                <div class="small fw-semibold text-dark" x-show="canViewValuation()" x-text="'เงินจม: ฿' + Number(expressDeadStock.summary.dead180Value || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card jsv-status-card border-left-warning p-3 h-100" role="button"
+                                 @click="expressDeadStock.filterClass = (expressDeadStock.filterClass === 'DEAD_90' ? 'DEAD_ALL' : 'DEAD_90')"
+                                 :class="expressDeadStock.filterClass === 'DEAD_90' ? 'is-active-warning bg-warning bg-opacity-25' : ''">
+                                <div class="small fw-bold text-dark">🟠 Dead Stock 90–179 วัน</div>
+                                <h4 class="fw-bold text-dark mb-1 mt-1" x-text="formatNumber(expressDeadStock.summary.dead90Count || 0) + ' SKU'"></h4>
+                                <div class="small fw-semibold text-secondary" x-show="canViewValuation()" x-text="'มูลค่า: ฿' + Number(expressDeadStock.summary.dead90Value || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card jsv-status-card border-left-primary p-3 h-100" role="button"
+                                 @click="expressDeadStock.filterClass = (expressDeadStock.filterClass === 'SLOW' ? 'DEAD_ALL' : 'SLOW')"
+                                 :class="expressDeadStock.filterClass === 'SLOW' ? 'is-active bg-primary bg-opacity-10' : ''">
+                                <div class="small fw-bold text-primary">🟡 Slow-Moving (สต็อก ≥ 6 เดือน)</div>
+                                <h4 class="fw-bold text-primary mb-1 mt-1" x-text="formatNumber(expressDeadStock.summary.slowCount || 0) + ' SKU'"></h4>
+                                <div class="small fw-semibold text-secondary" x-show="canViewValuation()" x-text="'มูลค่า: ฿' + Number(expressDeadStock.summary.slowValue || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-xl-3">
+                            <div class="card kpi-card jsv-status-card border-left-success p-3 h-100" role="button"
+                                 @click="expressDeadStock.filterClass = (expressDeadStock.filterClass === 'ACTIVE' ? 'ALL' : 'ACTIVE')"
+                                 :class="expressDeadStock.filterClass === 'ACTIVE' ? 'is-active-success bg-success bg-opacity-10' : ''">
+                                <div class="small fw-bold text-success">🟢 สินค้าหมุนปกติ (Active)</div>
+                                <h4 class="fw-bold text-success mb-1 mt-1" x-text="formatNumber(expressDeadStock.summary.activeCount || 0) + ' SKU'"></h4>
+                                <div class="small fw-semibold text-secondary" x-show="canViewValuation()" x-text="'มูลค่า: ฿' + Number(expressDeadStock.summary.activeValue || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card kpi-card p-3 mb-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" @click="expressDeadStock.filterClass = 'DEAD_ALL'" class="btn" :class="expressDeadStock.filterClass === 'DEAD_ALL' ? 'btn-danger' : 'btn-outline-secondary'">เฉพาะ Dead &amp; Slow</button>
+                                <button type="button" @click="expressDeadStock.filterClass = 'DEAD_180'" class="btn" :class="expressDeadStock.filterClass === 'DEAD_180' ? 'btn-danger' : 'btn-outline-secondary'">≥180 วัน</button>
+                                <button type="button" @click="expressDeadStock.filterClass = 'DEAD_90'" class="btn" :class="expressDeadStock.filterClass === 'DEAD_90' ? 'btn-warning text-dark' : 'btn-outline-secondary'">90–179 วัน</button>
+                                <button type="button" @click="expressDeadStock.filterClass = 'SLOW'" class="btn" :class="expressDeadStock.filterClass === 'SLOW' ? 'btn-primary' : 'btn-outline-secondary'">Slow-Moving</button>
+                                <button type="button" @click="expressDeadStock.filterClass = 'ALL'" class="btn" :class="expressDeadStock.filterClass === 'ALL' ? 'btn-navy' : 'btn-outline-secondary'">ทั้งหมด</button>
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <input type="text" x-model="expressDeadStock.search" class="form-control form-control-sm" style="min-width:220px;" placeholder="🔍 ค้นหา SKU / ชื่อสินค้า...">
+                                <button type="button" @click="loadExpressDeadStock(true)" :disabled="expressDeadStock.loading" class="btn btn-sm btn-outline-primary text-nowrap">
+                                    <i class="fas fa-rotate me-1" :class="expressDeadStock.loading ? 'fa-spin' : ''"></i>รีเฟรช
+                                </button>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered table-hover align-middle small mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:110px;">รหัส SKU</th>
+                                        <th>ชื่อสินค้า</th>
+                                        <th class="text-end" style="width:95px;">คงเหลือ</th>
+                                        <th class="text-end" style="width:95px;" x-show="canViewValuation()">ต้นทุน/หน่วย</th>
+                                        <th class="text-end" style="width:120px;" x-show="canViewValuation()">มูลค่าเงินจม (฿)</th>
+                                        <th class="text-center" style="width:110px;">เบิก/ขายล่าสุด</th>
+                                        <th class="text-end" style="width:85px;">นิ่ง (วัน)</th>
+                                        <th class="text-end" style="width:95px;">ใช้ 180 วัน</th>
+                                        <th class="text-end" style="width:95px;">พอใช้ (เดือน)</th>
+                                        <th class="text-center" style="width:115px;">กลุ่มสถานะ</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr x-show="expressDeadStock.loading">
+                                        <td colspan="10" class="text-center text-primary py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังโหลดข้อมูลจาก Express...</td>
+                                    </tr>
+                                    <tr x-show="!expressDeadStock.loading && expressDeadStock.items.length === 0">
+                                        <td colspan="10" class="text-center text-muted py-4">
+                                            ยังไม่มีข้อมูล Dead Stock จาก Express — กรุณารัน <code>sync_ims_deadstock_readonly.js</code> (หรือ <code>run_all_sync.bat</code>) บนเครื่องบัญชี JSV-ACC
+                                        </td>
+                                    </tr>
+                                    <template x-for="it in getFilteredExpressDeadStock().slice(0, 300)" :key="it.SKU">
+                                        <tr :class="it.MovementClass === 'DEAD_180' ? 'table-danger bg-opacity-25' : (it.MovementClass === 'DEAD_90' ? 'table-warning bg-opacity-25' : '')">
+                                            <td class="font-monospace fw-bold text-navy text-nowrap" x-text="it.SKU"></td>
+                                            <td class="fw-semibold" x-text="it.ProductName"></td>
+                                            <td class="text-end fw-bold text-nowrap" x-text="formatNumber(it.OnHandQty) + ' ' + (it.Unit || '')"></td>
+                                            <td class="text-end text-nowrap" x-show="canViewValuation()" x-text="Number(it.UnitCost || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
+                                            <td class="text-end fw-bold text-danger text-nowrap" x-show="canViewValuation()" x-text="'฿' + Number(it.StockValue || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
+                                            <td class="text-center text-nowrap" x-text="it.LastOutDate ? formatDateThai(it.LastOutDate) : 'ไม่เคยเบิก/ขาย'"></td>
+                                            <td class="text-end fw-bold" :class="it.DaysSinceLastOut >= 180 ? 'text-danger' : (it.DaysSinceLastOut >= 90 ? 'text-warning' : 'text-dark')" x-text="it.DaysSinceLastOut >= 999 ? '999+' : formatNumber(it.DaysSinceLastOut)"></td>
+                                            <td class="text-end text-nowrap" x-text="formatNumber(it.OutQty180d)"></td>
+                                            <td class="text-end fw-semibold text-nowrap" x-text="it.MonthsOfSupply >= 999 ? '∞' : (it.MonthsOfSupply + ' ด.')"></td>
+                                            <td class="text-center text-nowrap">
+                                                <span class="badge"
+                                                      :class="it.MovementClass === 'DEAD_180' ? 'bg-danger' : (it.MovementClass === 'DEAD_90' ? 'bg-warning text-dark' : (it.MovementClass === 'SLOW' ? 'bg-primary' : 'bg-success'))"
+                                                      x-text="it.MovementClass === 'DEAD_180' ? 'Dead ≥180วัน' : (it.MovementClass === 'DEAD_90' ? 'Dead 90-179วัน' : (it.MovementClass === 'SLOW' ? 'Slow-Moving' : 'หมุนปกติ'))"></span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- IMS Native Dead Stock Panel -->
+                <div x-show="deadStockSourceTab === 'ims'" x-cloak>
                 <!-- 4 Cumulative Threshold Cards (15+ / 30+ / 60+ / 90+ days) -->
                 <div class="row g-3 mb-3">
                     <div class="col-6 col-xl-3">
@@ -2359,6 +2487,7 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
                 </div>
             </div>
 
@@ -6369,8 +6498,8 @@
     </div>
 
     <!-- MODAL: SUPPLIER MASTER -->
-    <!-- Modal: คิวรายละเอียด PO & แผนทยอยส่ง (Pop-up Modal) -->
-    <div class="modal fade no-print" id="incomingPoQueueModal" tabindex="-1" aria-hidden="true">
+    <!-- Modal: คิวรายละเอียด PO & แผนทยอยส่ง (Pop-up Modal — z-index สูงกว่า Supplier 360° เพื่อให้กด 'ดูคิว' แล้วเด้งทับด้านหน้าได้) -->
+    <div class="modal fade no-print" id="incomingPoQueueModal" tabindex="-1" aria-hidden="true" style="z-index: 1068;">
         <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content border-0 shadow-lg" x-data="{}" x-show="getActiveIncomingPoModalData()">
                 <template x-if="getActiveIncomingPoModalData()">
@@ -8117,6 +8246,16 @@
                 readNotifIds: [],
 
                 deadStockDays: 30,
+                deadStockSourceTab: 'express',
+                expressDeadStock: {
+                    loading: false,
+                    loaded: false,
+                    error: '',
+                    items: [],
+                    summary: { totalSkus: 0, totalValue: 0, dead180Count: 0, dead180Value: 0, dead90Count: 0, dead90Value: 0, slowCount: 0, slowValue: 0, activeCount: 0, activeValue: 0, syncedAt: '' },
+                    filterClass: 'DEAD_ALL',
+                    search: ''
+                },
                 filterWarehouse: '',
                 filterLowStockOnly: false,
                 searchQuery: '',
@@ -9736,7 +9875,39 @@
                     }
                 },
 
+                async loadExpressDeadStock(force = false) {
+                    if (!force && this.expressDeadStock.loaded && this.expressDeadStock.items.length > 0) return;
+                    this.expressDeadStock.loading = true;
+                    this.expressDeadStock.error = '';
+                    try {
+                        const res = await apiClient.request('getExpressDeadStock', {}, false);
+                        const d = (res && res.data) || {};
+                        this.expressDeadStock.items = Array.isArray(d.items) ? d.items : [];
+                        if (d.summary) this.expressDeadStock.summary = d.summary;
+                        this.expressDeadStock.loaded = true;
+                    } catch (e) {
+                        this.expressDeadStock.error = (e && e.message) || 'โหลดข้อมูล Dead Stock จาก Express ไม่สำเร็จ';
+                    } finally {
+                        this.expressDeadStock.loading = false;
+                    }
+                },
+
+                getFilteredExpressDeadStock() {
+                    const f = String(this.expressDeadStock.filterClass || 'DEAD_ALL');
+                    const q = String(this.expressDeadStock.search || '').trim().toLowerCase();
+                    return (this.expressDeadStock.items || []).filter(it => {
+                        if (f === 'DEAD_ALL' && !['DEAD_180', 'DEAD_90', 'SLOW'].includes(it.MovementClass)) return false;
+                        else if (f !== 'ALL' && f !== 'DEAD_ALL' && it.MovementClass !== f) return false;
+                        if (q) {
+                            const hay = `${it.SKU} ${it.ProductName} ${it.Category}`.toLowerCase();
+                            if (!hay.includes(q)) return false;
+                        }
+                        return true;
+                    });
+                },
+
                 async loadDeadStockReport(force = false) {
+                    this.loadExpressDeadStock(force);
                     if (!force && this.deadStockState._loadedAt && (Date.now() - this.deadStockState._loadedAt) < 60000 && this.deadStockState.loaded) {
                         this.syncDeadStockCompatList();
                         return;
