@@ -272,7 +272,9 @@ function apiCall(action, payload, sessionToken) {
         });
         break;
       case 'getCustomer360Tab':
-        requirePermission_(user, 'SALES_ORDER', 'VIEW');
+        if (String((user && user.RoleCode) || '').toUpperCase() !== 'ACCOUNTING') {
+          requirePermission_(user, 'SALES_ORDER', 'VIEW');
+        }
         data = getCustomer360Tab_(user, payload || {});
         break;
       case 'addCustomerNote':
@@ -400,11 +402,11 @@ function apiCall(action, payload, sessionToken) {
         data = copySalesTargetsFromPrevMonth_(user, payload || {});
         break;
       case 'saveCustomerBillingSchedule':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES', 'ACCOUNTING']);
         data = saveCustomerBillingSchedule_(user, payload || {});
         break;
       case 'getArCashflowDashboard':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'ACCOUNTING']);
         data = getArCashflowDashboard_(user, payload || {});
         break;
       case 'sendArCashflowDigestNow':
@@ -412,19 +414,19 @@ function apiCall(action, payload, sessionToken) {
         data = sendArCashflowDigestNow_(user, payload || {});
         break;
       case 'submitArPaymentClaim':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES', 'ACCOUNTING']);
         data = submitArPaymentClaim_(user, payload || {});
         break;
       case 'cancelArPaymentClaim':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES', 'ACCOUNTING']);
         data = cancelArPaymentClaim_(user, payload || {});
         break;
       case 'saveCustomerAnnualSchedule':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'SALES', 'ACCOUNTING']);
         data = saveCustomerAnnualSchedule_(user, payload || {});
         break;
       case 'saveInvoiceConfirmedPayDates':
-        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'ACCOUNTING']);
         data = saveInvoiceConfirmedPayDates_(user, payload || {});
         break;
       case 'getSalesOrders':
@@ -15389,9 +15391,11 @@ function computeArCashflowCore_(user, params) {
     }
   } catch (_eBn) {}
 
+  const isAccounting = String((user && user.RoleCode) || '').toUpperCase() === 'ACCOUNTING';
   return {
     asOfDate: todayIso,
-    canSendDigest: !restrictToSales,
+    canSendDigest: !restrictToSales && !isAccounting,
+    hideExecutiveCards: isAccounting,
     kpi: {
       totalOutstanding: Number(totalOutstanding.toFixed(2)),
       overdueAmount: Number(overdueAmount.toFixed(2)),
@@ -15751,7 +15755,7 @@ function saveCustomerAnnualSchedule_(user, payload) {
 }
 
 function saveInvoiceConfirmedPayDates_(user, payload) {
-  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR']);
+  requireRole_(user, ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'ACCOUNTING']);
   const custId = String((payload && payload.customerId) || '').trim();
   const invNos = Array.isArray(payload && payload.invoiceNumbers) ? payload.invoiceNumbers.map(x => String(x || '').trim()).filter(Boolean) : [];
   const confirmedPayDate = String((payload && payload.confirmedPayDate) || '').trim().slice(0, 10);

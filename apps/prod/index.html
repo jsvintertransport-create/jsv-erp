@@ -949,7 +949,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <a class="nav-link" data-view="sales" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales')"><i class="bi bi-cart-check"></i><span class="nav-label">รับคำสั่งซื้อ (SO)</span> <span id="sbBadge-sales" class="badge rounded-pill bg-warning text-dark ms-auto sb-badge d-none">0</span></a>
 <a class="nav-link" data-view="sample" data-group="Sales &amp; Sample" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('sample')"><i class="bi bi-gift"></i><span class="nav-label">ขออนุมัติตัวอย่าง</span></a>
 <a class="nav-link" data-view="my_customers" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_customers')"><i class="bi bi-building-check"></i><span class="nav-label">ลูกค้าของฉัน</span></a>
-<a class="nav-link" data-view="ar_cashflow" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR" onclick="switchView('ar_cashflow')"><i class="bi bi-calendar2-check-fill"></i><span class="nav-label">AR &amp; แผนรับเงิน (Cashflow)</span></a>
+<a class="nav-link" data-view="ar_cashflow" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,ACCOUNTING" onclick="switchView('ar_cashflow')"><i class="bi bi-calendar2-check-fill"></i><span class="nav-label">AR &amp; แผนรับเงิน (Cashflow)</span></a>
 <a class="nav-link" data-view="my_items" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('my_items')"><i class="bi bi-box-seam"></i><span class="nav-label">ItemDetails ของฉัน</span></a>
 <div class="nav-group-label grp-mes">PRODUCTION MES</div>
 <a class="nav-link" data-view="planning" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('planning')"><i class="bi bi-calendar2-week"></i><span class="nav-label">1. วางแผน &amp; ใบสั่งผลิต (JOB)</span> <span id="sbBadge-planning" class="badge rounded-pill bg-info text-dark ms-auto sb-badge d-none">0</span></a>
@@ -4234,6 +4234,7 @@ return rolesAttr.split(',').map(r => r.trim().toUpperCase()).includes(role);
 }
 function getDefaultViewForRole(roleCode) {
 const role = String(roleCode || '').toUpperCase();
+if (role === 'ACCOUNTING') return 'ar_cashflow';
 if (role === 'SALES') return 'sales_dash';
 if (role === 'PLANNER' || role === 'PURCHASING') return 'planning';
 if (isRoleAllowedForView('dashboard', role)) return 'dashboard';
@@ -6140,6 +6141,17 @@ const localCust = (_MY_CUST_ALL || []).find(c => String(c.CustomerID) === cid) |
 if (!_CUST360_CACHE[cid]) _CUST360_CACHE[cid] = { header: localCust || null, tabs: {} };
 if (_CUST360_CACHE[cid].header) renderCustomer360StickyHeader_(_CUST360_CACHE[cid].header);
 
+const isAccRole = CURRENT_USER && String(CURRENT_USER.RoleCode || '').toUpperCase() === 'ACCOUNTING';
+if (isAccRole && !['AR', 'INFO'].includes(_CUST360_ACTIVE_TAB)) _CUST360_ACTIVE_TAB = 'AR';
+const modalEl = document.getElementById('modalCustomer360');
+if (modalEl) {
+  modalEl.querySelectorAll('button[onclick*="c360QuickCreate"]').forEach(b => b.classList.toggle('d-none', Boolean(isAccRole)));
+  modalEl.querySelectorAll('#c360TabNav [data-tab]').forEach(t => {
+    const k = String(t.getAttribute('data-tab') || '').toUpperCase();
+    const li = t.closest('li') || t;
+    li.classList.toggle('d-none', Boolean(isAccRole && !['INFO', 'AR'].includes(k)));
+  });
+}
 openFormModal('modalCustomer360');
 await switchCustomer360Tab(_CUST360_ACTIVE_TAB, false);
 }
@@ -6412,7 +6424,7 @@ const syncBanner = data && data.arSourcedFromExpress
 
 const curUserRole = String((CURRENT_USER && CURRENT_USER.RoleCode) || '').toUpperCase();
 const curUserName = String((CURRENT_USER && CURRENT_USER.Username) || '').toLowerCase();
-const isMgrRole = ['ADMIN', 'EXECUTIVE', 'SALES_MGR'].includes(curUserRole);
+const isMgrRole = ['ADMIN', 'EXECUTIVE', 'SALES_MGR', 'ACCOUNTING'].includes(curUserRole);
 const unclaimedInvs = invs.filter(i => !i.PendingClaim);
 const invRows = invs.map(i => {
 const cl = i.PendingClaim || null;
@@ -7409,8 +7421,13 @@ setT('arCfKpiNext30', formatThb(k.dueNext30DaysAmount || 0, 2));
 setT('arCfKpiBillSoonSub', `วางบิล 7 วัน: ${Number(k.billingSoonCount || 0)} ราย · ออกใบวางบิลแล้ว ${Number(k.billedInvCount || 0)}/${Number(k.openInvoiceCount || 0)} บิล`);
 setT('arCfBillingNoteCnt', Number(k.billingNoteCount || 0).toLocaleString());
 setT('arCfAsOfLabel', res && res.asOfDate ? ('ณ ' + fmtDateTH(res.asOfDate)) : '');
+const hideExecCards = Boolean((res && res.hideExecutiveCards) || (CURRENT_USER && String(CURRENT_USER.RoleCode || '').toUpperCase() === 'ACCOUNTING'));
+const kpiRowEl = document.getElementById('arCfKpiRow');
+if (kpiRowEl) kpiRowEl.classList.toggle('d-none', hideExecCards);
+const wkCardEl = document.getElementById('arCfWeeklyGrid') && document.getElementById('arCfWeeklyGrid').closest('.card-jsv');
+if (wkCardEl) wkCardEl.classList.toggle('d-none', hideExecCards);
 const btnDigest = document.getElementById('btnSendArDigest');
-if (btnDigest) btnDigest.classList.toggle('d-none', !(res && res.canSendDigest));
+if (btnDigest) btnDigest.classList.toggle('d-none', hideExecCards || !(res && res.canSendDigest));
 
 const wkEl = document.getElementById('arCfWeeklyGrid');
 if (wkEl) {
