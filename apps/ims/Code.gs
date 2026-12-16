@@ -2850,16 +2850,23 @@ function getIncomingPayloadBundle_() {
   const planHeaderIds = {};
   planHeaders.forEach(h => { planHeaderIds[String(h.IncomingId)] = true; });
   const planItems = rawItems.filter(it => planHeaderIds[String(it.IncomingId)]);
+  let planSchedules = [];
+  try {
+    planSchedules = (getSheetData_('IncomingSchedules') || [])
+      .filter(s => planHeaderIds[String(s.IncomingId)])
+      .sort((a, b) => Number(a.RoundNo || 0) - Number(b.RoundNo || 0));
+  } catch (_eSch) { planSchedules = []; }
   return {
     incomingHeaders: planHeaders.map(h => Object.assign({}, h, { DueStatus: computeIncomingDueStatus_(h.ExpectedDate, h.BaseStatus) })),
     incomingItems: planItems.map(it => Object.assign({}, it, { DueStatus: computeIncomingDueStatus_(it.ExpectedDate, it.BaseStatus) })),
-    incomingReceipts: getSheetData_('IncomingReceipts')
+    incomingReceipts: getSheetData_('IncomingReceipts'),
+    incomingSchedules: planSchedules
   };
 }
 
 function getIncomingPlansData_(payload, ctx) {
   const force = payload && payload.force === true;
-  const cacheKey = 'JSV_INC_V1_' + getHotCacheVersion_();
+  const cacheKey = 'JSV_INC_V2_' + getHotCacheVersion_();
   if (!force) {
     const cached = getChunkedScriptCache_(cacheKey);
     if (cached) {
@@ -2893,6 +2900,7 @@ function getIncomingPlansData_(payload, ctx) {
     incomingHeaders: bundle.incomingHeaders,
     incomingItems: bundle.incomingItems,
     incomingReceipts: bundle.incomingReceipts,
+    incomingSchedules: bundle.incomingSchedules || [],
     suppliers: suppliers,
     warehouses: warehouses,
     productLookup: productLookup
@@ -3234,9 +3242,36 @@ function receiveIncomingItem_(payload,ctx) {
     const allItems=getSheetData_('IncomingItems').filter(it=>String(it.IncomingId)===incomingId);
     const allCompleted=allItems.every(it=>Number(it.RemainingQty||0)===0);
     const headerStatus=allCompleted?'Completed':'Partial';
+
+    // If receiving against a specific split-delivery round (ScheduleId), update that round automatically
+    let nextExpectedDate = header.ExpectedDate;
+    const scheduleId = String(payload.ScheduleId || payload.scheduleId || '').trim();
+    if (scheduleId) {
+      try {
+        const allSch = getSheetData_('IncomingSchedules').filter(s => String(s.IncomingId) === incomingId);
+        const targetSch = allSch.find(s => String(s.ScheduleId) === scheduleId);
+        if (targetSch) {
+          const newSchRcv = Number(targetSch.ReceivedQty || 0) + qty;
+          const schQty = Number(targetSch.ScheduledQty || 0);
+          const newSchStatus = newSchRcv >= schQty ? 'Completed' : 'Partial';
+          const nowStrSch = Utilities.formatDate(now, 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+          updateSheetData_('IncomingSchedules', 'ScheduleId', scheduleId, {
+            ReceivedQty: newSchRcv,
+            Status: newSchStatus,
+            UpdatedAt: nowStrSch
+          });
+          const updatedAll = allSch.map(s => String(s.ScheduleId) === scheduleId ? Object.assign({}, s, { ReceivedQty: newSchRcv, Status: newSchStatus }) : s)
+            .sort((a, b) => Number(a.RoundNo || 0) - Number(b.RoundNo || 0));
+          const nextOpen = updatedAll.find(s => String(s.Status) !== 'Completed');
+          if (nextOpen && nextOpen.ScheduledDate) nextExpectedDate = String(nextOpen.ScheduledDate).slice(0, 10);
+        }
+      } catch (_eSchUpd) {}
+    }
+
     updateSheetData_('IncomingHeaders','IncomingId',incomingId,{
       BaseStatus:headerStatus,
-      DueStatus:computeIncomingDueStatus_(header.ExpectedDate,headerStatus),
+      ExpectedDate:nextExpectedDate,
+      DueStatus:computeIncomingDueStatus_(nextExpectedDate,headerStatus),
       UpdatedBy:ctx.user.EmpId,
       UpdatedAt:now
     });
@@ -14307,6 +14342,7 @@ function saveIncomingSchedules_(payload, ctx) {
       const nextOpen = saved.find(s => s.Status !== 'Completed') || saved[0];
       updateSheetData_('IncomingHeaders', 'IncomingId', incId, { ExpectedDate: nextOpen.ScheduledDate, UpdatedAt: nowStr });
     }
+    try { if (typeof bumpHotCacheVersion_ === 'function') bumpHotCacheVersion_(); } catch (_eCache) {}
     logAudit_(ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM', 'Save PO Split Schedules', (hdr.PONo || incId) + ' (' + saved.length + ' rounds)');
     return okResponse_('บันทึกแผนทยอยส่งเป็นรอบเรียบร้อย (' + saved.length + ' รอบ)', { schedules: saved });
   } finally {
