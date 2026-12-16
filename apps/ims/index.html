@@ -6264,6 +6264,11 @@
                             </div>
                             <div class="d-flex align-items-center gap-2">
                                 <button type="button"
+                                        @click="openSupplierDeliveryPlanCard(getActiveIncomingPoModalData().IncomingId)"
+                                        class="btn btn-sm btn-warning text-dark fw-bold">
+                                    <i class="fas fa-camera me-1"></i>แคปส่งซัพพลายเออร์
+                                </button>
+                                <button type="button"
                                         x-show="hasRole('Manager', 'Admin', 'Purchasing')"
                                         @click="printStandalonePO(getActiveIncomingPoModalData().IncomingId)"
                                         class="btn btn-sm btn-outline-light fw-semibold">
@@ -10296,7 +10301,7 @@
                 },
 
                 getDueStatusLabel(due) {
-                    const map = { Overdue: 'เลยกำหนด!', DueToday: 'เข้าวันนี้', Upcoming: 'ตามแผน', Completed: 'รับครบแล้ว', Cancelled: 'ยกเลิก' };
+                    const map = { Overdue: 'เลยกำหนด!', DueToday: 'เข้าวันนี้', Upcoming: 'ตามแผน', OnTime: 'ตามแผน', Completed: 'รับครบแล้ว', Cancelled: 'ยกเลิก' };
                     return map[due] || due || 'ตามแผน';
                 },
 
@@ -15265,6 +15270,147 @@
                     }
                 },
 
+                async openSupplierDeliveryPlanCard(incomingId) {
+                    const po = this.getGroupedIncomingPOs(true).find(g => String(g.IncomingId) === String(incomingId));
+                    if (!po) { Swal.fire('ไม่พบข้อมูล PO', '', 'warning'); return; }
+                    const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                    const fmtQty = (v) => {
+                        const n = Number(v || 0);
+                        return Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    };
+                    const schedules = po.schedules || [];
+                    const unitTxt = po.unitLabel || '';
+
+                    const itemsHtml = (po.items || []).map((it, idx) => {
+                        const sku = this.getProductSku(it.ProductId);
+                        const title = this.getProductTitle(it.ProductId);
+                        const qty = Number(it.POOrderedQty || it.ScheduledQty || 0);
+                        const u = String(it.Unit || '').trim();
+                        return `<tr>
+                            <td style="text-align:center;color:#64748b;">${idx + 1}</td>
+                            <td style="font-family:monospace;font-weight:700;color:#0f172a;white-space:nowrap;">${esc(sku)}</td>
+                            <td style="font-weight:600;color:#0f172a;">${esc(title)}</td>
+                            <td style="text-align:right;font-weight:700;white-space:nowrap;">${fmtQty(qty)}${u ? (' ' + esc(u)) : ''}</td>
+                        </tr>`;
+                    }).join('');
+
+                    const schedRowsHtml = schedules.length
+                        ? schedules.map(s => {
+                            const done = s.Status === 'Completed' || Number(s.RemainingQty || 0) <= 0;
+                            const partial = !done && Number(s.ReceivedQty || 0) > 0;
+                            const stBadge = done
+                                ? '<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">ส่งครบแล้ว</span>'
+                                : (partial
+                                    ? '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">ส่งแล้วบางส่วน</span>'
+                                    : '<span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">รอจัดส่ง</span>');
+                            return `<tr style="${done ? 'background:#f0fdf4;' : ''}">
+                                <td style="text-align:center;font-weight:800;color:#1e3a8a;white-space:nowrap;">รอบที่ ${s.RoundNo}</td>
+                                <td style="text-align:center;font-weight:800;font-size:16px;color:#0f172a;white-space:nowrap;">${esc(this.formatDateThai(s.ScheduledDate))}</td>
+                                <td style="text-align:right;font-weight:800;font-size:16px;color:#0f172a;white-space:nowrap;">${fmtQty(s.ScheduledQty)}${unitTxt && unitTxt !== 'รายการ' ? (' ' + esc(unitTxt)) : ''}</td>
+                                <td style="text-align:center;white-space:nowrap;">${stBadge}</td>
+                                <td style="color:#475569;">${esc(s.Note || '-')}</td>
+                            </tr>`;
+                        }).join('')
+                        : `<tr>
+                            <td style="text-align:center;font-weight:800;color:#1e3a8a;">ส่งครั้งเดียว</td>
+                            <td style="text-align:center;font-weight:800;font-size:16px;color:#0f172a;">${esc(this.formatDateThai(po.ExpectedDate))}</td>
+                            <td style="text-align:right;font-weight:800;font-size:16px;color:#0f172a;">${fmtQty(po.totalScheduledQty)}${unitTxt && unitTxt !== 'รายการ' ? (' ' + esc(unitTxt)) : ''}</td>
+                            <td style="text-align:center;"><span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">รอจัดส่ง</span></td>
+                            <td style="color:#475569;">ตามกำหนดในใบสั่งซื้อ</td>
+                        </tr>`;
+
+                    const win = window.open('', '_blank', 'width=760,height=860');
+                    if (!win) { Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อเปิดใบแจ้งแผนส่งสินค้า', 'warning'); return; }
+                    win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>แผนกำหนดส่งสินค้า ${esc(po.PONo)}</title>
+                    <style>
+                      @page { size: A4 portrait; margin: 10mm; }
+                      * { box-sizing: border-box; }
+                      body { font-family: 'Sarabun', 'TH Sarabun New', Tahoma, sans-serif; background: #e2e8f0; color: #0f172a; margin: 0; padding: 18px 12px; }
+                      .bar { max-width: 660px; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+                      .bar button { background: #facc15; color: #0f172a; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; }
+                      .card { max-width: 660px; margin: 0 auto; background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 28px rgba(15,23,42,.12); border: 1px solid #cbd5e1; }
+                      .head { background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+                      .head-left { display: flex; align-items: center; gap: 12px; }
+                      .head img { height: 48px; background: #fff; padding: 4px; border-radius: 8px; }
+                      .badge-title { background: #facc15; color: #0f172a; font-weight: 800; font-size: 14px; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+                      .body { padding: 18px 20px; }
+                      .meta { display: grid; grid-template-columns: 1fr auto; gap: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+                      .meta-lbl { font-size: 12px; color: #64748b; }
+                      .meta-val { font-size: 15px; font-weight: 700; color: #0f172a; }
+                      .po-num { font-family: monospace; font-size: 18px; font-weight: 800; color: #1e3a8a; }
+                      .sec-title { font-size: 14px; font-weight: 800; color: #1e3a8a; margin: 14px 0 8px; display: flex; align-items: center; gap: 6px; }
+                      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+                      th { background: #eff6ff; color: #1e3a8a; font-weight: 700; padding: 8px 10px; border: 1px solid #bfdbfe; }
+                      td { padding: 9px 10px; border: 1px solid #e2e8f0; vertical-align: middle; }
+                      .foot { margin-top: 16px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #78350f; line-height: 1.55; }
+                      @media print { body { background: #fff; padding: 0; } .bar { display: none !important; } .card { box-shadow: none; border: 1px solid #cbd5e1; } }
+                    </style></head><body>
+                      <div class="bar">
+                        <span>📸 แคปกรอบสีขาวด้านล่างส่ง LINE ให้ซัพพลายเออร์ได้ทันที</span>
+                        <button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button>
+                      </div>
+                      <div class="card">
+                        <div class="head">
+                          <div class="head-left">
+                            <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV">
+                            <div>
+                              <div style="font-size:17px;font-weight:800;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div>
+                              <div style="font-size:12px;opacity:.85;">JSV INTERPRODUCTS CO., LTD. · โทร. 038-206-168, 088-1809449</div>
+                            </div>
+                          </div>
+                          <div class="badge-title">แผนกำหนดส่งสินค้า</div>
+                        </div>
+                        <div class="body">
+                          <div class="meta">
+                            <div>
+                              <div class="meta-lbl">เรียน ผู้จำหน่าย (Supplier)</div>
+                              <div class="meta-val">${esc(po.SupplierName)}</div>
+                            </div>
+                            <div style="text-align:right;">
+                              <div class="meta-lbl">เลขที่ใบสั่งซื้อ (PO No.)</div>
+                              <div class="po-num">${esc(po.PONo)}</div>
+                              ${po.PODate ? `<div style="font-size:12px;color:#64748b;">วันที่ PO: ${esc(this.formatDateThai(po.PODate))}</div>` : ''}
+                            </div>
+                          </div>
+
+                          <div class="sec-title">📦 รายการสินค้าที่สั่งซื้อ (${po.itemCount} รายการ)</div>
+                          <table>
+                            <thead>
+                              <tr>
+                                <th style="width:42px;text-align:center;">#</th>
+                                <th style="width:110px;text-align:left;">รหัสสินค้า</th>
+                                <th style="text-align:left;">รายการสินค้า</th>
+                                <th style="width:120px;text-align:right;">จำนวนสั่งรวม</th>
+                              </tr>
+                            </thead>
+                            <tbody>${itemsHtml}</tbody>
+                          </table>
+
+                          <div class="sec-title">🚚 ตารางกำหนดวันส่งสินค้า (${schedules.length > 0 ? schedules.length + ' รอบ' : 'ส่งครั้งเดียว'})</div>
+                          <table>
+                            <thead>
+                              <tr>
+                                <th style="width:86px;text-align:center;">รอบที่</th>
+                                <th style="width:135px;text-align:center;">วันนัดส่งสินค้า</th>
+                                <th style="width:135px;text-align:right;">จำนวนส่ง</th>
+                                <th style="width:110px;text-align:center;">สถานะ</th>
+                                <th style="text-align:left;">หมายเหตุ</th>
+                              </tr>
+                            </thead>
+                            <tbody>${schedRowsHtml}</tbody>
+                          </table>
+
+                          <div class="foot">
+                            <div><strong>🕒 เวลาเปิดรับสินค้า:</strong> 08.10–12.00 น. และ 13.10–17.00 น.</div>
+                            <div><strong>📍 สถานที่จัดส่ง:</strong> 2/9 หมู่ 3 ต.มาบไผ่ อ.บ้านบึง จ.ชลบุรี 20170</div>
+                            <div><strong>📄 หมายเหตุ:</strong> กรุณาแนบใบสั่งซื้อ (PO) ทุกครั้งที่จัดส่งสินค้า (หากมีการเปลี่ยนแปลงวันส่ง กรุณาแจ้งล่วงหน้า)</div>
+                          </div>
+                        </div>
+                      </div>
+                    </body></html>`);
+                    win.document.close();
+                },
+
                 async printStandalonePO(incomingId, preloaded) {
                     const hdr = (preloaded && preloaded.header) || (this.incomingHeaders || []).find(h => String(h.IncomingId) === String(incomingId));
                     const items = (preloaded && preloaded.items) || (this.incomingItems || []).filter(i => String(i.IncomingId) === String(incomingId));
@@ -15287,7 +15433,7 @@
                     const hasAnyDiscount = items.some(it => String(it.DiscountExpr || '').trim() !== '');
                     let subCalc = 0;
                     const rowsHtml = items.map((it, idx) => {
-                        const prod = (this.products || []).find(p => String(p.ProductId) === String(it.ProductId)) || {};
+                        const prod = this.getProductObj(it.ProductId) || (this.products || []).find(p => String(p.ProductId) === String(it.ProductId)) || {};
                         const qty = Number(it.POOrderedQty || it.ScheduledQty || 0);
                         const up = Number(it.UnitPrice || prod.UnitCost || 0);
                         const dExpr = String(it.DiscountExpr || '').trim();
@@ -15295,10 +15441,12 @@
                         const netUp = qty > 0 ? (lineTot / qty) : up;
                         const unitTxt = String(it.Unit || prod.Unit || '').trim();
                         subCalc += lineTot;
-                        const skuPart = prod.SKU ? (esc(prod.SKU) + '- ') : '';
+                        const skuTxt = String(prod.SKU || it.SKU || '').trim();
+                        const nameTxt = String(prod.Name || it.ProductName || it.ProductId || '').trim();
+                        const skuPart = skuTxt ? (`<strong>${esc(skuTxt)}</strong> - `) : '';
                         return `<tr class="item-row">
                             <td style="text-align:center;">${idx + 1}</td>
-                            <td class="col-desc">${skuPart}${esc(prod.Name || it.ProductId)}</td>
+                            <td class="col-desc">${skuPart}${esc(nameTxt)}</td>
                             <td style="text-align:right;white-space:nowrap;">${fmtQty(qty)}${unitTxt ? (' ' + esc(unitTxt)) : ''}</td>
                             <td style="text-align:right;white-space:nowrap;" class="col-up" data-gross="${fmt2(up)}" data-net="${fmt2(netUp)}">${fmt2(up)}</td>
                             <td style="text-align:center;white-space:nowrap;" class="col-disc">${esc(dExpr || '-')}</td>
