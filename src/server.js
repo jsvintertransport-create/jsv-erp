@@ -1018,8 +1018,9 @@ async function requireExpressSyncAuth(req, res, next) {
     let hmacVerified = false;
     if (requireHmac || sig) {
       const ts = Number(tsStr);
-      if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > 300000) {
-        await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'INVALID_TS', 'Sync timestamp missing or expired (>5m)', Date.now() - startMs);
+      const maxSkewMs = Math.max(300000, Number(process.env.EXPRESS_SYNC_MAX_SKEW_MS || 1800000));
+      if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > maxSkewMs) {
+        await recordSyncAuditLog(routeName, clientIp, 0, 0, false, 'INVALID_TS', 'Sync timestamp missing or expired (>30m)', Date.now() - startMs);
         return res.status(401).json({ ok: false, error: 'Sync signature timestamp expired or invalid' });
       }
       const rawText = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {});
@@ -1318,6 +1319,28 @@ app.post('/api/express-sync/ap-receipts', requireExpressSyncAuth, async (req, re
     res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
   } catch (err) {
     await recordSyncAuditLog('/api/express-sync/ap-receipts', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// 8E2. EXPRESS APMAS.DBF SUPPLIERS MASTER SYNC (Route 2: Populates IMS `Suppliers` with Address, Phone, TaxId, CreditDays)
+app.post('/api/express-sync/suppliers', requireExpressSyncAuth, async (req, res) => {
+  const { ip, hmacVerified, startMs } = req.syncAuthMeta || { ip: getClientIp(req), hmacVerified: false, startMs: Date.now() };
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  try {
+    const sourceTag = String((req.body && req.body.source) || 'EXPRESS_APMAS_DBF').trim() || 'EXPRESS_APMAS_DBF';
+    let imsSync = null;
+    if (rawItems.length > 0) {
+      const imsEngine = getEngine('ims');
+      if (imsEngine) {
+        imsSync = await imsEngine.runFunction('syncExpressSuppliersBatch_', [rawItems, sourceTag]);
+      }
+    }
+    const applied = imsSync ? Number((imsSync.inserted || 0) + (imsSync.updated || 0)) : 0;
+    await recordSyncAuditLog('/api/express-sync/suppliers', ip, rawItems.length, applied, hmacVerified, 'SUCCESS', null, Date.now() - startMs);
+    res.json({ ok: true, received: rawItems.length, hmacVerified, imsSync });
+  } catch (err) {
+    await recordSyncAuditLog('/api/express-sync/suppliers', ip, rawItems.length, 0, hmacVerified, 'ERROR', err.message, Date.now() - startMs);
     res.status(500).json({ ok: false, error: err.message });
   }
 });

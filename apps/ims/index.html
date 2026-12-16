@@ -14270,7 +14270,7 @@
                     const sups = this.suppliers || [];
                     const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
                     const prodOpts = prods.map(p => `<option value="${esc(p.ProductId)}" data-unit="${esc(p.Unit || 'ชิ้น')}" data-cost="${Number(p.UnitCost || 0)}" data-pack="${Number(p.PackSize || 0)}">${esc(p.SKU)} — ${esc(p.Name)} (${esc(p.Unit || '')})</option>`).join('');
-                    const supOpts = `<option value="">-- พิมพ์ชื่อผู้จำหน่ายเอง หรือเลือกจากรายการ --</option>` + sups.map(s => `<option value="${esc(s.SupplierId)}" data-name="${esc(s.SupplierName)}" data-addr="${esc(s.Address || '')}">${esc(s.SupplierCode || '')} ${esc(s.SupplierName)}</option>`).join('');
+                    const supOpts = `<option value="">-- พิมพ์ชื่อผู้จำหน่ายเอง หรือเลือกจากรายการ --</option>` + sups.map(s => `<option value="${esc(s.SupplierId)}" data-code="${esc(s.SupplierCode || '')}" data-name="${esc(s.SupplierName)}" data-addr="${esc(s.Address || '')}" data-phone="${esc(s.Phone || '')}" data-credit="${Number(s.CreditDays || 30)}">${esc(s.SupplierCode || '')} ${esc(s.SupplierName)}</option>`).join('');
                     const whOpts = whs.map(w => `<option value="${esc(w.WarehouseId)}">${esc(w.Code || '')} ${esc(w.Name)}</option>`).join('');
 
                     const makeLineRowHtml = (idx) => `<tr class="spo-line-row">
@@ -14304,8 +14304,13 @@
                                 <div class="col-6 col-md-3"><label class="form-label fw-semibold mb-1">เลขที่ PO (เว้นว่าง=รันอัตโนมัติ)</label><input id="spoNo" type="text" class="form-control form-control-sm font-monospace" placeholder="PO-YYYYMM-XXXX"></div>
                                 <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">เครดิต (วัน)</label><input id="spoCredit" type="number" class="form-control form-control-sm" value="30" min="0"></div>
                                 <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">VAT (%)</label><select id="spoVat" class="form-select form-select-sm"><option value="7" selected>VAT 7%</option><option value="0">ไม่มี VAT (0%)</option></select></div>
-                                <div class="col-6 col-md-3"><label class="form-label fw-semibold mb-1">ส่วนลดท้ายบิล (บาท หรือ %)</label><input id="spoHdrDisc" type="text" class="form-control form-control-sm font-monospace" placeholder="เช่น 0 หรือ 2% หรือ 500"></div>
-                                <div class="col-6 col-md-5"><label class="form-label fw-semibold mb-1">หมายเหตุ PO</label><input id="spoNote" type="text" class="form-control form-control-sm" placeholder="เงื่อนไขจัดส่ง / หมายเหตุเพิ่มเติม"></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">ขนส่งโดย</label><input id="spoTransport" type="text" class="form-control form-control-sm" placeholder="เช่น รถบริษัท / ขนส่ง"></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">ผู้สั่งซื้อ</label><input id="spoPurchaser" type="text" class="form-control form-control-sm" value="Ms.Nuchada"></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">ผู้อนุมัติ</label><input id="spoApprover" type="text" class="form-control form-control-sm" value="Mr.Supan"></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">ส่วนลดท้ายบิล</label><input id="spoHdrDisc" type="text" class="form-control form-control-sm font-monospace" placeholder="0 / 2% / 500"></div>
+                                <div class="col-12"><label class="form-label fw-semibold mb-1">หมายเหตุ PO (แสดงท้ายใบสั่งซื้อ)</label><textarea id="spoNote" rows="2" class="form-control form-control-sm">แนบใบสั่งซื้อทุกครั้ง พร้อมเอกสาร COA, Data Sheet
+สามารถส่งสินค้า พร้อมวางบิล
+รับสินค้าเวลา 08.10-12.00 น. และเวลา 13.10-17.00 น.</textarea></div>
                             </div>
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <span class="fw-bold text-primary"><i class="fas fa-list me-1"></i>รายการสินค้า (รองรับส่วนลดหลายชั้น เช่น <code>8%,3%,4%</code>)</span>
@@ -14347,6 +14352,9 @@
                             if (supSel) supSel.addEventListener('change', () => {
                                 const opt = supSel.options[supSel.selectedIndex];
                                 if (opt && opt.getAttribute('data-name') && supNameEl) supNameEl.value = opt.getAttribute('data-name');
+                                const cr = Number(opt && opt.getAttribute('data-credit'));
+                                const crEl = document.getElementById('spoCredit');
+                                if (crEl && cr > 0) crEl.value = cr;
                             });
                             const recalc = () => {
                                 let sub = 0;
@@ -14433,6 +14441,9 @@
                                 poNo: String((document.getElementById('spoNo') || {}).value || '').trim(),
                                 creditDays: Number((document.getElementById('spoCredit') || {}).value || 30),
                                 vatRate: Number((document.getElementById('spoVat') || {}).value || 7),
+                                transportBy: String((document.getElementById('spoTransport') || {}).value || '').trim(),
+                                purchaser: String((document.getElementById('spoPurchaser') || {}).value || 'Ms.Nuchada').trim(),
+                                approverName: String((document.getElementById('spoApprover') || {}).value || 'Mr.Supan').trim(),
                                 headerDiscountExpr: String((document.getElementById('spoHdrDisc') || {}).value || '').trim(),
                                 note: String((document.getElementById('spoNote') || {}).value || '').trim(),
                                 items,
@@ -14540,8 +14551,13 @@
                     }
                     const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
                     const fmt2 = (v) => Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    const fmtQty = (v) => { const n = Number(v || 0); return Number.isInteger(n) ? n.toLocaleString('th-TH') : fmt2(n); };
                     const sup = (this.suppliers || []).find(s => String(s.SupplierId) === String(hdr.SupplierId)) || {};
+                    const supCode = hdr.SupplierCodeSnap || sup.SupplierCode || '';
                     const supName = hdr.SupplierNameSnap || sup.SupplierName || '-';
+                    const supAddr = hdr.SupplierAddress || sup.Address || '';
+                    const supPhone = hdr.SupplierPhone || sup.Phone || '';
+                    const hasAnyDiscount = items.some(it => String(it.DiscountExpr || '').trim() !== '');
                     let subCalc = 0;
                     const rowsHtml = items.map((it, idx) => {
                         const prod = (this.products || []).find(p => String(p.ProductId) === String(it.ProductId)) || {};
@@ -14550,60 +14566,141 @@
                         const dExpr = String(it.DiscountExpr || '').trim();
                         const lineTot = it.LineTotal !== undefined && it.LineTotal !== '' ? Number(it.LineTotal) : this.parseCascadingDiscountUI(qty * up, dExpr).net;
                         subCalc += lineTot;
-                        const ctn = Number(it.Cartons || 0);
-                        const rem = Number(it.RemainderQty || 0);
-                        return `<tr>
-                            <td style="text-align:center;">${ctn || 0}</td>
-                            <td style="text-align:center;">${rem || 0}</td>
+                        const skuPart = prod.SKU ? (esc(prod.SKU) + '- ') : '';
+                        return `<tr class="item-row">
                             <td style="text-align:center;">${idx + 1}</td>
-                            <td><strong>${esc(prod.SKU || '')}</strong> ${esc(prod.Name || it.ProductId)}</td>
-                            <td style="text-align:right;">${fmt2(qty)}</td>
-                            <td style="text-align:center;">${esc(it.Unit || prod.Unit || '')}</td>
+                            <td>${skuPart}${esc(prod.Name || it.ProductId)}</td>
+                            <td style="text-align:right;">${fmtQty(qty)}</td>
                             <td style="text-align:right;">${fmt2(up)}</td>
-                            <td style="font-family:monospace;">${esc(dExpr || '-')}</td>
-                            <td style="text-align:right;font-weight:700;">${fmt2(lineTot)}</td>
+                            ${hasAnyDiscount ? `<td style="text-align:center;font-family:monospace;">${esc(dExpr || '-')}</td>` : ''}
+                            <td style="text-align:right;">${fmt2(lineTot)}</td>
                         </tr>`;
                     }).join('');
+                    const emptySpacerRow = `<tr class="spacer-row"><td>&nbsp;</td><td></td><td></td><td></td>${hasAnyDiscount ? '<td></td>' : ''}<td></td></tr>`;
                     const subtotal = Number(hdr.Subtotal || subCalc);
                     const hdrDiscAmt = Number(hdr.HeaderDiscountAmt || 0);
                     const beforeVat = Number(hdr.BeforeVat || Math.max(0, subtotal - hdrDiscAmt));
                     const vatRate = hdr.VatRate !== undefined && hdr.VatRate !== '' ? Number(hdr.VatRate) : 7;
                     const vatAmt = Number(hdr.VatAmount !== undefined && hdr.VatAmount !== '' ? hdr.VatAmount : (beforeVat * vatRate / 100));
                     const grandTotal = Number(hdr.GrandTotal || (beforeVat + vatAmt));
-                    const schHtml = schedules.length ? `<div style="margin-top:14px;border:1px solid #cbd5e1;padding:8px 10px;border-radius:6px;">
-                        <div style="font-weight:700;margin-bottom:4px;">ตารางนัดทยอยส่งสินค้า (${schedules.length} รอบ):</div>
-                        ${schedules.map(s => `<div style="font-size:12px;">• รอบที่ ${s.RoundNo}: วันที่ <strong>${esc(this.formatDateThai(s.ScheduledDate))}</strong> จำนวน <strong>${this.formatNumber(s.ScheduledQty)}</strong> ${s.Note ? ('— ' + esc(s.Note)) : ''}</div>`).join('')}
+                    const rawNote = String(hdr.Note || '').trim() || 'แนบใบสั่งซื้อทุกครั้ง พร้อมเอกสาร COA, Data Sheet\nสามารถส่งสินค้า พร้อมวางบิล\nรับสินค้าเวลา 08.10-12.00 น. และเวลา 13.10-17.00 น.';
+                    const noteLinesHtml = rawNote.split(/\r?\n/).filter(Boolean).map(l => `<div>${esc(l)}</div>`).join('');
+                    const schHtml = schedules.length ? `<div style="margin-top:6px;padding-top:4px;border-top:1px dashed #94a3b8;font-size:12px;">
+                        <strong>แผนทยอยส่ง (${schedules.length} รอบ):</strong>
+                        ${schedules.map(s => `<div>• รอบ ${s.RoundNo}: ${esc(this.formatDateThai(s.ScheduledDate))} จำนวน ${this.formatNumber(s.ScheduledQty)}${s.Note ? (' (' + esc(s.Note) + ')') : ''}</div>`).join('')}
                     </div>` : '';
-                    const win = window.open('', '_blank', 'width=900,height=780');
+                    const purchaserName = hdr.Purchaser || 'Ms.Nuchada';
+                    const approverName = hdr.ApproverName || 'Mr.Supan';
+                    const win = window.open('', '_blank', 'width=880,height=920');
                     if (!win) { Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์ใบ PO', 'warning'); return; }
-                    win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>PO ${esc(hdr.PONo)}</title>
-                    <style>body{font-family:'Sarabun','Segoe UI',Tahoma,sans-serif;font-size:13px;color:#111;margin:20px;}table{width:100%;border-collapse:collapse;}th,td{padding:5px 7px;border-bottom:1px solid #e2e8f0;}th{border-top:2px solid #111;border-bottom:2px solid #111;background:#f8fafc;text-align:left;}@media print{.no-print{display:none;}}</style></head><body>
-                    <div class="no-print" style="text-align:right;margin-bottom:10px;"><button onclick="window.print()" style="padding:6px 14px;font-weight:700;cursor:pointer;">🖨️ พิมพ์ใบสั่งซื้อ (A4)</button></div>
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;">
-                        <div><div style="font-size:18px;font-weight:800;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div><div style="font-size:12px;color:#475569;">JSV INTERPRODUCTS CO., LTD.</div></div>
-                        <div style="text-align:right;"><div style="font-size:18px;font-weight:800;color:#1e3a8a;">ใบสั่งซื้อ (PURCHASE ORDER)</div><div>เลขที่: <strong style="font-family:monospace;">${esc(hdr.PONo)}</strong> · วันที่: <strong>${esc(this.formatDateThai(hdr.PODate))}</strong></div></div>
-                    </div>
-                    <div style="display:flex;justify-content:space-between;margin-bottom:12px;font-size:12.5px;">
-                        <div><strong>ผู้จำหน่าย:</strong> ${esc(supName)}<br><span style="color:#475569;">${esc(hdr.SupplierAddress || sup.Address || '')}</span></div>
-                        <div style="text-align:right;"><strong>กำหนดส่ง:</strong> ${esc(this.formatDateThai(hdr.ExpectedDate))}<br><strong>เครดิต:</strong> ${Number(hdr.CreditDays || 30)} วัน</div>
-                    </div>
-                    <table><thead><tr><th style="text-align:center;">ลัง</th><th style="text-align:center;">เศษ</th><th style="text-align:center;">เลขที่</th><th>รายการ</th><th style="text-align:right;">จำนวน</th><th style="text-align:center;">หน่วย</th><th style="text-align:right;">ราคาต่อหน่วย</th><th>ส่วนลด</th><th style="text-align:right;">จำนวนเงิน</th></tr></thead>
-                    <tbody>${rowsHtml}</tbody></table>
-                    ${schHtml}
-                    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;border-top:2px solid #111;padding-top:10px;">
-                        <div style="width:58%;"><div><strong>หมายเหตุ:</strong> ${esc(hdr.Note || '-')}</div><div style="margin-top:14px;font-size:12px;color:#475569;">จำนวนเงินเป็นตัวอักษร</div><div style="font-weight:800;font-size:13.5px;margin-top:2px;">***(${esc(this.thaiBahtTextUI(grandTotal))})***</div></div>
-                        <table style="width:38%;border:none;">
-                            <tr><td style="border:none;">รวม</td><td style="border:none;text-align:right;">${fmt2(subtotal)}</td></tr>
-                            <tr><td style="border:none;">หักส่วนลด ${hdr.HeaderDiscountExpr ? '(' + esc(hdr.HeaderDiscountExpr) + ')' : ''}</td><td style="border:none;text-align:right;">${fmt2(hdrDiscAmt)}</td></tr>
-                            <tr><td style="border:none;">จำนวนเงินก่อนภาษี</td><td style="border:none;text-align:right;">${fmt2(beforeVat)}</td></tr>
-                            <tr><td style="border:none;">ภาษีมูลค่าเพิ่ม (${vatRate}%)</td><td style="border:none;text-align:right;">${fmt2(vatAmt)}</td></tr>
-                            <tr><td style="border-top:1px solid #111;border-bottom:3px double #111;font-weight:800;">รวมทั้งสิ้น</td><td style="border-top:1px solid #111;border-bottom:3px double #111;text-align:right;font-weight:800;font-size:15px;">${fmt2(grandTotal)}</td></tr>
-                        </table>
-                    </div>
-                    <div style="display:flex;justify-content:space-around;margin-top:42px;text-align:center;font-size:12px;">
-                        <div>__________________________<br>ผู้จัดทำ (${esc(hdr.Purchaser || '')})</div>
-                        <div>__________________________<br>ผู้อนุมัติสั่งซื้อ</div>
-                        <div>__________________________<br>ผู้รับใบสั่งซื้อ</div>
+                    win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>ใบสั่งซื้อ ${esc(hdr.PONo)}</title>
+                    <style>
+                      @page { size: A4 portrait; margin: 12mm; }
+                      body { font-family: 'TH Sarabun New', 'Sarabun', 'Cordia New', Tahoma, sans-serif; font-size: 15px; line-height: 1.38; color: #000; margin: 16px; }
+                      .no-print { text-align: right; margin-bottom: 10px; }
+                      .po-wrap { max-width: 760px; margin: 0 auto; }
+                      .hdr-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+                      .comp-name { font-size: 22px; font-weight: 700; letter-spacing: 0.2px; }
+                      .po-title { font-size: 26px; font-weight: 700; margin-top: 10px; margin-right: 18px; }
+                      .info-grid { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+                      .info-left { width: 58%; }
+                      .info-right { width: 38%; }
+                      .info-row { display: flex; gap: 8px; }
+                      .info-lbl { min-width: 92px; }
+                      table.po-tbl { width: 100%; border-collapse: collapse; border: 1px solid #000; }
+                      table.po-tbl th { border: 1px solid #000; padding: 6px 8px; text-align: center; font-weight: 700; background: #fff; }
+                      table.po-tbl td { border-left: 1px solid #000; border-right: 1px solid #000; padding: 5px 8px; vertical-align: top; }
+                      table.po-tbl tr.spacer-row td { height: 290px; }
+                      .sum-box { display: flex; border: 1px solid #000; border-top: none; }
+                      .sum-left { width: 54%; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+                      .sum-mid { width: 29%; padding: 8px 10px; border-right: 1px solid #000; }
+                      .sum-right { width: 17%; padding: 8px 10px; text-align: right; }
+                      .sum-line { display: flex; justify-content: space-between; margin-bottom: 2px; }
+                      .sig-box { border: 1px solid #000; border-top: none; padding: 26px 18px 16px; display: flex; justify-content: space-between; gap: 18px; text-align: center; }
+                      .sig-col { flex: 1; }
+                      .sig-name { min-height: 22px; margin-bottom: 12px; }
+                      .sig-line { border-top: 1px solid #000; padding-top: 5px; }
+                      @media print { body { margin: 0; } .no-print { display: none; } }
+                    </style></head><body>
+                    <div class="no-print"><button onclick="window.print()" style="padding:7px 16px;font-weight:700;cursor:pointer;font-size:14px;">🖨️ พิมพ์ใบสั่งซื้อ (A4)</button></div>
+                    <div class="po-wrap">
+                      <div class="hdr-top">
+                        <div>
+                          <div class="comp-name">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div>
+                          <div>2/9 หมู่ 3 ต.มาบไผ่ อ.บ้านบึง จ.ชลบุรี 20170</div>
+                          <div>โทร. 038-206-168, 088-1809449</div>
+                          <div>เลขประจำตัวผู้เสียภาษี 0205563027781 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; สำนักงานใหญ่</div>
+                        </div>
+                        <div class="po-title">ใบสั่งซื้อ</div>
+                      </div>
+                      <div class="info-grid">
+                        <div class="info-left">
+                          <div>ผู้จำหน่าย &nbsp;&nbsp;&nbsp;&nbsp; <strong>${esc(supCode)}</strong></div>
+                          <div><strong>${esc(supName)}</strong></div>
+                          ${supAddr ? `<div>${esc(supAddr)}</div>` : ''}
+                          ${supPhone ? `<div>โทร. ${esc(supPhone)}</div>` : ''}
+                          <div>หมายเหตุ</div>
+                        </div>
+                        <div class="info-right">
+                          <div class="info-row"><span class="info-lbl">เลขที่ใบสั่งซื้อ</span><span><strong>${esc(hdr.PONo)}</strong></span></div>
+                          <div class="info-row"><span class="info-lbl">วันที่</span><span>${esc(this.formatDateThai(hdr.PODate))}</span></div>
+                          <div style="height:8px;"></div>
+                          <div class="info-row"><span class="info-lbl">วันที่รับของ</span><span>${esc(this.formatDateThai(hdr.ExpectedDate))}</span></div>
+                          <div class="info-row"><span class="info-lbl">เครดิต</span><span>${Number(hdr.CreditDays || 30)} &nbsp;&nbsp; วัน</span></div>
+                          <div class="info-row"><span class="info-lbl">ขนส่งโดย</span><span>${esc(hdr.TransportBy || '')}</span></div>
+                        </div>
+                      </div>
+                      <table class="po-tbl">
+                        <thead>
+                          <tr>
+                            <th style="width:44px;">No.</th>
+                            <th>รหัสสินค้า/รายละเอียด</th>
+                            <th style="width:88px;">จำนวน</th>
+                            <th style="width:86px;">หน่วยละ</th>
+                            ${hasAnyDiscount ? '<th style="width:88px;">ส่วนลด</th>' : ''}
+                            <th style="width:118px;">จำนวนเงิน</th>
+                          </tr>
+                        </thead>
+                        <tbody>${rowsHtml}${emptySpacerRow}</tbody>
+                      </table>
+                      <div class="sum-box">
+                        <div class="sum-left">
+                          <div>
+                            <div>หมายเหตุ</div>
+                            <div style="padding-left:6px;">${noteLinesHtml}</div>
+                            ${schHtml}
+                          </div>
+                          <div style="margin-top:8px;">(${esc(this.thaiBahtTextUI(grandTotal))})</div>
+                        </div>
+                        <div class="sum-mid">
+                          <div class="sum-line"><span>รวมเป็นเงิน</span><span></span></div>
+                          <div class="sum-line"><span>หักส่วนลด</span><span>${hdr.HeaderDiscountExpr ? esc(hdr.HeaderDiscountExpr) : ''}</span></div>
+                          <div class="sum-line"><span>จำนวนเงินหลังหักส่วนลด</span><span></span></div>
+                          <div class="sum-line"><span>จำนวนภาษีมูลค่าเพิ่ม</span><span>${vatRate.toFixed(2)}%</span></div>
+                          <div class="sum-line" style="font-weight:700;"><span>จำนวนเงินรวมทั้งสิ้น</span><span></span></div>
+                        </div>
+                        <div class="sum-right">
+                          <div>${fmt2(subtotal)}</div>
+                          <div>${hdrDiscAmt > 0 ? fmt2(hdrDiscAmt) : '-'}</div>
+                          <div>${fmt2(beforeVat)}</div>
+                          <div>${fmt2(vatAmt)}</div>
+                          <div style="font-weight:700;">${fmt2(grandTotal)}</div>
+                        </div>
+                      </div>
+                      <div class="sig-box">
+                        <div class="sig-col">
+                          <div class="sig-name">${esc(purchaserName)}</div>
+                          <div class="sig-line">ผู้สั่งซื้อ</div>
+                        </div>
+                        <div class="sig-col">
+                          <div class="sig-name">${esc(approverName)}</div>
+                          <div class="sig-line">ผู้อนุมัติ</div>
+                        </div>
+                        <div class="sig-col">
+                          <div class="sig-name">&nbsp;</div>
+                          <div class="sig-line">ผู้รับใบสั่งซื้อ</div>
+                        </div>
+                      </div>
                     </div>
                     </body></html>`);
                     win.document.close();

@@ -14004,7 +14004,8 @@ function ensureStandalonePoColumns_() {
   if (hSheet) {
     addMissingHeaders_(hSheet, [
       'Source','Subtotal','HeaderDiscountExpr','HeaderDiscountAmt','BeforeVat','VatRate','VatAmount','GrandTotal',
-      'CreditDays','PaymentTerm','SupplierNameSnap','SupplierTaxId','SupplierAddress'
+      'CreditDays','PaymentTerm','SupplierCodeSnap','SupplierNameSnap','SupplierTaxId','SupplierAddress','SupplierPhone',
+      'TransportBy','ApproverName'
     ]);
   }
   const iSheet = ss.getSheetByName('IncomingItems');
@@ -14132,9 +14133,13 @@ function createStandalonePO_(payload, ctx) {
       GrandTotal: grandTotal,
       CreditDays: Math.max(0, Number(payload.creditDays || 30)),
       PaymentTerm: String(payload.paymentTerm || 'CREDIT').toUpperCase(),
+      SupplierCodeSnap: String(payload.supplierCode || (supObj && supObj.SupplierCode) || ''),
       SupplierNameSnap: supName,
-      SupplierTaxId: String(payload.supplierTaxId || ''),
-      SupplierAddress: String(payload.supplierAddress || (supObj && supObj.Address) || '')
+      SupplierTaxId: String(payload.supplierTaxId || (supObj && supObj.TaxId) || ''),
+      SupplierAddress: String(payload.supplierAddress || (supObj && supObj.Address) || ''),
+      SupplierPhone: String(payload.supplierPhone || (supObj && supObj.Phone) || ''),
+      TransportBy: String(payload.transportBy || ''),
+      ApproverName: String(payload.approverName || 'Mr.Supan')
     };
 
     appendSheetData_('IncomingHeaders', headerRec);
@@ -14245,6 +14250,76 @@ function saveIncomingSchedules_(payload, ctx) {
     }
     logAudit_(ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM', 'Save PO Split Schedules', (hdr.PONo || incId) + ' (' + saved.length + ' rounds)');
     return okResponse_('บันทึกแผนทยอยส่งเป็นรอบเรียบร้อย (' + saved.length + ' รอบ)', { schedules: saved });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncExpressSuppliersBatch_(items, sourceTag) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = getActiveSs_();
+    const sh = ss.getSheetByName('Suppliers');
+    if (!sh) return { inserted: 0, updated: 0, total: 0 };
+    addMissingHeaders_(sh, ['TaxId', 'CreditDays']);
+    const existing = getSheetData_('Suppliers');
+    const byCode = {};
+    const byName = {};
+    existing.forEach(s => {
+      const c = String(s.SupplierCode || '').trim().toUpperCase();
+      const n = String(s.SupplierName || '').trim().toLowerCase();
+      if (c) byCode[c] = s;
+      if (n) byName[n] = s;
+    });
+    const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+    let inserted = 0, updated = 0;
+    (Array.isArray(items) ? items : []).forEach(raw => {
+      const code = String(raw.supplierCode || raw.SUPCOD || '').trim();
+      const name = String(raw.supplierName || raw.SUPNAM || '').trim();
+      if (!code && !name) return;
+      const addr = String(raw.address || '').trim();
+      const phone = String(raw.phone || raw.TELNUM || '').trim();
+      const contact = String(raw.contactName || raw.CONTACT || '').trim();
+      const taxId = String(raw.taxId || raw.TAXID || '').trim();
+      const creditDays = Number(raw.creditDays || raw.PAYTRM || 0) || 0;
+      const match = (code && byCode[code.toUpperCase()]) || (name && byName[name.toLowerCase()]) || null;
+      if (match) {
+        const patch = { UpdatedBy: sourceTag || 'EXPRESS_APMAS', UpdatedAt: nowStr };
+        if (code && !match.SupplierCode) patch.SupplierCode = code;
+        if (name && name !== match.SupplierName) patch.SupplierName = name;
+        if (addr) patch.Address = addr;
+        if (phone) patch.Phone = phone;
+        if (contact) patch.ContactName = contact;
+        if (taxId) patch.TaxId = taxId;
+        if (creditDays > 0) patch.CreditDays = creditDays;
+        updateSheetData_('Suppliers', 'SupplierId', match.SupplierId, patch);
+        updated++;
+      } else {
+        const rec = {
+          SupplierId: generateId_('SUP'),
+          SupplierCode: code,
+          SupplierName: name || code,
+          ContactName: contact,
+          Phone: phone,
+          Email: '',
+          Address: addr,
+          TaxId: taxId,
+          CreditDays: creditDays > 0 ? creditDays : 30,
+          Status: 'Active',
+          Note: '',
+          CreatedBy: sourceTag || 'EXPRESS_APMAS',
+          CreatedAt: nowStr,
+          UpdatedBy: sourceTag || 'EXPRESS_APMAS',
+          UpdatedAt: nowStr
+        };
+        appendSheetData_('Suppliers', rec);
+        if (code) byCode[code.toUpperCase()] = rec;
+        if (name) byName[name.toLowerCase()] = rec;
+        inserted++;
+      }
+    });
+    return { inserted: inserted, updated: updated, total: (items || []).length };
   } finally {
     lock.releaseLock();
   }
