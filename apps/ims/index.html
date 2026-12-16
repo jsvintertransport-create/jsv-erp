@@ -3059,7 +3059,7 @@
                         </div>
                     </div>
 
-                    <!-- มุมมองที่ 1: รวมตาม PO + กดกางคิวรายละเอียดลงมาใต้แถว (Accordion) -->
+                    <!-- มุมมองที่ 1: รวมตาม PO + คลิกเปิดหน้าต่าง Pop-up คิวรายละเอียด (Modal) -->
                     <div class="table-responsive" x-show="incomingViewMode === 'grouped'">
                         <table class="table table-bordered table-hover align-middle small mb-0">
                             <thead class="table-light">
@@ -3070,30 +3070,26 @@
                                     <th class="text-center" style="min-width:145px;">วันเข้าถัดไป / รอบส่ง</th>
                                     <th class="text-end" style="min-width:165px;">ความคืบหน้า (รับ / สั่ง)</th>
                                     <th class="text-center" style="width:100px;">สถานะ</th>
-                                    <th class="text-center" style="min-width:140px;">จัดการ PO</th>
+                                    <th class="text-center" style="min-width:150px;">จัดการ PO</th>
                                 </tr>
                             </thead>
-                            <tbody x-show="incomingState.loading && !incomingState.loaded">
-                                <tr>
+                            <tbody>
+                                <tr x-show="incomingState.loading && !incomingState.loaded">
                                     <td colspan="7" class="text-center text-primary py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังโหลดแผนสินค้าเข้า (PO) จากระบบ...</td>
                                 </tr>
-                            </tbody>
-                            <tbody x-show="!incomingState.loading && incomingState.error">
-                                <tr>
+                                <tr x-show="!incomingState.loading && incomingState.error">
                                     <td colspan="7" class="text-center text-danger py-4">
                                         <i class="fas fa-triangle-exclamation me-2"></i><span x-text="incomingState.error"></span>
                                         <button type="button" @click="loadIncomingPlans(true)" class="btn btn-sm btn-outline-danger ms-2">ลองใหม่</button>
                                     </td>
                                 </tr>
-                            </tbody>
-                            <template x-for="po in (!incomingState.error ? getGroupedIncomingPOs() : [])" :key="po.IncomingId">
-                                <tbody>
+                                <template x-for="po in (!incomingState.error ? getGroupedIncomingPOs() : [])" :key="po.IncomingId">
                                     <tr style="cursor:pointer;"
-                                        @click="toggleIncomingPoExpand(po.IncomingId)"
-                                        :class="isIncomingPoExpanded(po.IncomingId) ? 'table-primary bg-opacity-10' : (po.DueStatus === 'Overdue' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-danger' : (po.DueStatus === 'DueToday' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-warning' : ''))">
+                                        @click="openIncomingPoQueueModal(po.IncomingId)"
+                                        :class="po.DueStatus === 'Overdue' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-danger' : (po.DueStatus === 'DueToday' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-warning' : '')">
                                         <td class="align-middle">
                                             <div class="d-flex align-items-center gap-2">
-                                                <i class="fas text-primary" :class="isIncomingPoExpanded(po.IncomingId) ? 'fa-chevron-down' : 'fa-chevron-right'" style="width:12px;"></i>
+                                                <i class="fas fa-up-right-from-square text-primary opacity-75" style="font-size:11px;"></i>
                                                 <div>
                                                     <div class="font-monospace fw-bold text-navy text-nowrap" x-text="po.PONo"></div>
                                                     <small class="text-secondary d-block text-truncate" style="max-width:180px;" x-show="po.HeaderNote && !String(po.HeaderNote).includes('แนบใบสั่งซื้อทุกครั้ง')" :title="po.HeaderNote" x-text="po.HeaderNote"></small>
@@ -3115,7 +3111,7 @@
                                                 <span class="badge"
                                                       :class="po.DueStatus === 'Overdue' ? 'bg-danger' : (po.DueStatus === 'DueToday' ? 'bg-warning text-dark' : (po.DueStatus === 'Completed' ? 'bg-success' : 'bg-info text-dark'))"
                                                       x-text="getDueStatusLabel(po.DueStatus)"></span>
-                                                <span class="badge bg-indigo text-white" style="background-color:#4f46e5;"
+                                                <span class="badge text-white" style="background-color:#4f46e5;"
                                                       x-show="po.totalSchedulesCount > 0"
                                                       x-text="'ทยอยส่ง ' + po.totalSchedulesCount + ' รอบ' + (po.openSchedulesCount > 0 ? ' (รอ ' + po.openSchedulesCount + ')' : ' (ครบ)')"></span>
                                             </div>
@@ -3141,12 +3137,10 @@
                                         <td class="align-middle text-center">
                                             <div class="d-flex flex-wrap gap-1 justify-content-center">
                                                 <button type="button"
-                                                        @click.stop="toggleIncomingPoExpand(po.IncomingId)"
-                                                        class="btn btn-sm py-0 px-2 fw-semibold"
-                                                        :class="isIncomingPoExpanded(po.IncomingId) ? 'btn-primary' : 'btn-outline-primary'"
-                                                        title="กางดูคิวรอบส่งและรายการสินค้า">
-                                                    <i class="fas me-1" :class="isIncomingPoExpanded(po.IncomingId) ? 'fa-chevron-up' : 'fa-list-ul'"></i>
-                                                    <span x-text="isIncomingPoExpanded(po.IncomingId) ? 'ซ่อนคิว' : 'ดูคิว'"></span>
+                                                        @click.stop="openIncomingPoQueueModal(po.IncomingId)"
+                                                        class="btn btn-sm btn-primary py-0 px-2 fw-semibold"
+                                                        title="เปิดหน้าต่างดูคิวรอบส่งและรายการสินค้า">
+                                                    <i class="fas fa-list-check me-1"></i>ดูคิว
                                                 </button>
                                                 <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && po.BaseStatus !== 'Cancelled' && po.primaryItem"
                                                         @click.stop="openIncomingSplitSchedulesModal(po.primaryItem)"
@@ -3166,159 +3160,8 @@
                                             </div>
                                         </td>
                                     </tr>
-
-                                    <!-- แถวกางรายละเอียดคิว (Accordion Detail Panel) -->
-                                    <tr x-show="isIncomingPoExpanded(po.IncomingId)" x-cloak>
-                                        <td colspan="7" class="p-0 bg-light">
-                                            <div class="p-3 border-start border-4 border-primary bg-white bg-opacity-75">
-                                                <!-- ส่วน ก: คิวรอบทยอยส่ง (Split Delivery Queue) -->
-                                                <div class="mb-3">
-                                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                                                        <div class="fw-bold text-navy d-flex align-items-center gap-2">
-                                                            <i class="fas fa-truck-fast text-primary"></i>
-                                                            <span>คิวรอบทยอยส่ง (Split Delivery Schedule)</span>
-                                                            <span class="badge bg-primary" x-show="po.totalSchedulesCount > 0" x-text="po.totalSchedulesCount + ' รอบ'"></span>
-                                                            <span class="badge bg-light text-secondary border" x-show="po.totalSchedulesCount === 0">ส่งครั้งเดียวตามวัน PO</span>
-                                                        </div>
-                                                        <button type="button"
-                                                                x-show="hasRole('Manager', 'Admin', 'Purchasing') && po.BaseStatus !== 'Cancelled' && po.primaryItem"
-                                                                @click.stop="openIncomingSplitSchedulesModal(po.primaryItem)"
-                                                                class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">
-                                                            <i class="fas fa-calendar-plus me-1"></i>
-                                                            <span x-text="po.totalSchedulesCount > 0 ? 'แก้ไข/เพิ่มรอบส่ง' : '+ ตั้งแผนทยอยส่งเป็นรอบๆ'"></span>
-                                                        </button>
-                                                    </div>
-
-                                                    <div class="table-responsive" x-show="po.totalSchedulesCount > 0">
-                                                        <table class="table table-sm table-bordered align-middle mb-0 bg-white">
-                                                            <thead class="table-primary bg-opacity-25">
-                                                                <tr>
-                                                                    <th class="text-center" style="width:80px;">รอบที่</th>
-                                                                    <th class="text-center" style="width:155px;">วันนัดส่ง</th>
-                                                                    <th class="text-end" style="width:110px;">จำนวนนัด</th>
-                                                                    <th class="text-end" style="width:100px;">รับแล้ว</th>
-                                                                    <th class="text-end" style="width:105px;">ค้างรอบนี้</th>
-                                                                    <th>หมายเหตุรอบส่ง</th>
-                                                                    <th class="text-center" style="width:105px;">สถานะ</th>
-                                                                    <th class="text-center" style="width:140px;">รับของรอบนี้</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                <template x-for="sch in po.schedules" :key="sch.ScheduleId || ('r-' + sch.RoundNo)">
-                                                                    <tr :class="sch.DueStatus === 'Overdue' ? 'table-danger' : (sch.DueStatus === 'DueToday' ? 'table-warning' : (sch.Status === 'Completed' ? 'table-success bg-opacity-25' : ''))">
-                                                                        <td class="text-center fw-bold text-navy" x-text="'รอบ ' + sch.RoundNo"></td>
-                                                                        <td class="text-center text-nowrap">
-                                                                            <span class="fw-semibold" x-text="formatDateThai(sch.ScheduledDate)"></span>
-                                                                            <span class="badge ms-1"
-                                                                                  :class="sch.DueStatus === 'Overdue' ? 'bg-danger' : (sch.DueStatus === 'DueToday' ? 'bg-warning text-dark' : (sch.DueStatus === 'Completed' ? 'bg-success' : 'bg-info text-dark'))"
-                                                                                  x-text="getDueStatusLabel(sch.DueStatus)"></span>
-                                                                        </td>
-                                                                        <td class="text-end fw-bold" x-text="formatNumber(sch.ScheduledQty)"></td>
-                                                                        <td class="text-end text-success fw-bold" x-text="formatNumber(sch.ReceivedQty)"></td>
-                                                                        <td class="text-end fw-bold" :class="sch.RemainingQty > 0 ? 'text-danger' : 'text-muted'" x-text="formatNumber(sch.RemainingQty)"></td>
-                                                                        <td class="text-secondary" x-text="sch.Note || '-'"></td>
-                                                                        <td class="text-center">
-                                                                            <span class="badge"
-                                                                                  :class="sch.Status === 'Completed' ? 'bg-success' : (sch.Status === 'Partial' ? 'bg-warning text-dark' : 'bg-primary')"
-                                                                                  x-text="sch.Status === 'Completed' ? 'รับครบแล้ว' : (sch.Status === 'Partial' ? 'รับบางส่วน' : 'รอเข้าตามนัด')"></span>
-                                                                        </td>
-                                                                        <td class="text-center">
-                                                                            <button type="button"
-                                                                                    x-show="hasRole('Manager', 'Admin', 'Warehouse', 'Purchasing') && sch.RemainingQty > 0 && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled'"
-                                                                                    @click.stop="openReceiveIncomingRoundPrompt(po, sch)"
-                                                                                    class="btn btn-sm btn-success py-0 px-2 fw-semibold">
-                                                                                <i class="fas fa-check-double me-1"></i>รับของรอบนี้
-                                                                            </button>
-                                                                            <span x-show="sch.RemainingQty <= 0 || sch.Status === 'Completed'" class="text-success fw-semibold"><i class="fas fa-circle-check me-1"></i>เรียบร้อย</span>
-                                                                        </td>
-                                                                    </tr>
-                                                                </template>
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-                                                </div>
-
-                                                <!-- ส่วน ข: คิวรายการสินค้าใน PO (PO Line Items) -->
-                                                <div>
-                                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                                        <div class="fw-bold text-navy">
-                                                            <i class="fas fa-boxes-stacked text-secondary me-1"></i>
-                                                            รายการสินค้าในใบ PO (<span x-text="po.itemCount"></span> รายการ)
-                                                        </div>
-                                                        <button type="button"
-                                                                x-show="hasRole('Manager', 'Admin', 'Purchasing') && po.BaseStatus === 'Planned'"
-                                                                @click.stop="confirmIncomingPlan(po.IncomingId)"
-                                                                class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">
-                                                            <i class="fas fa-check me-1"></i>ยืนยันแผน PO นี้
-                                                        </button>
-                                                    </div>
-                                                    <div class="table-responsive">
-                                                        <table class="table table-sm table-bordered align-middle mb-0 bg-white">
-                                                            <thead class="table-light">
-                                                                <tr>
-                                                                    <th class="text-center" style="width:42px;">#</th>
-                                                                    <th class="text-center" style="width:110px;">รหัส SKU</th>
-                                                                    <th>ชื่อสินค้า</th>
-                                                                    <th class="text-center" style="width:115px;">กำหนดเข้า</th>
-                                                                    <th class="text-end" style="width:90px;">สั่ง</th>
-                                                                    <th class="text-end" style="width:85px;">รับแล้ว</th>
-                                                                    <th class="text-end" style="width:90px;">ค้างรับ</th>
-                                                                    <th class="text-center" style="width:70px;">หน่วย</th>
-                                                                    <th class="text-center" style="width:95px;">สถานะ</th>
-                                                                    <th class="text-center" style="width:175px;">ดำเนินการ</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                <template x-for="(row, rIdx) in po.items" :key="row.IncomingItemId">
-                                                                    <tr>
-                                                                        <td class="text-center text-muted" x-text="rIdx + 1"></td>
-                                                                        <td class="text-center font-monospace fw-bold text-navy text-nowrap" x-text="getProductSku(row.ProductId)"></td>
-                                                                        <td class="fw-semibold" x-text="getProductTitle(row.ProductId)"></td>
-                                                                        <td class="text-center text-nowrap" x-text="formatDateThai(row.ExpectedDate)"></td>
-                                                                        <td class="text-end fw-bold" x-text="formatNumber(row.ScheduledQty)"></td>
-                                                                        <td class="text-end text-success fw-bold" x-text="formatNumber(row.ReceivedQty)"></td>
-                                                                        <td class="text-end fw-bold" :class="row.RemainingQty > 0 ? 'text-danger' : 'text-muted'" x-text="formatNumber(row.RemainingQty)"></td>
-                                                                        <td class="text-center text-muted" x-text="row.Unit || '-'"></td>
-                                                                        <td class="text-center">
-                                                                            <span class="badge" :class="getIncomingStatusBadge(row.BaseStatus)" x-text="row.BaseStatus"></span>
-                                                                        </td>
-                                                                        <td class="text-center">
-                                                                            <div class="d-flex flex-wrap gap-1 justify-content-center">
-                                                                                <button x-show="hasRole('Manager', 'Admin', 'Warehouse', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
-                                                                                        @click.stop="openReceiveIncomingPrompt(row)"
-                                                                                        class="btn btn-sm btn-success py-0 px-2" title="บันทึกตรวจรับตามแผน (แบ่งรับได้)">
-                                                                                    <i class="fas fa-check-double me-1"></i>รับตามแผน
-                                                                                </button>
-                                                                                <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
-                                                                                        @click.stop="rescheduleIncomingPlan(row)"
-                                                                                        class="btn btn-sm btn-outline-warning text-dark py-0 px-2" title="เลื่อนวันกำหนดเข้า">
-                                                                                    <i class="fas fa-calendar-day"></i>
-                                                                                </button>
-                                                                                <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
-                                                                                        @click.stop="cancelIncomingPlan(row)"
-                                                                                        class="btn btn-sm btn-outline-danger py-0 px-2" title="ยกเลิกแผน">
-                                                                                    <i class="fas fa-ban"></i>
-                                                                                </button>
-                                                                                <button x-show="row.RemainingQty <= 0 || row.BaseStatus === 'Cancelled'"
-                                                                                        @click.stop="openIncomingDetailModal(row)"
-                                                                                        class="btn btn-sm btn-outline-secondary py-0 px-2" title="ดูประวัติรับเข้า">
-                                                                                    <i class="fas fa-eye me-1"></i>ดูประวัติ
-                                                                                </button>
-                                                                            </div>
-                                                                        </td>
-                                                                    </tr>
-                                                                </template>
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </template>
-                            <tbody x-show="!incomingState.loading && !incomingState.error && getGroupedIncomingPOs().length === 0">
-                                <tr>
+                                </template>
+                                <tr x-show="!incomingState.loading && !incomingState.error && getGroupedIncomingPOs().length === 0">
                                     <td colspan="7" class="text-center text-muted py-4">ยังไม่มีรายการแผนสินค้าเข้า (PO) ตามเงื่อนไขที่เลือก</td>
                                 </tr>
                             </tbody>
@@ -6387,6 +6230,282 @@
     </div>
 
     <!-- MODAL: SUPPLIER MASTER -->
+    <!-- Modal: คิวรายละเอียด PO & แผนทยอยส่ง (Pop-up Modal) -->
+    <div class="modal fade no-print" id="incomingPoQueueModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" x-data="{}" x-show="getActiveIncomingPoModalData()">
+                <template x-if="getActiveIncomingPoModalData()">
+                    <div class="d-flex flex-column" style="max-height: 88vh;">
+                        <!-- Modal Header -->
+                        <div class="modal-header bg-navy text-white py-3 px-4">
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <h5 class="modal-title fw-bold mb-0 font-monospace">
+                                        <i class="fas fa-clipboard-list me-2 text-warning"></i>
+                                        <span x-text="getActiveIncomingPoModalData().PONo"></span>
+                                    </h5>
+                                    <span class="badge" :class="getIncomingStatusBadge(getActiveIncomingPoModalData().BaseStatus)" x-text="getActiveIncomingPoModalData().BaseStatus"></span>
+                                    <span class="badge"
+                                          :class="getActiveIncomingPoModalData().DueStatus === 'Overdue' ? 'bg-danger' : (getActiveIncomingPoModalData().DueStatus === 'DueToday' ? 'bg-warning text-dark' : (getActiveIncomingPoModalData().DueStatus === 'Completed' ? 'bg-success' : 'bg-info text-dark'))"
+                                          x-text="'กำหนดเข้าถัดไป: ' + formatDateThai(getActiveIncomingPoModalData().ExpectedDate) + ' · ' + getDueStatusLabel(getActiveIncomingPoModalData().DueStatus)"></span>
+                                    <span class="badge text-white" style="background-color:#4f46e5;"
+                                          x-show="getActiveIncomingPoModalData().totalSchedulesCount > 0"
+                                          x-text="'ทยอยส่ง ' + getActiveIncomingPoModalData().totalSchedulesCount + ' รอบ'"></span>
+                                </div>
+                                <div class="small text-white-50 mt-1">
+                                    <i class="fas fa-building me-1"></i>
+                                    <span class="text-white fw-semibold" x-text="getActiveIncomingPoModalData().SupplierName"></span>
+                                    <span class="mx-2">•</span>
+                                    <span x-text="getActiveIncomingPoModalData().itemCount + ' รายการสินค้า'"></span>
+                                    <template x-if="getActiveIncomingPoModalData().PODate">
+                                        <span><span class="mx-2">•</span>วันที่ PO: <span x-text="formatDateThai(getActiveIncomingPoModalData().PODate)"></span></span>
+                                    </template>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <button type="button"
+                                        x-show="hasRole('Manager', 'Admin', 'Purchasing')"
+                                        @click="printStandalonePO(getActiveIncomingPoModalData().IncomingId)"
+                                        class="btn btn-sm btn-outline-light fw-semibold">
+                                    <i class="fas fa-print me-1"></i>พิมพ์ PO
+                                </button>
+                                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                        </div>
+
+                        <!-- Modal Body -->
+                        <div class="modal-body p-3 p-md-4 bg-light" style="overflow-y:auto;">
+                            <!-- 3 KPI Cards สรุปยอด PO -->
+                            <div class="row g-2 mb-3">
+                                <div class="col-4">
+                                    <div class="bg-white rounded-3 border p-2 px-3 h-100 shadow-sm">
+                                        <div class="text-muted small">ยอดสั่งรวมทั้งหมด</div>
+                                        <div class="fs-5 fw-bold text-navy">
+                                            <span x-text="formatNumber(getActiveIncomingPoModalData().totalScheduledQty)"></span>
+                                            <small class="fs-6 text-muted fw-normal" x-text="getActiveIncomingPoModalData().unitLabel"></small>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="bg-white rounded-3 border p-2 px-3 h-100 shadow-sm">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <span class="text-muted small">ตรวจรับเข้าแล้ว</span>
+                                            <span class="badge bg-success-subtle text-success fw-bold" x-text="getActiveIncomingPoModalData().progressPct + '%'"></span>
+                                        </div>
+                                        <div class="fs-5 fw-bold text-success">
+                                            <span x-text="formatNumber(getActiveIncomingPoModalData().totalReceivedQty)"></span>
+                                            <small class="fs-6 text-muted fw-normal" x-text="getActiveIncomingPoModalData().unitLabel"></small>
+                                        </div>
+                                        <div class="progress mt-1" style="height:5px;">
+                                            <div class="progress-bar bg-success" :style="'width:' + getActiveIncomingPoModalData().progressPct + '%'"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="bg-white rounded-3 border p-2 px-3 h-100 shadow-sm">
+                                        <div class="text-muted small">คงเหลือค้างรับ</div>
+                                        <div class="fs-5 fw-bold" :class="getActiveIncomingPoModalData().totalRemainingQty > 0 ? 'text-danger' : 'text-success'">
+                                            <span x-text="formatNumber(getActiveIncomingPoModalData().totalRemainingQty)"></span>
+                                            <small class="fs-6 text-muted fw-normal" x-text="getActiveIncomingPoModalData().unitLabel"></small>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- ส่วน ก: คิวรอบทยอยส่งเป็นรอบๆ (Split Delivery Queue) -->
+                            <div class="card border-0 shadow-sm mb-3">
+                                <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <div class="fw-bold text-navy d-flex align-items-center gap-2">
+                                        <i class="fas fa-truck-fast text-primary"></i>
+                                        <span>คิวรอบทยอยส่ง (Split Delivery Queue)</span>
+                                        <span class="badge bg-primary" x-show="getActiveIncomingPoModalData().totalSchedulesCount > 0" x-text="getActiveIncomingPoModalData().totalSchedulesCount + ' รอบ'"></span>
+                                        <span class="badge bg-light text-secondary border" x-show="getActiveIncomingPoModalData().totalSchedulesCount === 0">ส่งครั้งเดียวตามวัน PO</span>
+                                    </div>
+                                    <button type="button"
+                                            x-show="hasRole('Manager', 'Admin', 'Purchasing') && getActiveIncomingPoModalData().BaseStatus !== 'Cancelled' && getActiveIncomingPoModalData().primaryItem"
+                                            @click="openIncomingSplitSchedulesModal(getActiveIncomingPoModalData().primaryItem)"
+                                            class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">
+                                        <i class="fas fa-calendar-plus me-1"></i>
+                                        <span x-text="getActiveIncomingPoModalData().totalSchedulesCount > 0 ? 'แก้ไข / เพิ่มรอบส่ง' : '+ ตั้งแผนทยอยส่งเป็นรอบๆ'"></span>
+                                    </button>
+                                </div>
+                                <div class="card-body p-0" x-show="getActiveIncomingPoModalData().totalSchedulesCount > 0">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered table-hover align-middle small mb-0">
+                                            <thead class="table-primary bg-opacity-25">
+                                                <tr>
+                                                    <th class="text-center" style="width:80px;">รอบที่</th>
+                                                    <th class="text-center" style="width:165px;">วันนัดส่ง</th>
+                                                    <th class="text-end" style="width:110px;">จำนวนนัด</th>
+                                                    <th class="text-end" style="width:100px;">รับแล้ว</th>
+                                                    <th class="text-end" style="width:105px;">ค้างรอบนี้</th>
+                                                    <th>หมายเหตุรอบส่ง</th>
+                                                    <th class="text-center" style="width:110px;">สถานะ</th>
+                                                    <th class="text-center" style="width:145px;">รับของรอบนี้</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <template x-for="sch in getActiveIncomingPoModalData().schedules" :key="sch.ScheduleId || ('m-r-' + sch.RoundNo)">
+                                                    <tr :class="sch.DueStatus === 'Overdue' ? 'table-danger' : (sch.DueStatus === 'DueToday' ? 'table-warning' : (sch.Status === 'Completed' ? 'table-success bg-opacity-25' : ''))">
+                                                        <td class="text-center fw-bold text-navy" x-text="'รอบ ' + sch.RoundNo"></td>
+                                                        <td class="text-center text-nowrap">
+                                                            <span class="fw-semibold" x-text="formatDateThai(sch.ScheduledDate)"></span>
+                                                            <span class="badge ms-1"
+                                                                  :class="sch.DueStatus === 'Overdue' ? 'bg-danger' : (sch.DueStatus === 'DueToday' ? 'bg-warning text-dark' : (sch.DueStatus === 'Completed' ? 'bg-success' : 'bg-info text-dark'))"
+                                                                  x-text="getDueStatusLabel(sch.DueStatus)"></span>
+                                                        </td>
+                                                        <td class="text-end fw-bold" x-text="formatNumber(sch.ScheduledQty)"></td>
+                                                        <td class="text-end text-success fw-bold" x-text="formatNumber(sch.ReceivedQty)"></td>
+                                                        <td class="text-end fw-bold" :class="sch.RemainingQty > 0 ? 'text-danger' : 'text-muted'" x-text="formatNumber(sch.RemainingQty)"></td>
+                                                        <td class="text-secondary" x-text="sch.Note || '-'"></td>
+                                                        <td class="text-center">
+                                                            <span class="badge"
+                                                                  :class="sch.Status === 'Completed' ? 'bg-success' : (sch.Status === 'Partial' ? 'bg-warning text-dark' : 'bg-primary')"
+                                                                  x-text="sch.Status === 'Completed' ? 'รับครบแล้ว' : (sch.Status === 'Partial' ? 'รับบางส่วน' : 'รอเข้าตามนัด')"></span>
+                                                        </td>
+                                                        <td class="text-center">
+                                                            <button type="button"
+                                                                    x-show="hasRole('Manager', 'Admin', 'Warehouse', 'Purchasing') && sch.RemainingQty > 0 && getActiveIncomingPoModalData().totalRemainingQty > 0 && getActiveIncomingPoModalData().BaseStatus !== 'Cancelled'"
+                                                                    @click="openReceiveIncomingRoundPrompt(getActiveIncomingPoModalData(), sch)"
+                                                                    class="btn btn-sm btn-success py-0 px-2 fw-semibold">
+                                                                <i class="fas fa-check-double me-1"></i>รับของรอบนี้
+                                                            </button>
+                                                            <span x-show="sch.RemainingQty <= 0 || sch.Status === 'Completed'" class="text-success fw-semibold"><i class="fas fa-circle-check me-1"></i>เรียบร้อย</span>
+                                                        </td>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- ส่วน ข: คิวรายการสินค้าในใบ PO (PO Line Items) -->
+                            <div class="card border-0 shadow-sm mb-3">
+                                <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center">
+                                    <div class="fw-bold text-navy">
+                                        <i class="fas fa-boxes-stacked text-secondary me-1"></i>
+                                        รายการสินค้าในใบ PO (<span x-text="getActiveIncomingPoModalData().itemCount"></span> รายการ)
+                                    </div>
+                                    <button type="button"
+                                            x-show="hasRole('Manager', 'Admin', 'Purchasing') && getActiveIncomingPoModalData().BaseStatus === 'Planned'"
+                                            @click="confirmIncomingPlan(getActiveIncomingPoModalData().IncomingId)"
+                                            class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">
+                                        <i class="fas fa-check me-1"></i>ยืนยันแผน PO นี้
+                                    </button>
+                                </div>
+                                <div class="card-body p-0">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered table-hover align-middle small mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th class="text-center" style="width:42px;">#</th>
+                                                    <th class="text-center" style="width:110px;">รหัส SKU</th>
+                                                    <th>ชื่อสินค้า</th>
+                                                    <th class="text-center" style="width:110px;">กำหนดเข้า</th>
+                                                    <th class="text-end" style="width:90px;">สั่ง</th>
+                                                    <th class="text-end" style="width:85px;">รับแล้ว</th>
+                                                    <th class="text-end" style="width:90px;">ค้างรับ</th>
+                                                    <th class="text-center" style="width:70px;">หน่วย</th>
+                                                    <th class="text-center" style="width:95px;">สถานะ</th>
+                                                    <th class="text-center" style="width:180px;">ดำเนินการ</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <template x-for="(row, rIdx) in getActiveIncomingPoModalData().items" :key="row.IncomingItemId">
+                                                    <tr>
+                                                        <td class="text-center text-muted" x-text="rIdx + 1"></td>
+                                                        <td class="text-center font-monospace fw-bold text-navy text-nowrap" x-text="getProductSku(row.ProductId)"></td>
+                                                        <td class="fw-semibold" x-text="getProductTitle(row.ProductId)"></td>
+                                                        <td class="text-center text-nowrap" x-text="formatDateThai(row.ExpectedDate)"></td>
+                                                        <td class="text-end fw-bold" x-text="formatNumber(row.ScheduledQty)"></td>
+                                                        <td class="text-end text-success fw-bold" x-text="formatNumber(row.ReceivedQty)"></td>
+                                                        <td class="text-end fw-bold" :class="row.RemainingQty > 0 ? 'text-danger' : 'text-muted'" x-text="formatNumber(row.RemainingQty)"></td>
+                                                        <td class="text-center text-muted" x-text="row.Unit || '-'"></td>
+                                                        <td class="text-center">
+                                                            <span class="badge" :class="getIncomingStatusBadge(row.BaseStatus)" x-text="row.BaseStatus"></span>
+                                                        </td>
+                                                        <td class="text-center">
+                                                            <div class="d-flex flex-wrap gap-1 justify-content-center">
+                                                                <button x-show="hasRole('Manager', 'Admin', 'Warehouse', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
+                                                                        @click="openReceiveIncomingPrompt(row)"
+                                                                        class="btn btn-sm btn-success py-0 px-2" title="บันทึกตรวจรับตามแผน (แบ่งรับได้)">
+                                                                    <i class="fas fa-check-double me-1"></i>รับตามแผน
+                                                                </button>
+                                                                <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
+                                                                        @click="rescheduleIncomingPlan(row)"
+                                                                        class="btn btn-sm btn-outline-warning text-dark py-0 px-2" title="เลื่อนวันกำหนดเข้า">
+                                                                    <i class="fas fa-calendar-day"></i>
+                                                                </button>
+                                                                <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
+                                                                        @click="cancelIncomingPlan(row)"
+                                                                        class="btn btn-sm btn-outline-danger py-0 px-2" title="ยกเลิกแผน">
+                                                                    <i class="fas fa-ban"></i>
+                                                                </button>
+                                                                <span x-show="row.RemainingQty <= 0 && row.BaseStatus !== 'Cancelled'" class="text-success small fw-semibold"><i class="fas fa-circle-check me-1"></i>ครบแล้ว</span>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- ส่วน ค: ประวัติการตรวจรับเข้าของ PO นี้ -->
+                            <div class="card border-0 shadow-sm" x-show="getReceiptsForIncoming(getActiveIncomingPoModalData().IncomingId).length > 0">
+                                <div class="card-header bg-white py-2 px-3 fw-bold text-navy small">
+                                    <i class="fas fa-clock-rotate-left text-success me-1"></i>
+                                    ประวัติการตรวจรับเข้า (<span x-text="getReceiptsForIncoming(getActiveIncomingPoModalData().IncomingId).length"></span> ครั้ง)
+                                </div>
+                                <div class="card-body p-0">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered align-middle small mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th class="text-center" style="width:110px;">วันที่รับ</th>
+                                                    <th style="width:155px;">เลขที่ใบรับ</th>
+                                                    <th class="text-end" style="width:100px;">จำนวนรับ</th>
+                                                    <th style="width:110px;">LOT</th>
+                                                    <th style="width:95px;">ผู้รับ</th>
+                                                    <th>หมายเหตุ</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <template x-for="rc in getReceiptsForIncoming(getActiveIncomingPoModalData().IncomingId)" :key="rc.IncomingReceiptId || rc.TxId">
+                                                    <tr>
+                                                        <td class="text-center text-nowrap" x-text="formatDateThai(rc.ReceivedDate)"></td>
+                                                        <td class="font-monospace fw-semibold text-navy" x-text="rc.TxId || '-'"></td>
+                                                        <td class="text-end text-success fw-bold" x-text="formatNumber(rc.ReceivedQty)"></td>
+                                                        <td class="font-monospace" x-text="rc.LotNo || '-'"></td>
+                                                        <td x-text="rc.ReceivedBy || '-'"></td>
+                                                        <td class="text-secondary" x-text="rc.Note || '-'"></td>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Modal Footer -->
+                        <div class="modal-footer bg-white py-2 px-4 d-flex justify-content-between">
+                            <button type="button"
+                                    x-show="hasRole('Manager', 'Admin', 'Purchasing') && getActiveIncomingPoModalData().totalRemainingQty > 0 && getActiveIncomingPoModalData().BaseStatus !== 'Cancelled'"
+                                    @click="closeIncomingPoQueueModal(); editIncomingPlanForm(getActiveIncomingPoModalData().IncomingId);"
+                                    class="btn btn-sm btn-outline-secondary">
+                                <i class="fas fa-edit me-1"></i>แก้ไขแผน PO
+                            </button>
+                            <button type="button" class="btn btn-sm btn-secondary px-4 ms-auto" data-bs-dismiss="modal">ปิดหน้าต่าง</button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade no-print" id="supplierModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content border-0 shadow">
@@ -7596,6 +7715,7 @@
                 incomingSchedules: [],
                 incomingViewMode: 'grouped',
                 expandedIncomingIds: {},
+                activeIncomingPoModalId: '',
                 serverNotifications: [],
                 readNotifIds: [],
 
@@ -10331,6 +10451,40 @@
                     return !!(this.expandedIncomingIds && this.expandedIncomingIds[String(incomingId || '')]);
                 },
 
+                openIncomingPoQueueModal(incomingId) {
+                    const id = String(incomingId || '');
+                    if (!id) return;
+                    this.activeIncomingPoModalId = id;
+                    const el = document.getElementById('incomingPoQueueModal');
+                    if (el) {
+                        bootstrap.Modal.getOrCreateInstance(el, { focus: false }).show();
+                    }
+                },
+
+                closeIncomingPoQueueModal() {
+                    const el = document.getElementById('incomingPoQueueModal');
+                    if (el) {
+                        const inst = bootstrap.Modal.getInstance(el);
+                        if (inst) inst.hide();
+                    }
+                },
+
+                getActiveIncomingPoModalData() {
+                    const id = String(this.activeIncomingPoModalId || '');
+                    if (!id) return null;
+                    const all = this.getGroupedIncomingPOs(true);
+                    return all.find(g => String(g.IncomingId) === id) || null;
+                },
+
+                getReceiptsForIncoming(incomingId) {
+                    const id = String(incomingId || '');
+                    if (!id) return [];
+                    return (this.incomingReceipts || [])
+                        .filter(r => String(r.IncomingId) === id)
+                        .slice()
+                        .sort((a, b) => String(b.ReceivedDate || b.CreatedAt || '').localeCompare(String(a.ReceivedDate || a.CreatedAt || '')));
+                },
+
                 getSchedulesForIncoming(incomingId) {
                     const id = String(incomingId || '');
                     const today = getTodayThai();
@@ -10359,12 +10513,12 @@
                         });
                 },
 
-                getGroupedIncomingPOs() {
+                getGroupedIncomingPOs(skipFilters = false) {
                     const today = getTodayThai();
-                    const q = (this.incomingSearchQuery || '').trim().toLowerCase();
-                    const startD = this.incomingFilterStartDate;
-                    const endD = this.incomingFilterEndDate;
-                    const st = this.incomingFilterStatus;
+                    const q = skipFilters ? '' : (this.incomingSearchQuery || '').trim().toLowerCase();
+                    const startD = skipFilters ? '' : this.incomingFilterStartDate;
+                    const endD = skipFilters ? '' : this.incomingFilterEndDate;
+                    const st = skipFilters ? '' : this.incomingFilterStatus;
 
                     const allJoined = this.getJoinedIncomingRows();
                     const map = {};
