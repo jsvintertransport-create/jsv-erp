@@ -3304,11 +3304,12 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <div class="col-md-5 d-none" id="qtNewItemWrap">
 <div class="row g-1">
 <div class="col-5">
-<label class="form-label small fw-bold text-success mb-1">ประเภทฟิล์ม</label>
+<label class="form-label small fw-bold text-success mb-1">ประเภทสินค้า</label>
 <select id="qtNewItemType" class="form-select form-select-sm border-success" onchange="evaluateQtLinePrice()">
 <option value="HAND_ROLL">ฟิล์มพันมือ (HR)</option>
 <option value="MACHINE_ROLL">ฟิล์มเครื่อง (MR)</option>
 <option value="SLIT_ROLL">ไซส์ตัด (SL)</option>
+<option value="SUPPLY">สินค้าซัพพลาย / ทั่วไป (Trading)</option>
 </select>
 </div>
 <div class="col-7">
@@ -3320,7 +3321,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <div class="col-md-5 d-none" id="qtSupplyItemWrap">
 <label class="form-label small fw-bold text-warning-emphasis mb-1">เลือกสินค้าซัพพลาย (พิมพ์ค้นหาหรือกดเลือก)</label>
 <div class="jsv-single-combo" id="qtSupplyComboWrap">
-<input type="text" id="qtSupplyComboInput" class="form-control form-control-sm border-warning jsv-combo-input" placeholder="พิมพ์ค้นหา สายรัด / เทป / ถุงมือ / รหัส SUP-..." autocomplete="off">
+<input type="text" id="qtSupplyComboInput" class="form-control form-control-sm border-warning jsv-combo-input" placeholder="พิมพ์ค้นหา หรือพิมพ์ชื่อสินค้าซัพพลายใหม่ได้เลย..." autocomplete="off" oninput="evaluateQtLinePrice()">
 <i class="bi bi-chevron-down jsv-combo-caret"></i>
 <div id="qtSupplyComboList" class="jsv-combo-list d-none"></div>
 <select id="qtSupplySelect" class="d-none" onchange="onQtSupplySelect()"><option value="">-- เลือกสินค้าซัพพลาย --</option></select>
@@ -17054,12 +17055,17 @@ const price = Number(document.getElementById('qtLinePrice')?.value || 0);
 const disc = Number(document.getElementById('qtLineDisc')?.value || 0);
 if (isSupply) {
 const sp = (window._SUPPLY_PRODUCTS_CACHE || []).find(x => x.SupplyCode === String(document.getElementById('qtSupplySelect')?.value || ''));
+const typedSupply = String(document.getElementById('qtSupplyComboInput')?.value || '').trim();
 const seeP1 = !!window._SUPPLY_CAN_SEE_P1;
 const seeP2 = !!window._SUPPLY_CAN_SEE_P2;
 if (!sp) {
+if (typedSupply) {
+hint.innerHTML = `<span class="badge bg-info-subtle text-dark border border-info"><i class="bi bi-plus-circle-fill me-1"></i>ไม่พบในระบบ — กด "+ เพิ่มรายการ" เพื่อเสนอเป็นสินค้าซัพพลายใหม่ "${esc(typedSupply)}" (แจ้ง ผจก. ทาง Telegram)</span>`;
+} else {
 hint.innerHTML = (!seeP1 && !seeP2)
-? '<span class="text-muted">เลือกสินค้าซัพพลายเพื่อกรอกราคาเสนอ (สอบถามราคาจาก ผจก.)</span>'
-: '<span class="text-muted">เลือกสินค้าซัพพลายเพื่อดูราคาขายตามเกณฑ์ที่ ผจก.กำหนด</span>';
+? '<span class="text-muted">เลือกสินค้าซัพพลาย หรือพิมพ์ชื่อสินค้าใหม่เพื่อกรอกราคาเสนอ</span>'
+: '<span class="text-muted">เลือกสินค้าซัพพลาย หรือพิมพ์ชื่อสินค้าใหม่เพื่อเสนอราคา</span>';
+}
 return;
 }
 const piStr = String(sp.PackInfo || '').trim();
@@ -17067,23 +17073,34 @@ const packBadge = piStr
 ? ` <span class="badge ${piStr.includes('จำหน่ายยกลัง') ? 'bg-warning-subtle text-dark border border-warning' : 'bg-light text-secondary border'} ms-1"><i class="bi bi-box-seam me-1"></i>${esc(piStr)}</span>`
 : '';
 if (!seeP1 && !seeP2) {
-hint.innerHTML = '<span class="badge bg-secondary-subtle text-secondary border"><i class="bi bi-shield-lock me-1"></i>ซ่อนเกณฑ์ราคาซัพพลาย — กรอกราคาเสนอหรือสอบถาม ผจก.</span>' + packBadge;
+hint.innerHTML = '<span class="badge bg-secondary-subtle text-secondary border"><i class="bi bi-shield-lock me-1"></i>ซ่อนเกณฑ์ราคาซัพพลาย — ระบบตรวจเกณฑ์อัตโนมัติตอนบันทึก (ลดไม่เกิน 5% แจ้ง ผจก. / เกิน 5% ส่งอนุมัติ)</span>' + packBadge;
 return;
 }
 if (!seeP1 && seeP2) {
-hint.innerHTML = `<span class="badge bg-info-subtle text-dark border border-info-subtle"><i class="bi bi-tag-fill me-1"></i>ราคาขายมาตรฐาน ฿${Number(sp.Price2 || 0).toFixed(2)}/${esc(sp.Unit || '')}</span>` + packBadge;
+hint.innerHTML = `<span class="badge bg-info-subtle text-dark border border-info-subtle"><i class="bi bi-tag-fill me-1"></i>ราคาขายมาตรฐาน ฿${Number(sp.Price2 || 0).toFixed(2)}/${esc(sp.Unit || '')} · ตรวจเกณฑ์ตอนบันทึก</span>` + packBadge;
 return;
 }
 const eff = qty > 0 ? ((qty * price - disc) / qty) : price;
 const p1 = Number(sp.Price1 || 0);
-const pass = p1 <= 0 || eff >= p1;
+const dropPct = (p1 > 0 && eff < p1) ? (((p1 - eff) / p1) * 100) : 0;
 const p2Txt = seeP2 ? ` | มาตรฐาน ฿${Number(sp.Price2 || 0).toFixed(2)}` : '';
-hint.innerHTML = (pass
-? `<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle-fill me-1"></i>ผ่านเกณฑ์ (ราคาขาย 1 ขั้นต่ำ ฿${p1.toFixed(2)}${p2Txt})</span>`
-: `<span class="badge bg-warning-subtle text-dark border border-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i>ต่ำกว่าราคาขาย 1 (฿${p1.toFixed(2)}) — ส่ง ผจก.อนุมัติ</span>`) + packBadge;
+if (p1 <= 0 || eff >= p1) {
+hint.innerHTML = `<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle-fill me-1"></i>ผ่านเกณฑ์ (ราคาขาย 1 ขั้นต่ำ ฿${p1.toFixed(2)}${p2Txt})</span>` + packBadge;
+} else if (dropPct <= 5) {
+hint.innerHTML = `<span class="badge bg-info-subtle text-dark border border-info"><i class="bi bi-bell-fill me-1"></i>ลดจาก Price1 -${dropPct.toFixed(1)}% (≤5% ผ่านเกณฑ์ Hybrid + แจ้ง ผจก.)</span>` + packBadge;
+} else {
+hint.innerHTML = `<span class="badge bg-warning-subtle text-dark border border-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i>ต่ำกว่า Price1 (฿${p1.toFixed(2)}) -${dropPct.toFixed(1)}% (&gt;5% ส่ง ผจก.อนุมัติ)</span>` + packBadge;
+}
 return;
 }
 const isNew = document.getElementById('qtItemModeNew')?.checked;
+const newTypeVal = String(document.getElementById('qtNewItemType')?.value || 'HAND_ROLL');
+const fwRow = document.getElementById('qtFilmWeightRow');
+if (fwRow) fwRow.classList.toggle('d-none', isNew && newTypeVal === 'SUPPLY');
+if (isNew && newTypeVal === 'SUPPLY') {
+hint.innerHTML = '<span class="badge bg-info-subtle text-dark border border-info"><i class="bi bi-stars me-1"></i>สินค้าซัพพลายใหม่นอกระบบ — ปล่อยผ่านพร้อมแจ้ง ผจก. ทาง Telegram</span>';
+return;
+}
 const it = isNew
 ? { ItemName: document.getElementById('qtNewItemName')?.value || '', ProductType: document.getElementById('qtNewItemType')?.value || 'HAND_ROLL', NetFilmWeightKg: Number(document.getElementById('qtLineNetKg')?.value || 0), RollsPerCarton: Number(document.getElementById('qtLineRpc')?.value || 6) }
 : (_QT_ITEMS_LIST.find(i => String(i.ItemID) === String(document.getElementById('qtItemSelect')?.value || '')) || { NetFilmWeightKg: Number(document.getElementById('qtLineNetKg')?.value || 0), RollsPerCarton: Number(document.getElementById('qtLineRpc')?.value || 6) });
@@ -17096,16 +17113,22 @@ hint.innerHTML = chk.pass
 function addQtLine() {
 const isNew = document.getElementById('qtItemModeNew')?.checked;
 const isSupply = document.getElementById('qtItemModeSupply')?.checked;
-let itemId = '', itemCode = '', itemName = '', productType = 'HAND_ROLL', boxCode = '', coreCode = '', supplyMinPrice = 0;
+let itemId = '', itemCode = '', itemName = '', productType = 'HAND_ROLL', boxCode = '', coreCode = '', supplyMinPrice = 0, isCustomNewSupply = false;
 if (isSupply) {
 const code = String(document.getElementById('qtSupplySelect')?.value || '').trim();
 const sp = (window._SUPPLY_PRODUCTS_CACHE || []).find(x => x.SupplyCode === code);
-if (!sp) return Swal.fire('กรุณาเลือกสินค้าซัพพลาย', '', 'warning');
+if (sp) {
 itemCode = sp.SupplyCode; itemName = sp.ItemName; productType = 'SUPPLY'; supplyMinPrice = Number(sp.Price1 || 0);
+} else {
+const typedName = String(document.getElementById('qtSupplyComboInput')?.value || '').trim();
+if (!typedName) return Swal.fire('กรุณาเลือกสินค้าซัพพลาย หรือพิมพ์ชื่อสินค้าใหม่', '', 'warning');
+itemCode = ''; itemName = typedName; productType = 'SUPPLY'; supplyMinPrice = 0; isCustomNewSupply = true;
+}
 } else if (isNew) {
 itemName = String(document.getElementById('qtNewItemName')?.value || '').trim();
 productType = document.getElementById('qtNewItemType')?.value || 'HAND_ROLL';
 if (!itemName) return Swal.fire('กรุณาระบุชื่อ/สเปกสินค้าใหม่', '', 'warning');
+if (productType === 'SUPPLY') isCustomNewSupply = true;
 } else {
 const iid = document.getElementById('qtItemSelect')?.value || '';
 const it = _QT_ITEMS_LIST.find(i => String(i.ItemID) === String(iid));
@@ -17114,30 +17137,51 @@ const customDisp = String(document.getElementById('qtExistItemDisplayName')?.val
 itemId = it.ItemID; itemCode = it.ItemCode; itemName = customDisp || it.ItemName; productType = it.ProductType || 'HAND_ROLL';
 boxCode = it.BoxCode || ''; coreCode = it.CoreCode || '';
 }
+const isSupplyEffective = productType === 'SUPPLY';
 const qty = Number(document.getElementById('qtLineQty')?.value || 0);
 const unit = document.getElementById('qtLineUnit')?.value || 'ม้วน';
 const unitPrice = Number(document.getElementById('qtLinePrice')?.value || 0);
 const discount = Math.max(0, Number(document.getElementById('qtLineDisc')?.value || 0));
-const netKg = isSupply ? 0 : Number(document.getElementById('qtLineNetKg')?.value || 0);
-const coreKg = isSupply ? 0 : Number(document.getElementById('qtLineCoreKg')?.value || 0);
-const boxKg = isSupply ? 0 : Number(document.getElementById('qtLineBoxKg')?.value || 0);
-const rpc = isSupply ? 1 : Math.max(1, Number(document.getElementById('qtLineRpc')?.value || 6));
+const netKg = isSupplyEffective ? 0 : Number(document.getElementById('qtLineNetKg')?.value || 0);
+const coreKg = isSupplyEffective ? 0 : Number(document.getElementById('qtLineCoreKg')?.value || 0);
+const boxKg = isSupplyEffective ? 0 : Number(document.getElementById('qtLineBoxKg')?.value || 0);
+const rpc = isSupplyEffective ? 1 : Math.max(1, Number(document.getElementById('qtLineRpc')?.value || 6));
 if (qty <= 0 || unitPrice < 0) return Swal.fire('กรุณากรอกจำนวนและราคาให้ถูกต้อง', '', 'warning');
-let chk;
-if (isSupply) {
+let chk, policyBadgeMode = 'PASS';
+if (isSupplyEffective) {
 const eff = qty > 0 ? ((qty * unitPrice - discount) / qty) : unitPrice;
-chk = { minUnit: supplyMinPrice, pass: supplyMinPrice <= 0 || eff >= supplyMinPrice };
+if (isCustomNewSupply) {
+chk = { minUnit: 0, pass: true };
+policyBadgeMode = 'NEW_SUPPLY';
+} else if (!window._SUPPLY_CAN_SEE_P1) {
+chk = { minUnit: 0, pass: true };
+policyBadgeMode = 'PENDING_SERVER';
+} else {
+const dropPct = (supplyMinPrice > 0 && eff < supplyMinPrice) ? (((supplyMinPrice - eff) / supplyMinPrice) * 100) : 0;
+if (supplyMinPrice <= 0 || eff >= supplyMinPrice) {
+chk = { minUnit: supplyMinPrice, pass: true };
+policyBadgeMode = 'PASS';
+} else if (dropPct <= 5) {
+chk = { minUnit: supplyMinPrice, pass: true };
+policyBadgeMode = 'HYBRID_SOFT';
+} else {
+chk = { minUnit: supplyMinPrice, pass: false };
+policyBadgeMode = 'FAIL';
+}
+}
 } else {
 chk = computeQtLinePolicyCheck({ ItemName: itemName, ProductType: productType, NetFilmWeightKg: netKg, RollsPerCarton: rpc }, qty, unit, unitPrice, discount);
+policyBadgeMode = chk.pass ? 'PASS' : 'FAIL';
 }
 QT_CART.push({
-itemId, itemCode, itemName, productType, isNewItem: isNew && !isSupply,
+itemId, itemCode, itemName, productType, isNewItem: (isNew && !isSupplyEffective) || isCustomNewSupply,
 quantity: qty, unit, unitPrice, discount,
 rollsPerCarton: rpc, netFilmWeightKg: netKg, coreWeightKg: coreKg, boxWeightKg: boxKg,
-boxCode, coreCode, policyPass: chk.pass, minPolicyPrice: chk.minUnit,
+boxCode, coreCode, policyPass: chk.pass, policyBadgeMode, minPolicyPrice: chk.minUnit,
 specNotes: collectQtSpecNotes()
 });
 if (isNew) document.getElementById('qtNewItemName').value = '';
+if (isSupply && isCustomNewSupply && document.getElementById('qtSupplyComboInput')) document.getElementById('qtSupplyComboInput').value = '';
 document.getElementById('qtLineDisc').value = '0';
 renderQtCart();
 }
@@ -17199,16 +17243,35 @@ specNotes: (document.getElementById('eqtSpecNotes')?.value || '').trim()
 });
 if (!r.isConfirmed || !r.value) return;
 const v = r.value;
-let chk;
+let chk, policyBadgeMode = 'PASS';
 if (isSupply) {
 const sp = (window._SUPPLY_PRODUCTS_CACHE || []).find(x => x.SupplyCode === l.itemCode);
-const minP = sp ? Number(sp.Price1 || 0) : Number(l.minPolicyPrice || 0);
 const eff = v.quantity > 0 ? ((v.quantity * v.unitPrice - v.discount) / v.quantity) : v.unitPrice;
-chk = { minUnit: minP, pass: minP <= 0 || eff >= minP };
+if (!l.itemCode || !sp) {
+chk = { minUnit: 0, pass: true };
+policyBadgeMode = 'NEW_SUPPLY';
+} else if (!window._SUPPLY_CAN_SEE_P1) {
+chk = { minUnit: 0, pass: true };
+policyBadgeMode = 'PENDING_SERVER';
+} else {
+const minP = Number(sp.Price1 || 0);
+const dropPct = (minP > 0 && eff < minP) ? (((minP - eff) / minP) * 100) : 0;
+if (minP <= 0 || eff >= minP) {
+chk = { minUnit: minP, pass: true };
+policyBadgeMode = 'PASS';
+} else if (dropPct <= 5) {
+chk = { minUnit: minP, pass: true };
+policyBadgeMode = 'HYBRID_SOFT';
+} else {
+chk = { minUnit: minP, pass: false };
+policyBadgeMode = 'FAIL';
+}
+}
 } else {
 chk = computeQtLinePolicyCheck({ ItemName: v.itemName, ProductType: l.productType, NetFilmWeightKg: v.netFilmWeightKg, RollsPerCarton: v.rollsPerCarton }, v.quantity, v.unit, v.unitPrice, v.discount);
+policyBadgeMode = chk.pass ? 'PASS' : 'FAIL';
 }
-QT_CART[idx] = Object.assign({}, l, v, { policyPass: chk.pass, minPolicyPrice: chk.minUnit });
+QT_CART[idx] = Object.assign({}, l, v, { policyPass: chk.pass, policyBadgeMode, minPolicyPrice: chk.minUnit });
 renderQtCart();
 }
 function renderQtCart() {
@@ -17229,7 +17292,7 @@ return `<tr style="cursor:pointer;" onclick="openEditQtLineModal(${idx})" title=
 <td class="text-end tabular-nums">฿${Number(l.unitPrice).toFixed(2)}</td>
 <td class="text-end tabular-nums text-danger">${l.discount > 0 ? ('฿' + Number(l.discount).toFixed(2)) : '-'}</td>
 <td class="text-end fw-bold tabular-nums">฿${lt.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-<td>${l.policyPass ? '<span class="badge bg-success-subtle text-success">ผ่านเกณฑ์</span>' : '<span class="badge bg-danger-subtle text-danger">ต่ำกว่าเกณฑ์</span>'}</td>
+<td>${l.policyBadgeMode === 'PENDING_SERVER' ? '<span class="badge bg-secondary-subtle text-secondary border"><i class="bi bi-shield-lock me-1"></i>รอตรวจเกณฑ์ตอนบันทึก</span>' : (l.policyBadgeMode === 'NEW_SUPPLY' ? '<span class="badge bg-info-subtle text-dark border border-info">ซัพพลายใหม่ (แจ้ง ผจก.)</span>' : (l.policyBadgeMode === 'HYBRID_SOFT' ? '<span class="badge bg-warning-subtle text-dark border border-warning">ลด ≤5% (แจ้ง ผจก.)</span>' : (l.policyPass ? '<span class="badge bg-success-subtle text-success">ผ่านเกณฑ์</span>' : '<span class="badge bg-danger-subtle text-danger">ต่ำกว่าเกณฑ์ (&gt;5%)</span>')))}</td>
 <td class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-warning py-0 px-1 me-1" onclick="event.stopPropagation(); openEditQtLineModal(${idx})" title="แก้ไขรายการ"><i class="bi bi-pencil"></i></button><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="event.stopPropagation(); removeQtLine(${idx})" title="ลบรายการ"><i class="bi bi-x"></i></button></td>
 </tr>`;
 }).join('') || '<tr><td colspan="9" class="text-center text-muted py-3">ยังไม่มีรายการสินค้าในใบเสนอราคา</td></tr>';

@@ -3033,8 +3033,13 @@
                             <input type="date" x-model="incomingFilterEndDate" class="form-control form-control-sm">
                         </div>
                         <div class="col-6 col-md-2">
-                            <label class="form-label small fw-semibold mb-1">กรองตามเดือน/ปี</label>
-                            <input type="month" x-model="incomingFilterMonth" @change="applyIncomingMonthFilter()" class="form-control form-control-sm">
+                            <label class="form-label small fw-semibold mb-1">ผู้จำหน่าย (Supplier)</label>
+                            <select x-model="incomingFilterSupplier" @change="selectedIncomingPoIds = []" class="form-select form-select-sm">
+                                <option value="">ทุกผู้จำหน่าย</option>
+                                <template x-for="sup in getIncomingSupplierFilterOptions()" :key="sup.id">
+                                    <option :value="sup.id" x-text="sup.label"></option>
+                                </template>
+                            </select>
                         </div>
                         <div class="col-6 col-md-2">
                             <label class="form-label small fw-semibold mb-1">สถานะการรับ</label>
@@ -3053,8 +3058,35 @@
                             <input type="text" x-model="incomingSearchQuery" class="form-control form-control-sm" placeholder="พิมพ์เลข PO, รหัส SKU, ชื่อสินค้า...">
                         </div>
                         <div class="col-3 col-md-1">
-                            <button type="button" @click="incomingFilterStartDate=''; incomingFilterEndDate=''; incomingFilterMonth=''; incomingFilterStatus='ACTIVE'; incomingSearchQuery='';" class="btn btn-sm btn-outline-secondary w-100" title="ล้างตัวกรอง">
+                            <button type="button" @click="incomingFilterStartDate=''; incomingFilterEndDate=''; incomingFilterMonth=''; incomingFilterSupplier=''; incomingFilterStatus='ACTIVE'; incomingSearchQuery=''; selectedIncomingPoIds=[];" class="btn btn-sm btn-outline-secondary w-100" title="ล้างตัวกรอง">
                                 <i class="fas fa-rotate-left"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- แถบแคปแผนส่งรวมหลาย PO (แสดงเมื่อเลือกผู้จำหน่าย หรือติ๊กเลือก PO) -->
+                    <div x-show="incomingViewMode === 'grouped' && (incomingFilterSupplier !== '' || selectedIncomingPoIds.length > 0)"
+                         x-cloak
+                         class="alert alert-primary d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-2 small">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <i class="fas fa-layer-group text-primary"></i>
+                            <span class="fw-bold text-navy"
+                                  x-text="selectedIncomingPoIds.length > 0
+                                    ? ('เลือกไว้ ' + selectedIncomingPoIds.length + ' ใบ PO')
+                                    : ('ผู้จำหน่าย: ' + getSupplierName(incomingFilterSupplier) + ' (' + getGroupedIncomingPOs().length + ' ใบ PO)')"></span>
+                            <span class="text-muted">· พร้อมรวมตารางวันส่งสินค้าทุก PO เรียงตามวันที่</span>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button"
+                                    @click="openMultiPoSupplierDeliveryPlanCard()"
+                                    class="btn btn-sm btn-warning text-dark fw-bold py-1 px-3">
+                                <i class="fas fa-camera me-1"></i>แคปแผนส่งรวม (หลาย PO)
+                            </button>
+                            <button type="button"
+                                    x-show="selectedIncomingPoIds.length > 0"
+                                    @click="selectedIncomingPoIds = []"
+                                    class="btn btn-sm btn-outline-secondary py-1 px-2">
+                                ล้างที่ติ๊ก
                             </button>
                         </div>
                     </div>
@@ -3064,6 +3096,12 @@
                         <table class="table table-bordered table-hover align-middle small mb-0">
                             <thead class="table-light">
                                 <tr>
+                                    <th class="text-center" style="width:36px;">
+                                        <input type="checkbox" class="form-check-input"
+                                               :checked="getGroupedIncomingPOs().length > 0 && selectedIncomingPoIds.length === getGroupedIncomingPOs().length"
+                                               @change="toggleSelectAllIncomingPos()"
+                                               title="เลือกทั้งหมดเพื่อแคปแผนส่งรวม">
+                                    </th>
                                     <th style="min-width:155px;">เลขที่ PO</th>
                                     <th style="min-width:180px;">ผู้จำหน่าย</th>
                                     <th style="min-width:220px;">สรุปรายการสินค้า</th>
@@ -3076,10 +3114,10 @@
                             </thead>
                             <tbody>
                                 <tr x-show="incomingState.loading && !incomingState.loaded">
-                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 8 : 7" class="text-center text-primary py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังโหลดแผนสินค้าเข้า (PO) จากระบบ...</td>
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 9 : 8" class="text-center text-primary py-4"><span class="spinner-border spinner-border-sm me-2"></span>กำลังโหลดแผนสินค้าเข้า (PO) จากระบบ...</td>
                                 </tr>
                                 <tr x-show="!incomingState.loading && incomingState.error">
-                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 8 : 7" class="text-center text-danger py-4">
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 9 : 8" class="text-center text-danger py-4">
                                         <i class="fas fa-triangle-exclamation me-2"></i><span x-text="incomingState.error"></span>
                                         <button type="button" @click="loadIncomingPlans(true)" class="btn btn-sm btn-outline-danger ms-2">ลองใหม่</button>
                                     </td>
@@ -3087,7 +3125,12 @@
                                 <template x-for="po in (!incomingState.error ? getGroupedIncomingPOs() : [])" :key="po.IncomingId">
                                     <tr style="cursor:pointer;"
                                         @click="openIncomingPoQueueModal(po.IncomingId)"
-                                        :class="po.DueStatus === 'Overdue' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-danger' : (po.DueStatus === 'DueToday' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-warning' : '')">
+                                        :class="isIncomingPoSelected(po.IncomingId) ? 'table-primary bg-opacity-10' : (po.DueStatus === 'Overdue' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-danger' : (po.DueStatus === 'DueToday' && po.totalRemainingQty > 0 && po.BaseStatus !== 'Cancelled' ? 'table-warning' : ''))">
+                                        <td class="align-middle text-center" @click.stop>
+                                            <input type="checkbox" class="form-check-input"
+                                                   :checked="isIncomingPoSelected(po.IncomingId)"
+                                                   @change="toggleSelectIncomingPo(po.IncomingId)">
+                                        </td>
                                         <td class="align-middle">
                                             <div class="d-flex align-items-center gap-2">
                                                 <i class="fas fa-up-right-from-square text-primary opacity-75" style="font-size:11px;"></i>
@@ -3167,7 +3210,7 @@
                                     </tr>
                                 </template>
                                 <tr x-show="!incomingState.loading && !incomingState.error && getGroupedIncomingPOs().length === 0">
-                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 8 : 7" class="text-center text-muted py-4">ยังไม่มีรายการแผนสินค้าเข้า (PO) ตามเงื่อนไขที่เลือก</td>
+                                    <td :colspan="hasRole('Manager', 'Admin', 'Purchasing') ? 9 : 8" class="text-center text-muted py-4">ยังไม่มีรายการแผนสินค้าเข้า (PO) ตามเงื่อนไขที่เลือก</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -7740,6 +7783,8 @@
                 incomingViewMode: 'grouped',
                 expandedIncomingIds: {},
                 activeIncomingPoModalId: '',
+                incomingFilterSupplier: '',
+                selectedIncomingPoIds: [],
                 serverNotifications: [],
                 readNotifIds: [],
 
@@ -10410,8 +10455,10 @@
                     const q = (this.incomingSearchQuery || '').trim().toLowerCase();
                     const startD = this.incomingFilterStartDate;
                     const endD = this.incomingFilterEndDate;
+                    const supF = String(this.incomingFilterSupplier || '').trim();
 
                     return this.getJoinedIncomingRows().filter(r => {
+                        if (supF && String(r.SupplierId || '') !== supF) return false;
                         if (startD && r.ExpectedDate < startD) return false;
                         if (endD && r.ExpectedDate > endD) return false;
                         if (q) {
@@ -10537,12 +10584,49 @@
                         });
                 },
 
+                getIncomingSupplierFilterOptions() {
+                    const seen = {};
+                    const out = [];
+                    (this.incomingHeaders || []).forEach(h => {
+                        if (this.isPRHeader(h)) return;
+                        const sid = String(h.SupplierId || '').trim();
+                        if (!sid || seen[sid]) return;
+                        seen[sid] = true;
+                        out.push({ id: sid, label: this.getSupplierName(sid) });
+                    });
+                    return out.sort((a, b) => String(a.label).localeCompare(String(b.label), 'th'));
+                },
+
+                toggleSelectIncomingPo(incomingId) {
+                    const id = String(incomingId || '');
+                    if (!id) return;
+                    const cur = Array.isArray(this.selectedIncomingPoIds) ? this.selectedIncomingPoIds.slice() : [];
+                    const idx = cur.indexOf(id);
+                    if (idx >= 0) cur.splice(idx, 1);
+                    else cur.push(id);
+                    this.selectedIncomingPoIds = cur;
+                },
+
+                isIncomingPoSelected(incomingId) {
+                    return Array.isArray(this.selectedIncomingPoIds) && this.selectedIncomingPoIds.includes(String(incomingId || ''));
+                },
+
+                toggleSelectAllIncomingPos() {
+                    const list = this.getGroupedIncomingPOs();
+                    if (this.selectedIncomingPoIds.length === list.length && list.length > 0) {
+                        this.selectedIncomingPoIds = [];
+                    } else {
+                        this.selectedIncomingPoIds = list.map(po => String(po.IncomingId));
+                    }
+                },
+
                 getGroupedIncomingPOs(skipFilters = false) {
                     const today = getTodayThai();
                     const q = skipFilters ? '' : (this.incomingSearchQuery || '').trim().toLowerCase();
                     const startD = skipFilters ? '' : this.incomingFilterStartDate;
                     const endD = skipFilters ? '' : this.incomingFilterEndDate;
                     const st = skipFilters ? '' : this.incomingFilterStatus;
+                    const supF = skipFilters ? '' : String(this.incomingFilterSupplier || '').trim();
 
                     const allJoined = this.getJoinedIncomingRows();
                     const map = {};
@@ -10662,6 +10746,7 @@
 
                     return groups
                         .filter(g => {
+                            if (supF && String(g.SupplierId || '') !== supF) return false;
                             // Date range filter: match PO next date OR any item/schedule date in range
                             if (startD || endD) {
                                 const dates = [g.ExpectedDate]
@@ -15393,6 +15478,161 @@
                     } catch (e) {
                         Swal.fire('ผิดพลาด', e.message || String(e), 'error');
                     }
+                },
+
+                async openMultiPoSupplierDeliveryPlanCard() {
+                    const visible = this.getGroupedIncomingPOs();
+                    const picked = (this.selectedIncomingPoIds && this.selectedIncomingPoIds.length > 0)
+                        ? visible.filter(po => this.selectedIncomingPoIds.includes(String(po.IncomingId)))
+                        : visible;
+                    if (!picked.length) {
+                        Swal.fire('ไม่พบใบ PO ที่ต้องการรวมแผนส่ง', 'กรุณาเลือกผู้จำหน่ายหรือติ๊กเลือกใบ PO อย่างน้อย 1 ใบ', 'warning');
+                        return;
+                    }
+                    const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                    const fmtQty = (v) => {
+                        const n = Number(v || 0);
+                        return Number.isInteger(n) ? n.toLocaleString('th-TH') : n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    };
+
+                    const supNames = Array.from(new Set(picked.map(po => po.SupplierName).filter(Boolean)));
+                    const supplierHeading = supNames.length === 1 ? supNames[0] : (supNames.slice(0, 2).join(', ') + (supNames.length > 2 ? ` และอีก ${supNames.length - 2} ราย` : ''));
+                    const poNumbersList = picked.map(po => po.PONo).join(', ');
+
+                    // Flatten all PO delivery rounds (or single-delivery items) sorted chronologically by scheduled date
+                    const timeline = [];
+                    picked.forEach(po => {
+                        const schs = po.schedules || [];
+                        const itemSummary = po.itemCount === 1
+                            ? `${po.firstSku ? (po.firstSku + ' — ') : ''}${po.firstTitle}`
+                            : `${po.firstTitle} (+อีก ${po.itemCount - 1} รายการ)`;
+                        if (schs.length > 0) {
+                            schs.forEach(s => {
+                                timeline.push({
+                                    date: String(s.ScheduledDate || po.ExpectedDate || '').slice(0, 10),
+                                    poNo: po.PONo,
+                                    roundLabel: `รอบที่ ${s.RoundNo}`,
+                                    itemText: itemSummary,
+                                    qty: Number(s.ScheduledQty || 0),
+                                    remQty: Number(s.RemainingQty || 0),
+                                    unit: po.unitLabel && po.unitLabel !== 'รายการ' ? po.unitLabel : '',
+                                    done: s.Status === 'Completed' || Number(s.RemainingQty || 0) <= 0,
+                                    partial: !(s.Status === 'Completed' || Number(s.RemainingQty || 0) <= 0) && Number(s.ReceivedQty || 0) > 0,
+                                    note: s.Note || '-'
+                                });
+                            });
+                        } else {
+                            (po.items || []).forEach(it => {
+                                const sku = this.getProductSku(it.ProductId);
+                                const title = this.getProductTitle(it.ProductId);
+                                const done = it.BaseStatus === 'Completed' || Number(it.RemainingQty || 0) <= 0;
+                                timeline.push({
+                                    date: String(it.ExpectedDate || po.ExpectedDate || '').slice(0, 10),
+                                    poNo: po.PONo,
+                                    roundLabel: 'ส่งตาม PO',
+                                    itemText: `${sku ? (sku + ' — ') : ''}${title}`,
+                                    qty: Number(it.POOrderedQty || it.ScheduledQty || 0),
+                                    remQty: Number(it.RemainingQty || 0),
+                                    unit: String(it.Unit || '').trim(),
+                                    done,
+                                    partial: !done && Number(it.ReceivedQty || 0) > 0,
+                                    note: '-'
+                                });
+                            });
+                        }
+                    });
+                    timeline.sort((a, b) => String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99')) || String(a.poNo).localeCompare(String(b.poNo)));
+
+                    const rowsHtml = timeline.map(t => {
+                        const stBadge = t.done
+                            ? '<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">ส่งครบแล้ว</span>'
+                            : (t.partial
+                                ? '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">ส่งแล้วบางส่วน</span>'
+                                : '<span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:999px;font-weight:700;font-size:12px;">รอจัดส่ง</span>');
+                        return `<tr style="${t.done ? 'background:#f0fdf4;' : ''}">
+                            <td style="text-align:center;font-weight:800;font-size:15px;color:#0f172a;white-space:nowrap;">${esc(this.formatDateThai(t.date))}</td>
+                            <td style="white-space:nowrap;">
+                                <div style="font-family:monospace;font-weight:800;color:#1e3a8a;">${esc(t.poNo)}</div>
+                                <div style="font-size:12px;color:#4f46e5;font-weight:700;">${esc(t.roundLabel)}</div>
+                            </td>
+                            <td style="font-weight:600;color:#0f172a;">${esc(t.itemText)}</td>
+                            <td style="text-align:right;font-weight:800;font-size:15px;color:#0f172a;white-space:nowrap;">${fmtQty(t.qty)}${t.unit ? (' ' + esc(t.unit)) : ''}</td>
+                            <td style="text-align:center;white-space:nowrap;">${stBadge}</td>
+                            <td style="color:#475569;font-size:13px;">${esc(t.note)}</td>
+                        </tr>`;
+                    }).join('');
+
+                    const win = window.open('', '_blank', 'width=820,height=880');
+                    if (!win) { Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อเปิดใบแจ้งแผนส่งรวม', 'warning'); return; }
+                    win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>แผนกำหนดส่งสินค้ารวม (${picked.length} PO)</title>
+                    <style>
+                      @page { size: A4 portrait; margin: 10mm; }
+                      * { box-sizing: border-box; }
+                      body { font-family: 'Sarabun', 'TH Sarabun New', Tahoma, sans-serif; background: #e2e8f0; color: #0f172a; margin: 0; padding: 18px 12px; }
+                      .bar { max-width: 740px; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+                      .bar button { background: #facc15; color: #0f172a; border: none; padding: 6px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 13px; }
+                      .card { max-width: 740px; margin: 0 auto; background: #fff; border-radius: 14px; overflow: hidden; box-shadow: 0 10px 28px rgba(15,23,42,.12); border: 1px solid #cbd5e1; }
+                      .head { background: linear-gradient(135deg, #0f172a, #1e3a8a); color: #fff; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+                      .head-left { display: flex; align-items: center; gap: 12px; }
+                      .head img { height: 48px; background: #fff; padding: 4px; border-radius: 8px; }
+                      .badge-title { background: #facc15; color: #0f172a; font-weight: 800; font-size: 14px; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+                      .body { padding: 18px 20px; }
+                      .meta { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+                      .meta-lbl { font-size: 12px; color: #64748b; }
+                      .meta-val { font-size: 16px; font-weight: 800; color: #0f172a; }
+                      .sec-title { font-size: 14px; font-weight: 800; color: #1e3a8a; margin: 12px 0 8px; }
+                      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+                      th { background: #eff6ff; color: #1e3a8a; font-weight: 700; padding: 8px 9px; border: 1px solid #bfdbfe; }
+                      td { padding: 9px; border: 1px solid #e2e8f0; vertical-align: middle; }
+                      .foot { margin-top: 16px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #78350f; line-height: 1.55; }
+                      @media print { body { background: #fff; padding: 0; } .bar { display: none !important; } .card { box-shadow: none; border: 1px solid #cbd5e1; } }
+                    </style></head><body>
+                      <div class="bar">
+                        <span>📸 แคปกรอบสีขาวด้านล่างส่ง LINE ให้ซัพพลายเออร์ได้ทันที (รวม ${picked.length} ใบ PO)</span>
+                        <button onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button>
+                      </div>
+                      <div class="card">
+                        <div class="head">
+                          <div class="head-left">
+                            <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV">
+                            <div>
+                              <div style="font-size:17px;font-weight:800;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div>
+                              <div style="font-size:12px;opacity:.85;">JSV INTERPRODUCTS CO., LTD. · โทร. 038-206-168, 088-1809449</div>
+                            </div>
+                          </div>
+                          <div class="badge-title">แผนส่งสินค้ารวม (${picked.length} PO)</div>
+                        </div>
+                        <div class="body">
+                          <div class="meta">
+                            <div class="meta-lbl">เรียน ผู้จำหน่าย (Supplier)</div>
+                            <div class="meta-val">${esc(supplierHeading)}</div>
+                            <div style="font-size:13px;color:#334155;margin-top:4px;"><strong>อ้างอิงเลขที่ PO:</strong> <span style="font-family:monospace;color:#1e3a8a;font-weight:700;">${esc(poNumbersList)}</span></div>
+                          </div>
+
+                          <div class="sec-title">🚚 ตารางกำหนดวันส่งสินค้ารวม เรียงตามวันนัด (${timeline.length} เที่ยว/รายการ)</div>
+                          <table>
+                            <thead>
+                              <tr>
+                                <th style="width:105px;text-align:center;">วันนัดส่ง</th>
+                                <th style="width:115px;text-align:left;">เลขที่ PO / รอบ</th>
+                                <th style="text-align:left;">รหัสสินค้า / รายการ</th>
+                                <th style="width:115px;text-align:right;">จำนวนส่ง</th>
+                                <th style="width:95px;text-align:center;">สถานะ</th>
+                                <th style="width:105px;text-align:left;">หมายเหตุ</th>
+                              </tr>
+                            </thead>
+                            <tbody>${rowsHtml}</tbody>
+                          </table>
+
+                          <div class="foot">
+                            <div><strong>🕒 เวลาเปิดรับสินค้า:</strong> 08.10–12.00 น. และ 13.10–17.00 น.</div>
+                            <div><strong>📍 สถานที่จัดส่ง:</strong> 2/9 หมู่ 3 ต.มาบไผ่ อ.บ้านบึง จ.ชลบุรี 20170</div>
+                            <div><strong>📄 หมายเหตุ:</strong> กรุณาแนบใบสั่งซื้อ (PO) ให้ตรงกับแต่ละรอบที่จัดส่งสินค้า</div>
+                          </div>
+                        </div>
+                      </div>
+                    </body></html>`);
+                    win.document.close();
                 },
 
                 async openSupplierDeliveryPlanCard(incomingId) {

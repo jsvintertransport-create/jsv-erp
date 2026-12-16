@@ -10806,23 +10806,44 @@ function createQuotation_(user, payload, requestId) {
 
     const isSupplyLine = String(ln.productType || '').trim().toUpperCase() === 'SUPPLY';
     let minPrice = 0;
+    let isCustomNewSupply = false;
     if (isSupplyLine) {
-      minPrice = Number(ln.minPolicyPrice || 0);
-      if (minPrice <= 0 && ln.itemCode) {
+      let spMatch = null;
+      if (ln.itemCode) {
         try {
-          const spMatch = getSupplyProductsList_().find(s => String(s.SupplyCode).toUpperCase() === String(ln.itemCode).trim().toUpperCase());
-          if (spMatch) minPrice = Number(spMatch.Price1 || 0);
+          spMatch = getSupplyProductsList_().find(s => String(s.SupplyCode).toUpperCase() === String(ln.itemCode).trim().toUpperCase()) || null;
         } catch (eSup) {}
+      }
+      if (spMatch) {
+        minPrice = Number(spMatch.Price1 || 0);
+      } else {
+        isCustomNewSupply = true;
       }
     } else {
       const pEval = computeFilmMinPrice_(itemProxy, cartons, [], tiers, unit, payTerm);
       minPrice = Number(pEval.minPricePerUnit || 0);
     }
     const effectiveUnitPrice = qty > 0 ? ((qty * unitPrice - discount) / qty) : unitPrice;
-    const pass = minPrice <= 0 || effectiveUnitPrice >= minPrice;
-    if (!pass) {
+    let pass = minPrice <= 0 || effectiveUnitPrice >= minPrice;
+    if (isSupplyLine && !isCustomNewSupply && minPrice > 0 && effectiveUnitPrice < minPrice) {
+      const dropPct = ((minPrice - effectiveUnitPrice) / minPrice) * 100;
+      if (dropPct <= 5) {
+        // Hybrid Rule (<=5% below Price1): allow pass + alert Executive via Telegram
+        pass = true;
+        if (!Array.isArray(payload._hybridAlerts)) payload._hybridAlerts = [];
+        payload._hybridAlerts.push((ln.itemCode || ln.itemName || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (ต่ำกว่า Price1 ฿' + minPrice.toFixed(2) + ' อยู่ -' + dropPct.toFixed(1) + '% · ปล่อยผ่านเกณฑ์ Hybrid ≤5%)');
+      } else {
+        pass = false;
+        needsApproval = true;
+        warnParts.push((ln.itemCode || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (ต่ำกว่า Price1 ฿' + minPrice.toFixed(2) + ' อยู่ -' + dropPct.toFixed(1) + '% เกิน 5% — ต้องขออนุมัติ)');
+      }
+    } else if (isCustomNewSupply) {
+      pass = true;
+      if (!Array.isArray(payload._hybridAlerts)) payload._hybridAlerts = [];
+      payload._hybridAlerts.push('🆕 ซัพพลายใหม่นอกระบบ: ' + String(ln.itemName || '-') + ' · ' + qty + ' ' + unit + ' × ฿' + effectiveUnitPrice.toFixed(2));
+    } else if (!pass) {
       needsApproval = true;
-      warnParts.push((ln.itemCode || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (' + (isSupplyLine ? 'ราคาขาย 1 ขั้นต่ำ ' : 'ขั้นต่ำ ') + '฿' + minPrice.toFixed(2) + ')');
+      warnParts.push((ln.itemCode || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (ขั้นต่ำ ฿' + minPrice.toFixed(2) + ')');
     }
     const lineTotal = Number((qty * unitPrice).toFixed(2));
     subtotal += lineTotal;
@@ -10833,7 +10854,7 @@ function createQuotation_(user, payload, requestId) {
       ItemCode: String(ln.itemCode || '').trim(),
       ItemName: String(ln.itemName || '').trim(),
       ProductType: isSupplyLine ? 'SUPPLY' : String(ln.productType || 'HAND_ROLL').trim(),
-      IsNewItem: isSupplyLine ? false : !String(ln.itemId || '').trim(),
+      IsNewItem: isSupplyLine ? isCustomNewSupply : !String(ln.itemId || '').trim(),
       Quantity: qty,
       Unit: unit,
       RollsPerCarton: rpc,
@@ -10947,6 +10968,22 @@ function createQuotation_(user, payload, requestId) {
 
     invalidateProdCacheVersion_();
     writeAudit_(user.Username, user.RoleCode, 'QUOTATION', 'CREATE_QUOTATION', 'Quotations', quoteId, '', 'จัดทำใบเสนอราคา ' + quoteNumber + ' (Rev.1, ' + headerObj.PricePolicyCheckStatus + ')');
+    if (Array.isArray(payload._hybridAlerts) && payload._hybridAlerts.length > 0) {
+      try {
+        if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendApprovalAlert === 'function') {
+          JSV_NOTIFY.sendApprovalAlert({
+            category: 'PRICE_DROP_WATCH',
+            docNumber: quoteNumber,
+            resourceId: quoteId,
+            customerName: headerObj.CustomerName || '',
+            amount: grandTotal,
+            summary: '📌 แจ้งเตือนใบเสนอราคา (เกณฑ์ Hybrid ซัพพลาย ≤5% / รายการใหม่นอกระบบ)',
+            reason: payload._hybridAlerts.join(' | '),
+            requestedBy: ownerRealName || user.Username
+          });
+        }
+      } catch (_eHyb) {}
+    }
     return { quoteId: quoteId, quoteNumber: quoteNumber, workflowStage: workflowStage, approvalStatus: approvalStatus, pricePolicyStatus: headerObj.PricePolicyCheckStatus, currentRevNo: 1, grandTotal: grandTotal };
   } finally {
     lock.releaseLock();
@@ -11608,23 +11645,44 @@ function updateQuotation_(user, payload) {
 
     const isSupplyLine = String(ln.productType || '').trim().toUpperCase() === 'SUPPLY';
     let minPrice = 0;
+    let isCustomNewSupply = false;
     if (isSupplyLine) {
-      minPrice = Number(ln.minPolicyPrice || 0);
-      if (minPrice <= 0 && ln.itemCode) {
+      let spMatch = null;
+      if (ln.itemCode) {
         try {
-          const spMatch = getSupplyProductsList_().find(s => String(s.SupplyCode).toUpperCase() === String(ln.itemCode).trim().toUpperCase());
-          if (spMatch) minPrice = Number(spMatch.Price1 || 0);
+          spMatch = getSupplyProductsList_().find(s => String(s.SupplyCode).toUpperCase() === String(ln.itemCode).trim().toUpperCase()) || null;
         } catch (eSup) {}
+      }
+      if (spMatch) {
+        minPrice = Number(spMatch.Price1 || 0);
+      } else {
+        isCustomNewSupply = true;
       }
     } else {
       const pEval = computeFilmMinPrice_(itemProxy, cartons, [], tiers, unit, payTerm);
       minPrice = Number(pEval.minPricePerUnit || 0);
     }
     const effectiveUnitPrice = qty > 0 ? ((qty * unitPrice - discount) / qty) : unitPrice;
-    const pass = minPrice <= 0 || effectiveUnitPrice >= minPrice;
-    if (!pass) {
+    let pass = minPrice <= 0 || effectiveUnitPrice >= minPrice;
+    if (isSupplyLine && !isCustomNewSupply && minPrice > 0 && effectiveUnitPrice < minPrice) {
+      const dropPct = ((minPrice - effectiveUnitPrice) / minPrice) * 100;
+      if (dropPct <= 5) {
+        // Hybrid Rule (<=5% below Price1): allow pass + alert Executive via Telegram
+        pass = true;
+        if (!Array.isArray(payload._hybridAlerts)) payload._hybridAlerts = [];
+        payload._hybridAlerts.push((ln.itemCode || ln.itemName || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (ต่ำกว่า Price1 ฿' + minPrice.toFixed(2) + ' อยู่ -' + dropPct.toFixed(1) + '% · ปล่อยผ่านเกณฑ์ Hybrid ≤5%)');
+      } else {
+        pass = false;
+        needsApproval = true;
+        warnParts.push((ln.itemCode || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (ต่ำกว่า Price1 ฿' + minPrice.toFixed(2) + ' อยู่ -' + dropPct.toFixed(1) + '% เกิน 5% — ต้องขออนุมัติ)');
+      }
+    } else if (isCustomNewSupply) {
+      pass = true;
+      if (!Array.isArray(payload._hybridAlerts)) payload._hybridAlerts = [];
+      payload._hybridAlerts.push('🆕 ซัพพลายใหม่นอกระบบ: ' + String(ln.itemName || '-') + ' · ' + qty + ' ' + unit + ' × ฿' + effectiveUnitPrice.toFixed(2));
+    } else if (!pass) {
       needsApproval = true;
-      warnParts.push((ln.itemCode || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (' + (isSupplyLine ? 'ราคาขาย 1 ขั้นต่ำ ' : 'ขั้นต่ำ ') + '฿' + minPrice.toFixed(2) + ')');
+      warnParts.push((ln.itemCode || ('รายการที่ ' + (idx + 1))) + ': เสนอ ฿' + effectiveUnitPrice.toFixed(2) + '/' + unit + ' (ขั้นต่ำ ฿' + minPrice.toFixed(2) + ')');
     }
     const lineTotal = Number((qty * unitPrice).toFixed(2));
     subtotal += lineTotal;
@@ -11635,7 +11693,7 @@ function updateQuotation_(user, payload) {
       ItemCode: String(ln.itemCode || '').trim(),
       ItemName: String(ln.itemName || '').trim(),
       ProductType: isSupplyLine ? 'SUPPLY' : String(ln.productType || 'HAND_ROLL').trim(),
-      IsNewItem: isSupplyLine ? false : !String(ln.itemId || '').trim(),
+      IsNewItem: isSupplyLine ? isCustomNewSupply : !String(ln.itemId || '').trim(),
       Quantity: qty,
       Unit: unit,
       RollsPerCarton: rpc,
