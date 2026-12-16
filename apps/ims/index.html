@@ -3294,14 +3294,9 @@
                                             <small class="text-muted" style="font-size:11px;" x-show="sup.totalBeforeVat > 0" x-text="'ก่อน VAT ฿' + Number(sup.totalBeforeVat).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></small>
                                         </td>
                                         <td class="text-center text-nowrap" @click.stop>
-                                            <div class="d-flex justify-content-center gap-1">
-                                                <button type="button" @click="openSupplier360Modal(sup.SupplierId)" class="btn btn-sm btn-primary fw-semibold py-0 px-2">
-                                                    <i class="fas fa-magnifying-glass-chart me-1"></i>เปิด 360°
-                                                </button>
-                                                <button type="button" @click="openSupplier360CaptureCard(sup.SupplierId)" class="btn btn-sm btn-warning text-dark fw-semibold py-0 px-2" title="แคปแผนส่งรวมทุก PO ของเจ้านี้ส่ง LINE">
-                                                    <i class="fas fa-camera"></i>
-                                                </button>
-                                            </div>
+                                            <button type="button" @click="openSupplier360Modal(sup.SupplierId)" class="btn btn-sm btn-primary fw-semibold py-0 px-3">
+                                                <i class="fas fa-magnifying-glass-chart me-1"></i>เปิด 360°
+                                            </button>
                                         </td>
                                     </tr>
                                 </template>
@@ -6701,11 +6696,6 @@
                                 </div>
                             </div>
                             <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                                <button type="button"
-                                        @click="openSupplier360CaptureCard(getActiveSupplier360Data().SupplierId)"
-                                        class="btn btn-sm btn-warning text-dark fw-bold">
-                                    <i class="fas fa-camera me-1"></i>แคปส่งซัพพลายเออร์ (รวมทุก PO)
-                                </button>
                                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                             </div>
                         </div>
@@ -10981,6 +10971,8 @@
                             : `${po.firstTitle} (+อีก ${po.itemCount - 1} รายการ)`;
                         if (schs.length > 0) {
                             schs.forEach(s => {
+                                const isDone = s.Status === 'Completed' || Number(s.RemainingQty || 0) <= 0;
+                                if (isDone) return;
                                 timeline.push({
                                     key: 'sch-' + (s.ScheduleId || (po.IncomingId + '-' + s.RoundNo)),
                                     date: String(s.ScheduledDate || po.ExpectedDate || '').slice(0, 10),
@@ -10992,7 +10984,7 @@
                                     receivedQty: Number(s.ReceivedQty || 0),
                                     remainingQty: Number(s.RemainingQty || 0),
                                     unit: po.unitLabel && po.unitLabel !== 'รายการ' ? po.unitLabel : '',
-                                    done: s.Status === 'Completed' || Number(s.RemainingQty || 0) <= 0,
+                                    done: false,
                                     note: s.Note || '-',
                                     poObj: po,
                                     schObj: s,
@@ -11004,6 +10996,7 @@
                                 const sku = this.getProductSku(it.ProductId);
                                 const title = this.getProductTitle(it.ProductId);
                                 const done = it.BaseStatus === 'Completed' || Number(it.RemainingQty || 0) <= 0;
+                                if (done) return;
                                 timeline.push({
                                     key: 'it-' + it.IncomingItemId,
                                     date: String(it.ExpectedDate || po.ExpectedDate || '').slice(0, 10),
@@ -11015,7 +11008,7 @@
                                     receivedQty: Number(it.ReceivedQty || 0),
                                     remainingQty: Number(it.RemainingQty || 0),
                                     unit: String(it.Unit || '').trim(),
-                                    done,
+                                    done: false,
                                     note: '-',
                                     poObj: po,
                                     schObj: null,
