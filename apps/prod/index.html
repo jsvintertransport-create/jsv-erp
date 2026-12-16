@@ -14675,7 +14675,8 @@ if (activePlans.length > 0) {
   }).join('');
 }
 
-if (unplannedSug.length > 0) {
+const isOpOnlyJmbBoard = CURRENT_USER && String(CURRENT_USER.RoleCode || '').toUpperCase() === 'OPERATOR';
+if (!isOpOnlyJmbBoard && unplannedSug.length > 0) {
   rightHtml += `<div class="small fw-bold text-danger ${activePlans.length ? 'mt-3 pt-2 border-top' : ''} mb-2"><i class="bi bi-cpu-fill me-1"></i>คำนวณขาดสต็อกอัตโนมัติ (ยังไม่ออกใบแผน · ${unplannedSug.length})</div>`;
   rightHtml += unplannedSug.slice(0, 6).map((item, idx) => {
     const p = item.p;
@@ -14776,9 +14777,12 @@ const today = new Date().toISOString().slice(0, 10);
 if (document.getElementById('djDate') && !document.getElementById('djDate').value) document.getElementById('djDate').value = today;
 if (!window._dailyJumboRows || !window._dailyJumboRows.length) renderSkeletonRows('dailyJumboTbody', 8, 5);
 try {
+const isOpOnlyJmb = CURRENT_USER && String(CURRENT_USER.RoleCode || '').toUpperCase() === 'OPERATOR';
+const incSoEl = document.getElementById('mrpIncSo');
+if (isOpOnlyJmb && incSoEl) { incSoEl.checked = false; incSoEl.disabled = true; }
 const mrpRes = await callApi('getJumboMrpBundle', {
 includeOpenJobs: (document.getElementById('mrpIncJobs') || { checked: true }).checked,
-includeReadySO: (document.getElementById('mrpIncSo') || { checked: true }).checked,
+includeReadySO: isOpOnlyJmb ? false : (incSoEl ? incSoEl.checked : true),
 scrapBufferPct: Number((document.getElementById('mrpScrapPct') || {}).value || 3)
 });
 if (mySeq !== _DJ_REQ_SEQ || myViewSeq !== _VIEW_SWITCH_SEQ || CURRENT_VIEW !== 'jumbo_daily') return;
@@ -15460,6 +15464,10 @@ if (!btn) return;
 const c = tabCfg[id];
 btn.className = 'btn btn-sm fw-semibold ' + (c.active ? c.on : c.off);
 });
+const isOpOnly = CURRENT_USER && String(CURRENT_USER.RoleCode || '').toUpperCase() === 'OPERATOR';
+if (isOpOnly && mode === 'READY_SO') mode = 'OPEN';
+const readyCardCol = document.getElementById('planCardReadySo') && document.getElementById('planCardReadySo').closest('.col-6');
+if (readyCardCol) readyCardCol.classList.toggle('d-none', Boolean(isOpOnly));
 const jobsWrap = document.getElementById('planJobsWrap');
 const readyWrap = document.getElementById('planReadySoWrap');
 const boardWrap = document.getElementById('planSplitBoardWrap');
@@ -15470,7 +15478,9 @@ if (boardWrap) boardWrap.classList.toggle('d-none', !useBoard);
 if (useBoard) {
 if (jobsWrap) jobsWrap.classList.add('d-none');
 if (readyWrap) readyWrap.classList.add('d-none');
-if (heading) heading.innerHTML = '<i class="bi bi-kanban-fill text-primary me-1"></i> บอร์ดคิววางแผน &amp; กำลังผลิตหน้าเครื่อง';
+if (heading) heading.innerHTML = isOpOnly
+  ? '<i class="bi bi-gear-wide-connected text-primary me-1"></i> คิวใบสั่งผลิตหน้าเครื่อง (JOB ที่เปิดแล้ว)'
+  : '<i class="bi bi-kanban-fill text-primary me-1"></i> บอร์ดคิววางแผน &amp; กำลังผลิตหน้าเครื่อง';
 renderPlanSplitQueueBoard_();
 } else if (mode === 'READY_SO') {
 if (jobsWrap) jobsWrap.classList.add('d-none');
@@ -15516,6 +15526,11 @@ function renderPlanSplitQueueBoard_() {
 const leftEl = document.getElementById('planQueueLeftBody');
 const rightEl = document.getElementById('planQueueRightBody');
 if (!leftEl || !rightEl) return;
+const isOpOnly = CURRENT_USER && String(CURRENT_USER.RoleCode || '').toUpperCase() === 'OPERATOR';
+const leftPanel = leftEl.closest('.sq-panel');
+const gridEl = leftEl.closest('.sq-board-grid');
+if (leftPanel) leftPanel.classList.toggle('d-none', Boolean(isOpOnly));
+if (gridEl) gridEl.style.gridTemplateColumns = isOpOnly ? '1fr' : '';
 const q = String((document.getElementById('jobSearch') || {}).value || '').trim().toLowerCase();
 const now = new Date();
 const curYM = now.getFullYear() * 100 + (now.getMonth() + 1);

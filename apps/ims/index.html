@@ -2779,10 +2779,15 @@
                             <i class="fas fa-filter-circle-xmark me-1"></i>แสดงทุกสถานะ
                         </button>
                     </div>
-                    <button type="button" @click="loadIncomingPlans(true)" :disabled="incomingState.loading" class="btn btn-sm btn-outline-primary py-0 px-2">
-                        <i class="fas fa-rotate me-1" :class="incomingState.loading ? 'fa-spin' : ''"></i>
-                        <span x-text="incomingState.loading ? 'กำลังโหลด...' : 'รีเฟรชข้อมูล PO'"></span>
-                    </button>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" x-show="hasRole('Manager', 'Admin', 'Purchasing')" @click="openCreateStandalonePOModal()" class="btn btn-sm btn-primary fw-semibold py-0 px-2">
+                            <i class="fas fa-file-invoice-dollar me-1"></i>+ ออกใบ PO (ส่วนลด % / ทยอยส่ง)
+                        </button>
+                        <button type="button" @click="loadIncomingPlans(true)" :disabled="incomingState.loading" class="btn btn-sm btn-outline-primary py-0 px-2">
+                            <i class="fas fa-rotate me-1" :class="incomingState.loading ? 'fa-spin' : ''"></i>
+                            <span x-text="incomingState.loading ? 'กำลังโหลด...' : 'รีเฟรชข้อมูล PO'"></span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Express Guardrail: Pending Express SKU Mapping Queue -->
@@ -3105,6 +3110,15 @@
                                                         @click.stop="confirmIncomingPlan(row.IncomingId)"
                                                         class="btn btn-sm btn-outline-primary py-0 px-2" title="ยืนยันแผน">
                                                     <i class="fas fa-check"></i>
+                                                </button>
+                                                <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && row.BaseStatus !== 'Cancelled'"
+                                                        @click.stop="openIncomingSplitSchedulesModal(row)"
+                                                        class="btn btn-sm btn-outline-info text-dark py-0 px-2" title="จัดการแผนทยอยส่งเป็นรอบๆ">
+                                                    <i class="fas fa-calendar-week"></i>
+                                                </button>
+                                                <button @click.stop="printStandalonePO(row.IncomingId)"
+                                                        class="btn btn-sm btn-outline-dark py-0 px-2" title="พิมพ์ใบสั่งซื้อ (PO A4)">
+                                                    <i class="fas fa-print"></i>
                                                 </button>
                                                 <button x-show="hasRole('Manager', 'Admin', 'Purchasing') && row.RemainingQty > 0 && row.BaseStatus !== 'Cancelled'"
                                                         @click.stop="rescheduleIncomingPlan(row)"
@@ -14202,6 +14216,397 @@
                     } catch (e) {
                         Swal.fire('ไม่สามารถยกเลิกเอกสารได้', e.message, 'error');
                     }
+                },
+
+                parseCascadingDiscountUI(grossAmount, discountExpr) {
+                    const gross = Math.max(0, Number(grossAmount || 0));
+                    const expr = String(discountExpr || '').trim();
+                    if (!expr || gross <= 0) return { gross: Number(gross.toFixed(2)), net: Number(gross.toFixed(2)), discountAmount: 0, expr: '' };
+                    let cur = gross;
+                    expr.split(/[,+]+/).map(s => s.trim()).filter(Boolean).forEach(tok => {
+                        if (tok.endsWith('%')) {
+                            const pct = Number(tok.slice(0, -1).replace(/[^\d.-]/g, ''));
+                            if (Number.isFinite(pct) && pct > 0 && pct <= 100) cur = cur * (1 - pct / 100);
+                        } else {
+                            const amt = Number(tok.replace(/[^\d.-]/g, ''));
+                            if (Number.isFinite(amt) && amt > 0) cur = Math.max(0, cur - amt);
+                        }
+                    });
+                    const net = Number(Math.max(0, cur).toFixed(2));
+                    return { gross: Number(gross.toFixed(2)), net, discountAmount: Number(Math.max(0, gross - net).toFixed(2)), expr };
+                },
+
+                thaiBahtTextUI(num) {
+                    const n = Number(num || 0);
+                    if (!Number.isFinite(n) || n < 0) return 'ศูนย์บาทถ้วน';
+                    const digits = ['ศูนย์','หนึ่ง','สอง','สาม','สี่','ห้า','หก','เจ็ด','แปด','เก้า'];
+                    const pos = ['','สิบ','ร้อย','พัน','หมื่น','แสน','ล้าน'];
+                    const readInt = (s) => {
+                        if (!s || Number(s) === 0) return '';
+                        if (s.length > 6) return readInt(s.slice(0, -6)) + 'ล้าน' + readInt(s.slice(-6));
+                        let out = '';
+                        const len = s.length;
+                        for (let i = 0; i < len; i++) {
+                            const d = Number(s[i]);
+                            const p = len - i - 1;
+                            if (d === 0) continue;
+                            if (p === 1 && d === 1) out += 'สิบ';
+                            else if (p === 1 && d === 2) out += 'ยี่สิบ';
+                            else if (p === 0 && d === 1 && len > 1) out += 'เอ็ด';
+                            else out += digits[d] + pos[p];
+                        }
+                        return out;
+                    };
+                    const parts = n.toFixed(2).split('.');
+                    const bahtStr = readInt(parts[0]) || 'ศูนย์';
+                    const satangVal = Number(parts[1]);
+                    return satangVal === 0 ? (bahtStr + 'บาทถ้วน') : (bahtStr + 'บาท' + readInt(parts[1]) + 'สตางค์');
+                },
+
+                async openCreateStandalonePOModal() {
+                    const today = getTodayThai();
+                    const prods = (this.products || []).filter(p => String(p.Status || 'Active').toLowerCase() !== 'inactive');
+                    const whs = this.warehouses || [];
+                    const sups = this.suppliers || [];
+                    const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                    const prodOpts = prods.map(p => `<option value="${esc(p.ProductId)}" data-unit="${esc(p.Unit || 'ชิ้น')}" data-cost="${Number(p.UnitCost || 0)}" data-pack="${Number(p.PackSize || 0)}">${esc(p.SKU)} — ${esc(p.Name)} (${esc(p.Unit || '')})</option>`).join('');
+                    const supOpts = `<option value="">-- พิมพ์ชื่อผู้จำหน่ายเอง หรือเลือกจากรายการ --</option>` + sups.map(s => `<option value="${esc(s.SupplierId)}" data-name="${esc(s.SupplierName)}" data-addr="${esc(s.Address || '')}">${esc(s.SupplierCode || '')} ${esc(s.SupplierName)}</option>`).join('');
+                    const whOpts = whs.map(w => `<option value="${esc(w.WarehouseId)}">${esc(w.Code || '')} ${esc(w.Name)}</option>`).join('');
+
+                    const makeLineRowHtml = (idx) => `<tr class="spo-line-row">
+                        <td class="text-center text-muted spo-ln-no">${idx + 1}</td>
+                        <td><select class="form-select form-select-sm spo-prod"><option value="">-- เลือกสินค้า --</option>${prodOpts}</select></td>
+                        <td><input type="number" class="form-control form-control-sm text-end spo-qty" min="0.01" step="any" placeholder="0"></td>
+                        <td class="text-center small text-muted spo-carton-disp text-nowrap">-</td>
+                        <td><input type="number" class="form-control form-control-sm text-end spo-price" min="0" step="any" placeholder="0.00"></td>
+                        <td><input type="text" class="form-control form-control-sm font-monospace spo-disc" placeholder="เช่น 8%,3%,4%"></td>
+                        <td class="text-end fw-bold text-primary tabular-nums spo-net text-nowrap">0.00</td>
+                        <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 spo-del-ln"><i class="fas fa-times"></i></button></td>
+                    </tr>`;
+
+                    const makeSchedRowHtml = (idx) => `<tr class="spo-sch-row">
+                        <td class="text-center small fw-bold spo-sch-no">รอบ ${idx + 1}</td>
+                        <td><input type="date" class="form-control form-control-sm spo-sch-date" value="${today}"></td>
+                        <td><input type="number" class="form-control form-control-sm text-end spo-sch-qty" min="0.01" step="any" placeholder="จำนวนรับรอบนี้"></td>
+                        <td><input type="text" class="form-control form-control-sm spo-sch-note" placeholder="เช่น ส่งช่วงเช้า / รถ 6 ล้อ"></td>
+                        <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 spo-del-sch"><i class="fas fa-times"></i></button></td>
+                    </tr>`;
+
+                    const self = this;
+                    const ask = await Swal.fire({
+                        title: '🧾 ออกใบสั่งซื้อ (IMS PO) · ส่วนลดหลายชั้น % & แผนทยอยส่ง',
+                        width: 1020,
+                        html: `<div class="text-start small">
+                            <div class="row g-2 mb-2 pb-2 border-bottom">
+                                <div class="col-md-4"><label class="form-label fw-semibold mb-1">ผู้จำหน่าย (Supplier) *</label><select id="spoSupSel" class="form-select form-select-sm mb-1">${supOpts}</select><input id="spoSupName" type="text" class="form-control form-control-sm" placeholder="ชื่อบริษัทผู้จำหน่าย *"></div>
+                                <div class="col-md-3"><label class="form-label fw-semibold mb-1">คลังรับเข้า *</label><select id="spoWh" class="form-select form-select-sm">${whOpts}</select></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">วันที่ PO *</label><input id="spoDate" type="date" class="form-control form-control-sm" value="${today}"></div>
+                                <div class="col-6 col-md-3"><label class="form-label fw-semibold mb-1">เลขที่ PO (เว้นว่าง=รันอัตโนมัติ)</label><input id="spoNo" type="text" class="form-control form-control-sm font-monospace" placeholder="PO-YYYYMM-XXXX"></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">เครดิต (วัน)</label><input id="spoCredit" type="number" class="form-control form-control-sm" value="30" min="0"></div>
+                                <div class="col-6 col-md-2"><label class="form-label fw-semibold mb-1">VAT (%)</label><select id="spoVat" class="form-select form-select-sm"><option value="7" selected>VAT 7%</option><option value="0">ไม่มี VAT (0%)</option></select></div>
+                                <div class="col-6 col-md-3"><label class="form-label fw-semibold mb-1">ส่วนลดท้ายบิล (บาท หรือ %)</label><input id="spoHdrDisc" type="text" class="form-control form-control-sm font-monospace" placeholder="เช่น 0 หรือ 2% หรือ 500"></div>
+                                <div class="col-6 col-md-5"><label class="form-label fw-semibold mb-1">หมายเหตุ PO</label><input id="spoNote" type="text" class="form-control form-control-sm" placeholder="เงื่อนไขจัดส่ง / หมายเหตุเพิ่มเติม"></div>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-bold text-primary"><i class="fas fa-list me-1"></i>รายการสินค้า (รองรับส่วนลดหลายชั้น เช่น <code>8%,3%,4%</code>)</span>
+                                <button type="button" id="btnSpoAddLn" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">+ เพิ่มรายการ</button>
+                            </div>
+                            <div class="table-responsive mb-2" style="max-height:220px;overflow:auto;">
+                                <table class="table table-sm table-bordered align-middle mb-0">
+                                    <thead class="table-light sticky-top"><tr><th style="width:36px;">#</th><th>สินค้า</th><th style="width:105px;" class="text-end">จำนวน</th><th style="width:92px;" class="text-center">ลัง / เศษ</th><th style="width:105px;" class="text-end">ราคา/หน่วย</th><th style="width:130px;">ส่วนลด (%/บาท)</th><th style="width:115px;" class="text-end">จำนวนเงิน</th><th style="width:36px;"></th></tr></thead>
+                                    <tbody id="spoLinesTbody">${makeLineRowHtml(0)}</tbody>
+                                </table>
+                            </div>
+                            <div class="bg-light border rounded p-2 mb-2">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="fw-bold text-dark"><i class="fas fa-calendar-week text-info me-1"></i>แผนทยอยส่งเป็นรอบๆ (ไม่บังคับ — เว้นว่างได้หากส่งครั้งเดียว)</span>
+                                    <button type="button" id="btnSpoAddSch" class="btn btn-sm btn-outline-info text-dark py-0 px-2 fw-semibold">+ เพิ่มรอบส่ง</button>
+                                </div>
+                                <table class="table table-sm table-bordered bg-white align-middle mb-0">
+                                    <thead class="table-light"><tr><th style="width:72px;">รอบที่</th><th style="width:145px;">วันนัดส่ง</th><th style="width:130px;" class="text-end">จำนวนรอบนี้</th><th>หมายเหตุรอบส่ง</th><th style="width:36px;"></th></tr></thead>
+                                    <tbody id="spoSchTbody"></tbody>
+                                </table>
+                            </div>
+                            <div class="row g-2 align-items-center bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded p-2">
+                                <div class="col-md-7"><div class="small text-muted">จำนวนเงินเป็นตัวอักษร:</div><div id="spoThaiText" class="fw-bold text-primary">***(ศูนย์บาทถ้วน)***</div></div>
+                                <div class="col-md-5 text-end tabular-nums">
+                                    <div>รวม: <strong id="spoSub">0.00</strong> · หักส่วนลด: <strong id="spoHdrDiscVal">0.00</strong></div>
+                                    <div>ก่อนภาษี: <strong id="spoBeforeVat">0.00</strong> · VAT: <strong id="spoVatVal">0.00</strong></div>
+                                    <div class="fs-5 fw-bold text-success">รวมทั้งสิ้น: ฿<span id="spoGrand">0.00</span></div>
+                                </div>
+                            </div>
+                        </div>`,
+                        showCancelButton: true,
+                        confirmButtonText: '<i class="fas fa-save me-1"></i>บันทึก PO & ส่งเข้าแผนรับเข้า',
+                        cancelButtonText: 'ยกเลิก',
+                        didOpen: () => {
+                            const supSel = document.getElementById('spoSupSel');
+                            const supNameEl = document.getElementById('spoSupName');
+                            const tbody = document.getElementById('spoLinesTbody');
+                            const schTbody = document.getElementById('spoSchTbody');
+                            if (supSel) supSel.addEventListener('change', () => {
+                                const opt = supSel.options[supSel.selectedIndex];
+                                if (opt && opt.getAttribute('data-name') && supNameEl) supNameEl.value = opt.getAttribute('data-name');
+                            });
+                            const recalc = () => {
+                                let sub = 0;
+                                tbody.querySelectorAll('.spo-line-row').forEach((tr, i) => {
+                                    tr.querySelector('.spo-ln-no').textContent = i + 1;
+                                    const sel = tr.querySelector('.spo-prod');
+                                    const opt = sel && sel.options[sel.selectedIndex];
+                                    const pack = Number((opt && opt.getAttribute('data-pack')) || 0);
+                                    const qty = Number(tr.querySelector('.spo-qty').value || 0);
+                                    const price = Number(tr.querySelector('.spo-price').value || 0);
+                                    const discExpr = tr.querySelector('.spo-disc').value || '';
+                                    const res = self.parseCascadingDiscountUI(qty * price, discExpr);
+                                    sub += res.net;
+                                    tr.querySelector('.spo-net').textContent = res.net.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                    const cEl = tr.querySelector('.spo-carton-disp');
+                                    if (cEl) cEl.textContent = (pack > 0 && qty > 0) ? `${Math.floor(qty / pack)} ลัง / ${Number((qty % pack).toFixed(2))}` : '-';
+                                });
+                                const hdrDisc = self.parseCascadingDiscountUI(sub, (document.getElementById('spoHdrDisc') || {}).value || '');
+                                const vatRate = Number((document.getElementById('spoVat') || {}).value || 7);
+                                const vatAmt = Number((hdrDisc.net * (vatRate / 100)).toFixed(2));
+                                const grand = Number((hdrDisc.net + vatAmt).toFixed(2));
+                                const fmt2 = (v) => Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                                document.getElementById('spoSub').textContent = fmt2(sub);
+                                document.getElementById('spoHdrDiscVal').textContent = fmt2(hdrDisc.discountAmount);
+                                document.getElementById('spoBeforeVat').textContent = fmt2(hdrDisc.net);
+                                document.getElementById('spoVatVal').textContent = fmt2(vatAmt);
+                                document.getElementById('spoGrand').textContent = fmt2(grand);
+                                document.getElementById('spoThaiText').textContent = `***(${self.thaiBahtTextUI(grand)})***`;
+                            };
+                            const bindRow = (tr) => {
+                                const sel = tr.querySelector('.spo-prod');
+                                sel.addEventListener('change', () => {
+                                    const opt = sel.options[sel.selectedIndex];
+                                    const cost = Number((opt && opt.getAttribute('data-cost')) || 0);
+                                    const pInp = tr.querySelector('.spo-price');
+                                    if (pInp && !Number(pInp.value) && cost > 0) pInp.value = cost;
+                                    recalc();
+                                });
+                                tr.querySelectorAll('input').forEach(inp => inp.addEventListener('input', recalc));
+                                tr.querySelector('.spo-del-ln').addEventListener('click', () => {
+                                    if (tbody.querySelectorAll('.spo-line-row').length > 1) { tr.remove(); recalc(); }
+                                });
+                            };
+                            bindRow(tbody.querySelector('.spo-line-row'));
+                            document.getElementById('btnSpoAddLn').addEventListener('click', () => {
+                                const idx = tbody.querySelectorAll('.spo-line-row').length;
+                                tbody.insertAdjacentHTML('beforeend', makeLineRowHtml(idx));
+                                bindRow(tbody.lastElementChild);
+                            });
+                            document.getElementById('btnSpoAddSch').addEventListener('click', () => {
+                                const idx = schTbody.querySelectorAll('.spo-sch-row').length;
+                                schTbody.insertAdjacentHTML('beforeend', makeSchedRowHtml(idx));
+                                schTbody.lastElementChild.querySelector('.spo-del-sch').addEventListener('click', function() {
+                                    this.closest('tr').remove();
+                                    schTbody.querySelectorAll('.spo-sch-no').forEach((el, i) => { el.textContent = 'รอบ ' + (i + 1); });
+                                });
+                            });
+                            ['spoHdrDisc', 'spoVat'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', recalc); if (el) el.addEventListener('change', recalc); });
+                        },
+                        preConfirm: () => {
+                            const supName = String((document.getElementById('spoSupName') || {}).value || '').trim();
+                            if (!supName) { Swal.showValidationMessage('กรุณาระบุชื่อผู้จำหน่าย'); return false; }
+                            const items = [];
+                            document.querySelectorAll('#spoLinesTbody .spo-line-row').forEach(tr => {
+                                const productId = tr.querySelector('.spo-prod').value;
+                                const qty = Number(tr.querySelector('.spo-qty').value || 0);
+                                const unitPrice = Number(tr.querySelector('.spo-price').value || 0);
+                                const discountExpr = String(tr.querySelector('.spo-disc').value || '').trim();
+                                if (productId && qty > 0) items.push({ productId, qty, unitPrice, discountExpr });
+                            });
+                            if (!items.length) { Swal.showValidationMessage('กรุณาเลือกสินค้าและระบุจำนวนอย่างน้อย 1 รายการ'); return false; }
+                            const schedules = [];
+                            document.querySelectorAll('#spoSchTbody .spo-sch-row').forEach(tr => {
+                                const scheduledDate = tr.querySelector('.spo-sch-date').value;
+                                const scheduledQty = Number(tr.querySelector('.spo-sch-qty').value || 0);
+                                const note = String(tr.querySelector('.spo-sch-note').value || '').trim();
+                                if (scheduledDate && scheduledQty > 0) schedules.push({ scheduledDate, scheduledQty, note });
+                            });
+                            return {
+                                supplierId: (document.getElementById('spoSupSel') || {}).value || '',
+                                supplierName: supName,
+                                warehouseId: (document.getElementById('spoWh') || {}).value || '',
+                                poDate: (document.getElementById('spoDate') || {}).value || today,
+                                poNo: String((document.getElementById('spoNo') || {}).value || '').trim(),
+                                creditDays: Number((document.getElementById('spoCredit') || {}).value || 30),
+                                vatRate: Number((document.getElementById('spoVat') || {}).value || 7),
+                                headerDiscountExpr: String((document.getElementById('spoHdrDisc') || {}).value || '').trim(),
+                                note: String((document.getElementById('spoNote') || {}).value || '').trim(),
+                                items,
+                                schedules
+                            };
+                        }
+                    });
+                    if (!ask.isConfirmed || !ask.value) return;
+                    Swal.fire({ title: 'กำลังบันทึกใบ PO...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    try {
+                        const res = await apiClient.request('createStandalonePO', ask.value, true);
+                        await this.loadIncomingPlans(true);
+                        const poRes = (res && res.data) || {};
+                        const doneAsk = await Swal.fire({
+                            icon: 'success',
+                            title: 'ออกใบ PO สำเร็จ!',
+                            text: (res && res.message) || ('เลขที่ ' + (poRes.poNo || '')),
+                            showCancelButton: true,
+                            confirmButtonText: '🖨️ พิมพ์ใบ PO (A4) ทันที',
+                            cancelButtonText: 'ปิด'
+                        });
+                        if (doneAsk.isConfirmed && poRes.incomingId) {
+                            this.printStandalonePO(poRes.incomingId, poRes);
+                        }
+                    } catch (e) {
+                        Swal.fire('บันทึกใบ PO ไม่สำเร็จ', e.message || String(e), 'error');
+                    }
+                },
+
+                async openIncomingSplitSchedulesModal(row) {
+                    if (!row || !row.IncomingId) return;
+                    const today = getTodayThai();
+                    Swal.fire({ title: 'กำลังโหลดตารางรอบทยอยส่ง...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    try {
+                        const res = await apiClient.request('getIncomingSchedules', { incomingId: row.IncomingId }, true);
+                        const existing = ((res && res.data && res.data.schedules) || []);
+                        const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                        const makeRow = (s, idx) => `<tr class="iss-row">
+                            <td class="text-center fw-bold small iss-no">รอบ ${idx + 1}</td>
+                            <td><input type="date" class="form-control form-control-sm iss-date" value="${esc((s && s.ScheduledDate) || today)}"></td>
+                            <td><input type="number" class="form-control form-control-sm text-end iss-qty" min="0.01" step="any" value="${Number((s && s.ScheduledQty) || '') || ''}"></td>
+                            <td><input type="number" class="form-control form-control-sm text-end iss-rcv" min="0" step="any" value="${Number((s && s.ReceivedQty) || 0)}"></td>
+                            <td><input type="text" class="form-control form-control-sm iss-note" value="${esc((s && s.Note) || '')}" placeholder="หมายเหตุรอบส่ง"></td>
+                            <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 iss-del"><i class="fas fa-times"></i></button></td>
+                        </tr>`;
+                        const initRows = existing.length ? existing.map((s, i) => makeRow(s, i)).join('') : makeRow({ ScheduledDate: row.ExpectedDate || today, ScheduledQty: row.RemainingQty || row.POOrderedQty }, 0);
+                        const ask = await Swal.fire({
+                            title: `📅 แผนทยอยส่งเป็นรอบๆ · ${esc(row.PONo)}`,
+                            width: 780,
+                            html: `<div class="text-start small">
+                                <div class="alert alert-info py-2 px-3 mb-2">ยอดสั่งรวม: <strong>${this.formatNumber(row.POOrderedQty)} ${esc(row.Unit || '')}</strong> · ค้างรับ: <strong class="text-danger">${this.formatNumber(row.RemainingQty)} ${esc(row.Unit || '')}</strong></div>
+                                <div class="d-flex justify-content-end mb-1"><button type="button" id="btnIssAdd" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">+ เพิ่มรอบส่ง</button></div>
+                                <table class="table table-sm table-bordered align-middle mb-0">
+                                    <thead class="table-light"><tr><th style="width:68px;">รอบ</th><th style="width:140px;">วันนัดส่ง</th><th style="width:110px;" class="text-end">จำนวนนัด</th><th style="width:105px;" class="text-end">รับแล้ว</th><th>หมายเหตุ</th><th style="width:36px;"></th></tr></thead>
+                                    <tbody id="issTbody">${initRows}</tbody>
+                                </table>
+                            </div>`,
+                            showCancelButton: true,
+                            confirmButtonText: 'บันทึกแผนรอบส่ง',
+                            cancelButtonText: 'ยกเลิก',
+                            didOpen: () => {
+                                const tb = document.getElementById('issTbody');
+                                const bindDel = (btn) => btn.addEventListener('click', function() {
+                                    this.closest('tr').remove();
+                                    tb.querySelectorAll('.iss-no').forEach((el, i) => { el.textContent = 'รอบ ' + (i + 1); });
+                                });
+                                tb.querySelectorAll('.iss-del').forEach(bindDel);
+                                document.getElementById('btnIssAdd').addEventListener('click', () => {
+                                    const idx = tb.querySelectorAll('.iss-row').length;
+                                    tb.insertAdjacentHTML('beforeend', makeRow({}, idx));
+                                    bindDel(tb.lastElementChild.querySelector('.iss-del'));
+                                });
+                            },
+                            preConfirm: () => {
+                                const schedules = [];
+                                document.querySelectorAll('#issTbody .iss-row').forEach(tr => {
+                                    const scheduledDate = tr.querySelector('.iss-date').value;
+                                    const scheduledQty = Number(tr.querySelector('.iss-qty').value || 0);
+                                    const receivedQty = Number(tr.querySelector('.iss-rcv').value || 0);
+                                    const note = String(tr.querySelector('.iss-note').value || '').trim();
+                                    if (scheduledDate && scheduledQty > 0) schedules.push({ scheduledDate, scheduledQty, receivedQty, note });
+                                });
+                                return schedules;
+                            }
+                        });
+                        if (!ask.isConfirmed) return;
+                        const saveRes = await apiClient.request('saveIncomingSchedules', { incomingId: row.IncomingId, schedules: ask.value || [] }, true);
+                        await this.loadIncomingPlans(true);
+                        Swal.fire('บันทึกเรียบร้อย', (saveRes && saveRes.message) || '', 'success');
+                    } catch (e) {
+                        Swal.fire('ผิดพลาด', e.message || String(e), 'error');
+                    }
+                },
+
+                async printStandalonePO(incomingId, preloaded) {
+                    const hdr = (preloaded && preloaded.header) || (this.incomingHeaders || []).find(h => String(h.IncomingId) === String(incomingId));
+                    const items = (preloaded && preloaded.items) || (this.incomingItems || []).filter(i => String(i.IncomingId) === String(incomingId));
+                    if (!hdr) { Swal.fire('ไม่พบข้อมูล PO', '', 'warning'); return; }
+                    let schedules = (preloaded && preloaded.schedules) || [];
+                    if (!schedules.length) {
+                        try {
+                            const sr = await apiClient.request('getIncomingSchedules', { incomingId }, false);
+                            schedules = (sr && sr.data && sr.data.schedules) || [];
+                        } catch (_eS) {}
+                    }
+                    const esc = (s) => this.escapeHtml(s == null ? '' : String(s));
+                    const fmt2 = (v) => Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    const sup = (this.suppliers || []).find(s => String(s.SupplierId) === String(hdr.SupplierId)) || {};
+                    const supName = hdr.SupplierNameSnap || sup.SupplierName || '-';
+                    let subCalc = 0;
+                    const rowsHtml = items.map((it, idx) => {
+                        const prod = (this.products || []).find(p => String(p.ProductId) === String(it.ProductId)) || {};
+                        const qty = Number(it.POOrderedQty || it.ScheduledQty || 0);
+                        const up = Number(it.UnitPrice || prod.UnitCost || 0);
+                        const dExpr = String(it.DiscountExpr || '').trim();
+                        const lineTot = it.LineTotal !== undefined && it.LineTotal !== '' ? Number(it.LineTotal) : this.parseCascadingDiscountUI(qty * up, dExpr).net;
+                        subCalc += lineTot;
+                        const ctn = Number(it.Cartons || 0);
+                        const rem = Number(it.RemainderQty || 0);
+                        return `<tr>
+                            <td style="text-align:center;">${ctn || 0}</td>
+                            <td style="text-align:center;">${rem || 0}</td>
+                            <td style="text-align:center;">${idx + 1}</td>
+                            <td><strong>${esc(prod.SKU || '')}</strong> ${esc(prod.Name || it.ProductId)}</td>
+                            <td style="text-align:right;">${fmt2(qty)}</td>
+                            <td style="text-align:center;">${esc(it.Unit || prod.Unit || '')}</td>
+                            <td style="text-align:right;">${fmt2(up)}</td>
+                            <td style="font-family:monospace;">${esc(dExpr || '-')}</td>
+                            <td style="text-align:right;font-weight:700;">${fmt2(lineTot)}</td>
+                        </tr>`;
+                    }).join('');
+                    const subtotal = Number(hdr.Subtotal || subCalc);
+                    const hdrDiscAmt = Number(hdr.HeaderDiscountAmt || 0);
+                    const beforeVat = Number(hdr.BeforeVat || Math.max(0, subtotal - hdrDiscAmt));
+                    const vatRate = hdr.VatRate !== undefined && hdr.VatRate !== '' ? Number(hdr.VatRate) : 7;
+                    const vatAmt = Number(hdr.VatAmount !== undefined && hdr.VatAmount !== '' ? hdr.VatAmount : (beforeVat * vatRate / 100));
+                    const grandTotal = Number(hdr.GrandTotal || (beforeVat + vatAmt));
+                    const schHtml = schedules.length ? `<div style="margin-top:14px;border:1px solid #cbd5e1;padding:8px 10px;border-radius:6px;">
+                        <div style="font-weight:700;margin-bottom:4px;">ตารางนัดทยอยส่งสินค้า (${schedules.length} รอบ):</div>
+                        ${schedules.map(s => `<div style="font-size:12px;">• รอบที่ ${s.RoundNo}: วันที่ <strong>${esc(this.formatDateThai(s.ScheduledDate))}</strong> จำนวน <strong>${this.formatNumber(s.ScheduledQty)}</strong> ${s.Note ? ('— ' + esc(s.Note)) : ''}</div>`).join('')}
+                    </div>` : '';
+                    const win = window.open('', '_blank', 'width=900,height=780');
+                    if (!win) { Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์ใบ PO', 'warning'); return; }
+                    win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>PO ${esc(hdr.PONo)}</title>
+                    <style>body{font-family:'Sarabun','Segoe UI',Tahoma,sans-serif;font-size:13px;color:#111;margin:20px;}table{width:100%;border-collapse:collapse;}th,td{padding:5px 7px;border-bottom:1px solid #e2e8f0;}th{border-top:2px solid #111;border-bottom:2px solid #111;background:#f8fafc;text-align:left;}@media print{.no-print{display:none;}}</style></head><body>
+                    <div class="no-print" style="text-align:right;margin-bottom:10px;"><button onclick="window.print()" style="padding:6px 14px;font-weight:700;cursor:pointer;">🖨️ พิมพ์ใบสั่งซื้อ (A4)</button></div>
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;">
+                        <div><div style="font-size:18px;font-weight:800;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</div><div style="font-size:12px;color:#475569;">JSV INTERPRODUCTS CO., LTD.</div></div>
+                        <div style="text-align:right;"><div style="font-size:18px;font-weight:800;color:#1e3a8a;">ใบสั่งซื้อ (PURCHASE ORDER)</div><div>เลขที่: <strong style="font-family:monospace;">${esc(hdr.PONo)}</strong> · วันที่: <strong>${esc(this.formatDateThai(hdr.PODate))}</strong></div></div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;margin-bottom:12px;font-size:12.5px;">
+                        <div><strong>ผู้จำหน่าย:</strong> ${esc(supName)}<br><span style="color:#475569;">${esc(hdr.SupplierAddress || sup.Address || '')}</span></div>
+                        <div style="text-align:right;"><strong>กำหนดส่ง:</strong> ${esc(this.formatDateThai(hdr.ExpectedDate))}<br><strong>เครดิต:</strong> ${Number(hdr.CreditDays || 30)} วัน</div>
+                    </div>
+                    <table><thead><tr><th style="text-align:center;">ลัง</th><th style="text-align:center;">เศษ</th><th style="text-align:center;">เลขที่</th><th>รายการ</th><th style="text-align:right;">จำนวน</th><th style="text-align:center;">หน่วย</th><th style="text-align:right;">ราคาต่อหน่วย</th><th>ส่วนลด</th><th style="text-align:right;">จำนวนเงิน</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody></table>
+                    ${schHtml}
+                    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:18px;border-top:2px solid #111;padding-top:10px;">
+                        <div style="width:58%;"><div><strong>หมายเหตุ:</strong> ${esc(hdr.Note || '-')}</div><div style="margin-top:14px;font-size:12px;color:#475569;">จำนวนเงินเป็นตัวอักษร</div><div style="font-weight:800;font-size:13.5px;margin-top:2px;">***(${esc(this.thaiBahtTextUI(grandTotal))})***</div></div>
+                        <table style="width:38%;border:none;">
+                            <tr><td style="border:none;">รวม</td><td style="border:none;text-align:right;">${fmt2(subtotal)}</td></tr>
+                            <tr><td style="border:none;">หักส่วนลด ${hdr.HeaderDiscountExpr ? '(' + esc(hdr.HeaderDiscountExpr) + ')' : ''}</td><td style="border:none;text-align:right;">${fmt2(hdrDiscAmt)}</td></tr>
+                            <tr><td style="border:none;">จำนวนเงินก่อนภาษี</td><td style="border:none;text-align:right;">${fmt2(beforeVat)}</td></tr>
+                            <tr><td style="border:none;">ภาษีมูลค่าเพิ่ม (${vatRate}%)</td><td style="border:none;text-align:right;">${fmt2(vatAmt)}</td></tr>
+                            <tr><td style="border-top:1px solid #111;border-bottom:3px double #111;font-weight:800;">รวมทั้งสิ้น</td><td style="border-top:1px solid #111;border-bottom:3px double #111;text-align:right;font-weight:800;font-size:15px;">${fmt2(grandTotal)}</td></tr>
+                        </table>
+                    </div>
+                    <div style="display:flex;justify-content:space-around;margin-top:42px;text-align:center;font-size:12px;">
+                        <div>__________________________<br>ผู้จัดทำ (${esc(hdr.Purchaser || '')})</div>
+                        <div>__________________________<br>ผู้อนุมัติสั่งซื้อ</div>
+                        <div>__________________________<br>ผู้รับใบสั่งซื้อ</div>
+                    </div>
+                    </body></html>`);
+                    win.document.close();
                 },
 
                 async openImsAnomalyReorderModal() {

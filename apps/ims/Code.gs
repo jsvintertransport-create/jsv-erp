@@ -58,7 +58,8 @@ const NEW_SHEET_HEADERS = {
   ExpressSkuAliases: ['AliasId','ExpressSKU','ExpressName','ProductId','TargetSKU','LinkedBy','LinkedAt','Note'],
   PendingExpressMappings: ['MappingId','PONo','ExpressSKU','ExpressName','ExpressUnit','Qty','SupplierCode','SupplierName','PODate','ExpectedDate','Status','PoPayloadJson','Source','ResolvedAction','ResolvedProductId','ResolvedSKU','ResolvedBy','ResolvedAt','CreatedAt'],
   ExpressStockSnapshots: ['SnapshotId','ExpressSKU','ExpressName','Unit','ExpressQty','ExpressUnitCost','WarehouseCode','AsOfDate','Source','UpdatedAt'],
-  ExpressAPReceipts: ['APReceiptId','DocNo','DocDate','DocType','PONo','SupplierCode','SupplierName','ExpressSKU','ExpressName','Qty','UnitCost','Amount','WarehouseCode','Status','Source','UpdatedAt']
+  ExpressAPReceipts: ['APReceiptId','DocNo','DocDate','DocType','PONo','SupplierCode','SupplierName','ExpressSKU','ExpressName','Qty','UnitCost','Amount','WarehouseCode','Status','Source','UpdatedAt'],
+  IncomingSchedules: ['ScheduleId','IncomingId','PONo','RoundNo','ScheduledDate','ScheduledQty','ReceivedQty','Status','Note','CreatedBy','CreatedAt','UpdatedAt']
 };
 
 const BASE_HEADERS = {
@@ -436,6 +437,9 @@ function dispatchAction_(action, payload, ctx) {
       case 'saveWarehouse': requirePermission_(ctx,'WAREHOUSE_EDIT'); return saveWarehouse_(payload || {}, ctx);
       case 'saveSupplier': requirePermission_(ctx,'SUPPLIER_EDIT'); return saveSupplier_(payload || {}, ctx);
       case 'saveIncomingPlan': requirePermission_(ctx, (payload && payload.IncomingId) ? 'INCOMING_EDIT' : 'INCOMING_CREATE'); return saveIncomingPlan_(payload || {}, ctx);
+      case 'createStandalonePO': requirePermission_(ctx,'INCOMING_CREATE'); return createStandalonePO_(payload || {}, ctx);
+      case 'getIncomingSchedules': requirePermission_(ctx,'INCOMING_VIEW'); return getIncomingSchedules_(payload || {}, ctx);
+      case 'saveIncomingSchedules': requirePermission_(ctx,'INCOMING_EDIT'); return saveIncomingSchedules_(payload || {}, ctx);
       case 'updateIncomingStatus': return updateIncomingStatus_(payload || {}, ctx);
       case 'receiveIncomingItem': requirePermission_(ctx,'INCOMING_RECEIVE'); return receiveIncomingItem_(payload || {}, ctx);
       case 'importExpressProducts': requirePermission_(ctx,'PRODUCT_EDIT'); return importExpressProducts_(payload || {}, ctx);
@@ -13963,4 +13967,285 @@ function sendImsAnomalyReorderDigest_(payload, ctx) {
   }
   logAudit_(ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM', 'Send IMS Anomaly & Reorder Digest', JSON.stringify(report.kpi));
   return okResponse_('ส่งรายงานยอดสต๊อกผิดปกติ & แนะนำสั่งซื้อเข้า Email และ Telegram เรียบร้อยแล้ว', { kpi: report.kpi });
+}
+
+// =========================================================================
+// STANDALONE IMS PURCHASE ORDER (MULTI-TIER % DISCOUNT + SPLIT DELIVERY)
+// =========================================================================
+function parseCascadingDiscount_(grossAmount, discountExpr) {
+  const gross = Math.max(0, Number(grossAmount || 0));
+  const expr = String(discountExpr || '').trim();
+  if (!expr || gross <= 0) {
+    return { gross: Number(gross.toFixed(2)), net: Number(gross.toFixed(2)), discountAmount: 0, expr: '' };
+  }
+  let cur = gross;
+  const tokens = expr.split(/[,+]+/).map(s => s.trim()).filter(Boolean);
+  tokens.forEach(tok => {
+    if (tok.endsWith('%')) {
+      const pct = Number(tok.slice(0, -1).replace(/[^\d.-]/g, ''));
+      if (Number.isFinite(pct) && pct > 0 && pct <= 100) {
+        cur = cur * (1 - pct / 100);
+      }
+    } else {
+      const amt = Number(tok.replace(/[^\d.-]/g, ''));
+      if (Number.isFinite(amt) && amt > 0) {
+        cur = Math.max(0, cur - amt);
+      }
+    }
+  });
+  const net = Number(Math.max(0, cur).toFixed(2));
+  const discountAmount = Number(Math.max(0, gross - net).toFixed(2));
+  return { gross: Number(gross.toFixed(2)), net: net, discountAmount: discountAmount, expr: expr };
+}
+
+function ensureStandalonePoColumns_() {
+  const ss = getActiveSs_();
+  const hSheet = ss.getSheetByName('IncomingHeaders');
+  if (hSheet) {
+    addMissingHeaders_(hSheet, [
+      'Source','Subtotal','HeaderDiscountExpr','HeaderDiscountAmt','BeforeVat','VatRate','VatAmount','GrandTotal',
+      'CreditDays','PaymentTerm','SupplierNameSnap','SupplierTaxId','SupplierAddress'
+    ]);
+  }
+  const iSheet = ss.getSheetByName('IncomingItems');
+  if (iSheet) {
+    addMissingHeaders_(iSheet, [
+      'UnitPrice','DiscountExpr','DiscountAmount','NetUnitCost','LineTotal','Cartons','RemainderQty'
+    ]);
+  }
+  if (!ss.getSheetByName('IncomingSchedules')) {
+    const sh = ss.insertSheet('IncomingSchedules');
+    sh.getRange(1, 1, 1, NEW_SHEET_HEADERS.IncomingSchedules.length).setValues([NEW_SHEET_HEADERS.IncomingSchedules]);
+    sh.setFrozenRows(1);
+  }
+}
+
+function nextStandalonePoNumber_() {
+  const now = new Date();
+  const ym = Utilities.formatDate(now, 'Asia/Bangkok', 'yyyyMM');
+  const prefix = 'PO-' + ym + '-';
+  let maxSeq = 0;
+  getSheetData_('IncomingHeaders').forEach(h => {
+    const p = String(h.PONo || '').trim().toUpperCase();
+    if (p.indexOf(prefix) === 0) {
+      const n = Number(p.slice(prefix.length).replace(/\D/g, ''));
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  });
+  return prefix + String(maxSeq + 1).padStart(4, '0');
+}
+
+function createStandalonePO_(payload, ctx) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    ensureStandalonePoColumns_();
+    const lines = Array.isArray(payload.items) ? payload.items : [];
+    if (!lines.length) fail_('INVALID_INPUT', 'กรุณาเพิ่มรายการสินค้าอย่างน้อย 1 รายการ');
+    const wh = ensureActiveWarehouse_(payload.warehouseId || payload.WarehouseId);
+    const poDate = String(payload.poDate || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd')).slice(0, 10);
+    const schedulesIn = Array.isArray(payload.schedules) ? payload.schedules.filter(s => s && String(s.scheduledDate || '').trim() && Number(s.scheduledQty || 0) > 0) : [];
+    const expectedDate = String(payload.expectedDate || (schedulesIn[0] && schedulesIn[0].scheduledDate) || poDate).slice(0, 10);
+    const poNo = String(payload.poNo || '').trim() || nextStandalonePoNumber_();
+    const incomingId = generateId_('INC');
+    const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+
+    const suppliers = getSheetData_('Suppliers');
+    const supObj = payload.supplierId ? suppliers.find(s => String(s.SupplierId) === String(payload.supplierId)) : null;
+    const supName = String(payload.supplierName || (supObj && supObj.SupplierName) || '').trim();
+    if (!supName) fail_('INVALID_INPUT', 'กรุณาระบุชื่อผู้จำหน่าย (Supplier)');
+
+    const prodMap = {};
+    getCachedProductCatalog_().forEach(p => { prodMap[String(p.ProductId)] = p; });
+
+    let subtotal = 0;
+    const preparedItems = [];
+    lines.forEach(ln => {
+      const prod = prodMap[String(ln.productId || '')];
+      if (!prod) fail_('INVALID_PRODUCT', 'ไม่พบสินค้าในฐานข้อมูล (' + String(ln.productId || '-') + ')');
+      const qty = Number(ln.qty || 0);
+      const unitPrice = Math.max(0, Number(ln.unitPrice || 0));
+      if (!Number.isFinite(qty) || qty <= 0) fail_('INVALID_QTY', 'จำนวนสั่งซื้อต้องมากกว่า 0 (' + prod.SKU + ')');
+      const gross = qty * unitPrice;
+      const discRes = parseCascadingDiscount_(gross, ln.discountExpr || '');
+      const netUnitCost = qty > 0 ? Number((discRes.net / qty).toFixed(4)) : 0;
+      const packSize = Math.max(0, Number(ln.packSize || prod.PackSize || 0));
+      const cartons = ln.cartons !== undefined && ln.cartons !== '' ? Number(ln.cartons) : (packSize > 0 ? Math.floor(qty / packSize) : 0);
+      const remQty = ln.remainderQty !== undefined && ln.remainderQty !== '' ? Number(ln.remainderQty) : (packSize > 0 ? Number((qty % packSize).toFixed(3)) : 0);
+      subtotal = Number((subtotal + discRes.net).toFixed(2));
+      preparedItems.push({
+        IncomingItemId: generateId_('INI'),
+        IncomingId: incomingId,
+        ProductId: prod.ProductId,
+        POOrderedQty: qty,
+        ScheduledQty: qty,
+        ReceivedQty: 0,
+        CancelledRemainingQty: 0,
+        RemainingQty: qty,
+        Unit: String(ln.unit || prod.Unit || 'ชิ้น'),
+        ExpectedDate: expectedDate,
+        BaseStatus: 'Confirmed',
+        DueStatus: 'OnSchedule',
+        Note: String(ln.note || ''),
+        CreatedAt: nowStr,
+        UpdatedAt: nowStr,
+        LotNo: '',
+        UnitPrice: unitPrice,
+        DiscountExpr: discRes.expr,
+        DiscountAmount: discRes.discountAmount,
+        NetUnitCost: netUnitCost,
+        LineTotal: discRes.net,
+        Cartons: cartons,
+        RemainderQty: remQty
+      });
+    });
+
+    const hdrDiscRes = parseCascadingDiscount_(subtotal, payload.headerDiscountExpr || '');
+    const beforeVat = hdrDiscRes.net;
+    const vatRate = payload.vatRate !== undefined && payload.vatRate !== '' ? Math.max(0, Number(payload.vatRate)) : 7;
+    const vatAmount = Number((beforeVat * (vatRate / 100)).toFixed(2));
+    const grandTotal = Number((beforeVat + vatAmount).toFixed(2));
+
+    const headerRec = {
+      IncomingId: incomingId,
+      PONo: poNo,
+      PODate: poDate,
+      SupplierId: supObj ? supObj.SupplierId : '',
+      Purchaser: String(payload.purchaser || (ctx && ctx.user && ctx.user.Name) || ''),
+      ExpectedDate: expectedDate,
+      WarehouseId: wh.WarehouseId,
+      BaseStatus: 'Confirmed',
+      DueStatus: 'OnSchedule',
+      Note: String(payload.note || ''),
+      AttachmentUrl: '',
+      CreatedBy: ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM',
+      CreatedAt: nowStr,
+      UpdatedBy: ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM',
+      UpdatedAt: nowStr,
+      Source: 'IMS_PO',
+      Subtotal: subtotal,
+      HeaderDiscountExpr: hdrDiscRes.expr,
+      HeaderDiscountAmt: hdrDiscRes.discountAmount,
+      BeforeVat: beforeVat,
+      VatRate: vatRate,
+      VatAmount: vatAmount,
+      GrandTotal: grandTotal,
+      CreditDays: Math.max(0, Number(payload.creditDays || 30)),
+      PaymentTerm: String(payload.paymentTerm || 'CREDIT').toUpperCase(),
+      SupplierNameSnap: supName,
+      SupplierTaxId: String(payload.supplierTaxId || ''),
+      SupplierAddress: String(payload.supplierAddress || (supObj && supObj.Address) || '')
+    };
+
+    appendSheetData_('IncomingHeaders', headerRec);
+    preparedItems.forEach(it => appendSheetData_('IncomingItems', it));
+
+    const savedSchedules = [];
+    schedulesIn.forEach((s, idx) => {
+      const sRec = {
+        ScheduleId: generateId_('SCH'),
+        IncomingId: incomingId,
+        PONo: poNo,
+        RoundNo: idx + 1,
+        ScheduledDate: String(s.scheduledDate).slice(0, 10),
+        ScheduledQty: Number(s.scheduledQty || 0),
+        ReceivedQty: 0,
+        Status: 'Scheduled',
+        Note: String(s.note || ''),
+        CreatedBy: ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM',
+        CreatedAt: nowStr,
+        UpdatedAt: nowStr
+      };
+      appendSheetData_('IncomingSchedules', sRec);
+      savedSchedules.push(sRec);
+    });
+
+    logAudit_(ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM', 'Create Standalone PO', poNo + ' (' + preparedItems.length + ' items, ฿' + grandTotal.toFixed(2) + ', rounds=' + savedSchedules.length + ')');
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendInboundPlanCreated === 'function') {
+        JSV_NOTIFY.sendInboundPlanCreated({
+          poNo: poNo,
+          supplierName: supName,
+          expectedDate: expectedDate,
+          warehouseName: wh.Name || wh.WarehouseId,
+          itemCount: preparedItems.length,
+          totalQty: preparedItems.reduce((a, b) => a + Number(b.POOrderedQty || 0), 0),
+          source: savedSchedules.length > 1 ? ('IMS PO (ทยอยส่ง ' + savedSchedules.length + ' รอบ)') : 'IMS PO'
+        });
+      }
+    } catch (_eTgPo) {}
+
+    return okResponse_('ออกใบสั่งซื้อ ' + poNo + ' และส่งเข้าแผนรับสินค้าเข้าเรียบร้อย', {
+      incomingId: incomingId,
+      poNo: poNo,
+      header: headerRec,
+      items: preparedItems,
+      schedules: savedSchedules
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getIncomingSchedules_(payload, ctx) {
+  ensureStandalonePoColumns_();
+  const incId = String((payload && payload.incomingId) || '').trim();
+  let rows = getSheetData_('IncomingSchedules');
+  if (incId) rows = rows.filter(r => String(r.IncomingId) === incId);
+  rows.sort((a, b) => Number(a.RoundNo || 0) - Number(b.RoundNo || 0));
+  return okResponse_('โหลดตารางรอบทยอยส่งสำเร็จ', { schedules: rows });
+}
+
+function saveIncomingSchedules_(payload, ctx) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    ensureStandalonePoColumns_();
+    const incId = String((payload && payload.incomingId) || '').trim();
+    if (!incId) fail_('INVALID_INPUT', 'ไม่พบรหัสเอกสาร PO (IncomingId)');
+    const hdr = getSheetData_('IncomingHeaders').find(h => String(h.IncomingId) === incId);
+    if (!hdr) fail_('NOT_FOUND', 'ไม่พบใบสั่งซื้อในระบบ');
+    const incomingRows = Array.isArray(payload.schedules) ? payload.schedules : [];
+    const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+
+    // Replace existing schedules for this PO
+    const ss = getActiveSs_();
+    const sh = ss.getSheetByName('IncomingSchedules');
+    const vals = sh.getDataRange().getValues();
+    if (vals.length > 1) {
+      const idxInc = vals[0].indexOf('IncomingId');
+      for (let r = vals.length - 1; r >= 1; r--) {
+        if (idxInc >= 0 && String(vals[r][idxInc]) === incId) {
+          sh.deleteRow(r + 1);
+        }
+      }
+    }
+    const saved = [];
+    incomingRows.filter(s => s && String(s.scheduledDate || '').trim() && Number(s.scheduledQty || 0) > 0).forEach((s, idx) => {
+      const rec = {
+        ScheduleId: generateId_('SCH'),
+        IncomingId: incId,
+        PONo: hdr.PONo || '',
+        RoundNo: idx + 1,
+        ScheduledDate: String(s.scheduledDate).slice(0, 10),
+        ScheduledQty: Number(s.scheduledQty || 0),
+        ReceivedQty: Number(s.receivedQty || 0),
+        Status: String(s.status || (Number(s.receivedQty || 0) >= Number(s.scheduledQty || 0) ? 'Completed' : (Number(s.receivedQty || 0) > 0 ? 'Partial' : 'Scheduled'))),
+        Note: String(s.note || ''),
+        CreatedBy: ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM',
+        CreatedAt: nowStr,
+        UpdatedAt: nowStr
+      };
+      appendSheetData_('IncomingSchedules', rec);
+      saved.push(rec);
+    });
+    if (saved.length > 0) {
+      const nextOpen = saved.find(s => s.Status !== 'Completed') || saved[0];
+      updateSheetData_('IncomingHeaders', 'IncomingId', incId, { ExpectedDate: nextOpen.ScheduledDate, UpdatedAt: nowStr });
+    }
+    logAudit_(ctx && ctx.user ? ctx.user.EmpId : 'SYSTEM', 'Save PO Split Schedules', (hdr.PONo || incId) + ' (' + saved.length + ' rounds)');
+    return okResponse_('บันทึกแผนทยอยส่งเป็นรอบเรียบร้อย (' + saved.length + ' รอบ)', { schedules: saved });
+  } finally {
+    lock.releaseLock();
+  }
 }
