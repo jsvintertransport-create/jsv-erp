@@ -14502,7 +14502,11 @@ function getExpressDeadStock_(payload, ctx) {
       summary: { totalSkus: 0, totalValue: 0, dead180Count: 0, dead180Value: 0, dead90Count: 0, dead90Value: 0, slowCount: 0, slowValue: 0, activeCount: 0, activeValue: 0, syncedAt: '' }
     });
   }
-  const rows = getSheetData_('ExpressDeadStock');
+  const rows = getSheetData_('ExpressDeadStock').filter(r => {
+    const cat = String(r.Category || '').trim();
+    if (cat === 'วด' || cat.indexOf('วัตถุดิบ') !== -1 || cat.toUpperCase() === 'RM') return false;
+    return true;
+  });
   let totalValue = 0, dead180Count = 0, dead180Value = 0, dead90Count = 0, dead90Value = 0, slowCount = 0, slowValue = 0, activeCount = 0, activeValue = 0;
   let syncedAt = '';
   const items = rows.map(r => {
