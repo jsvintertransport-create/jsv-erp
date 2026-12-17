@@ -958,7 +958,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <nav class="nav flex-column nav-scroll" id="sideNav">
 <div class="nav-group-label grp-overview">OVERVIEW &amp; APPROVAL</div>
 <a class="nav-link active" data-view="dashboard" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('dashboard')"><i class="bi bi-speedometer2"></i><span class="nav-label">แดชบอร์ด</span></a>
-<a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_MGR,PROD_SUP" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
+<a class="nav-link" data-view="approvals" data-group="Command Center" data-roles="ADMIN,EXECUTIVE,SALES_MGR,PROD_MGR" onclick="switchView('approvals')"><i class="bi bi-check2-square"></i><span class="nav-label">ศูนย์อนุมัติกลาง</span> <span id="pendingApprovalBadge" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
 <div class="nav-group-label grp-sales">SALES &amp; CRM</div>
 <a class="nav-link" data-view="sales_dash" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_dash')"><i class="bi bi-graph-up-arrow"></i><span class="nav-label">แดชบอร์ดฝ่ายขาย</span></a>
 <a class="nav-link" data-view="sales_targets" data-group="Sales Phase 1" data-roles="ADMIN,EXECUTIVE,SALES_MGR,SALES" onclick="switchView('sales_targets')"><i class="bi bi-bullseye"></i><span class="nav-label">เป้าขาย &amp; KPI ฝ่ายขาย</span></a>
@@ -2364,7 +2364,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </section>
 <!-- [VIEW: REWIND / FINISHED GOODS] -->
 <section id="view-rewind" class="view-section d-none">
-<div class="row g-3 mb-3">
+<div class="row g-3 mb-3 d-none">
 <div class="col-6 col-md-4">
 <div class="kpi-card border-left-primary kpi-clickable kpi-active" id="rwCardAll" onclick="setRewindLotFilter('ALL')">
 <div class="d-flex justify-content-between align-items-center">
