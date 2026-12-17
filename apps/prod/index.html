@@ -11210,9 +11210,9 @@ setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 380);
 }
 
 const DEFAULT_PRINT_TEMPLATES_UI_ = {
-JOB: { paperSize: 'A4', docCode: 'FM-PROD-JOB-01', headerTitle: 'ใบสั่งผลิต (PRODUCTION JOB ORDER)', fontSizePx: 12.5, showQr: true, showBarcode: true, showRouteBanner: true, showNote: true, showSignatures: true, footerNote: '' },
+JOB: { paperSize: 'A5', docCode: 'FM-PROD-JOB-01', headerTitle: 'ใบสั่งผลิต (PRODUCTION JOB ORDER)', fontSizePx: 10.5, showQr: true, showBarcode: true, showRouteBanner: true, showNote: true, showSignatures: true, footerNote: '' },
 LABEL: { paperSize: '100x75mm', docCode: 'JSV-LABEL', headerTitle: 'JSV INTERPRODUCTS • JUMBO / PRODUCT LABEL', fontSizePx: 12.5, showQr: true, showBarcode: true, showCustomer: true, showSpec: true, showDateBE: true, footerNote: '' },
-PALLET: { paperSize: 'A5', docCode: 'FM-PROD-PLT-01', headerTitle: 'ใบชี้บ่งพาเลทสินค้าสำเร็จรูป (PALLET TAG)', fontSizePx: 12.5, showQr: true, showCustomer: true, showJobSo: true, showRollBreakdown: true, showSignatures: true, footerNote: '' },
+PALLET: { paperSize: 'A5', docCode: 'FM-PROD-PLT-01', headerTitle: 'ใบชี้บ่งพาเลทสินค้าสำเร็จรูป (PALLET TAG)', fontSizePx: 12, showQr: true, showCustomer: true, showJobSo: true, showRollBreakdown: true, showSignatures: true, footerNote: '' },
 TRANSFER: { paperSize: 'A4', docCode: 'FM-PROD-TRF-01', headerTitle: 'ใบส่งมอบสินค้าสำเร็จรูปเข้าคลัง WH-03 (WAREHOUSE TRANSFER)', fontSizePx: 12.5, showSkuCol: true, showLotCol: true, showSignatures: true, footerNote: '' }
 };
 window._activePrintTplTab = 'JOB';
@@ -11222,7 +11222,9 @@ function getPrintTpl_(docKey) {
 const base = DEFAULT_PRINT_TEMPLATES_UI_[docKey] || {};
 const fromDraft = window._printTplDraft && window._printTplDraft[docKey];
 const fromBoot = BOOTSTRAP && BOOTSTRAP.printTemplates && BOOTSTRAP.printTemplates[docKey];
-return Object.assign({}, base, fromBoot || {}, fromDraft || {});
+const merged = Object.assign({}, base, fromBoot || {}, fromDraft || {});
+if (docKey === 'JOB' || docKey === 'PALLET') merged.paperSize = 'A5';
+return merged;
 }
 function ensurePrintTplDraft_() {
 if (!window._printTplDraft) {
@@ -11251,7 +11253,7 @@ const k = window._activePrintTplTab || 'JOB';
 const t = ensurePrintTplDraft_()[k] || getPrintTpl_(k);
 const paperOpts = k === 'LABEL'
 ? ['100x75mm', '100x150mm', 'A6', 'A5']
-: (k === 'PALLET' ? ['A5', 'A4'] : ['A4', 'A5']);
+: ((k === 'JOB' || k === 'PALLET') ? ['A5'] : ['A4', 'A5']);
 const chk = (field, lbl) => `<div class="col-6 col-md-4"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="ptChk_${field}" ${t[field] !== false ? 'checked' : ''} onchange="updatePrintTplField_('${k}','${field}',this.checked)"><label class="form-check-label" for="ptChk_${field}">${esc(lbl)}</label></div></div>`;
 let togglesHtml = '';
 if (k === 'JOB') {
@@ -11431,9 +11433,9 @@ function renderPalletTagsPrintWindow_(j, tpl, pallets, specialNote, transferNo, 
 const netPerRoll = Number(j.NetFilmWeightKg || 0);
 const grossPerRoll = Number(j.GrossWeightKg || 0) || (netPerRoll + Number(j.CoreWeightKg || 0));
 const displayUnitNet = netPerRoll > 0 ? netPerRoll : grossPerRoll;
-const paper = tpl.paperSize === 'A4' ? 'A4' : 'A5';
-const isA5 = paper === 'A5';
-const fs = Number(tpl.fontSizePx || (isA5 ? 12 : 13.5));
+const paper = 'A5';
+const isA5 = true;
+const fs = Number(tpl.fontSizePx || 12);
 const trfTag = String(transferNo || '').trim();
 const shTxt = String(shiftCode || j.ShiftCode || '').trim();
 const pagesHtml = pallets.map(p => {
@@ -11684,8 +11686,8 @@ return openLabelPrintStudio(jobId, 'BOX');
 const data = await callApi('getPrintableJob', { jobId });
 const j = data.job;
 const tpl = getPrintTpl_('JOB');
-const isA5 = tpl.paperSize !== 'A4';
-const fs = Number(tpl.fontSizePx || (isA5 ? 10.5 : 12.5));
+const isA5 = true;
+const fs = Math.min(11.5, Number(tpl.fontSizePx || 10.5));
 const soLineDisp = formatSoLineTag_(j.SOLineNo, j.SOTotalLines) ? (' (' + esc(formatSoLineTag_(j.SOLineNo, j.SOTotalLines)) + ')') : '';
 const targetQty = Number(j.TargetQuantity || 0);
 const rpc = Math.max(1, Number(j.RollsPerCarton || (j.TargetCartons > 0 ? Math.round(targetQty / j.TargetCartons) : 6) || 6));

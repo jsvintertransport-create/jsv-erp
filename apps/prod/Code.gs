@@ -12160,10 +12160,10 @@ function getCompanyLogoDataUri_() {
 
 const DEFAULT_PRINT_TEMPLATES_ = {
   JOB: {
-    paperSize: 'A4',
+    paperSize: 'A5',
     docCode: 'FM-PROD-JOB-01',
     headerTitle: 'ใบสั่งผลิต (PRODUCTION JOB ORDER)',
-    fontSizePx: 12.5,
+    fontSizePx: 10.5,
     showQr: true,
     showBarcode: true,
     showRouteBanner: true,
