@@ -2472,7 +2472,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">สินค้า &amp; สเปก (SKU)</div><div class="fw-semibold" id="rwDetSpec">-</div><div class="text-muted font-monospace" style="font-size:11px;" id="rwDetSku">-</div></div>
 <div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">บรรจุภัณฑ์ (กล่อง / แกน / จุก)</div><div class="fw-semibold" id="rwDetPkg">-</div></div>
 </div>
-<div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top small" id="rwDetQty"></div>
+<div class="pt-2 mt-2 border-top" id="rwDetQty"></div>
 </div>
 
 <div id="rwModalLastSavedBar" class="alert alert-success py-2 px-3 mb-3 d-none d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm">
@@ -9530,15 +9530,37 @@ const prdQ = Number(res.progress.producedGoodRolls || 0);
 const remQ = Number(res.progress.remainingRolls || 0);
 const pctQ = tgtQ > 0 ? Math.min(100, Math.round((prdQ / tgtQ) * 100)) : 0;
 const unitLbl = esc(res.item.PackagingUnit || 'ม้วน');
-const overTxt = Number(res.progress.overProducedRolls || 0) > 0 ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">เกินแผน +${Number(res.progress.overProducedRolls).toLocaleString('th-TH')}</span>` : '';
+const overRolls = Number(res.progress.overProducedRolls || 0);
+const overTxt = overRolls > 0 ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:.7rem;">+${overRolls.toLocaleString('th-TH')} เกินแผน</span>` : '';
 document.getElementById('rwDetQty').innerHTML = `
-<span class="badge bg-light text-dark border px-2 py-1">สั่งผลิต <strong>${tgtQ.toLocaleString('th-TH')}</strong> ${unitLbl}</span>
-<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">ผลิตแล้ว <strong>${prdQ.toLocaleString('th-TH')}</strong> ${unitLbl}</span>
-<span class="badge ${remQ > 0 ? 'bg-danger-subtle text-danger border border-danger-subtle' : 'bg-light text-muted border'} px-2 py-1">เหลือผลิต <strong>${remQ.toLocaleString('th-TH')}</strong> ${unitLbl}</span>
-${overTxt}
-<div class="d-flex align-items-center gap-2 ms-auto" style="min-width:160px;">
-<div class="progress flex-grow-1" style="height:8px;"><div class="progress-bar ${pctQ >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pctQ}%"></div></div>
-<span class="fw-bold text-primary tabular-nums">${pctQ}%</span>
+<div class="row g-2">
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border bg-light px-3 py-2 h-100">
+      <div class="text-muted fw-semibold" style="font-size:.74rem;"><i class="bi bi-clipboard-check me-1 text-primary"></i>สั่งผลิต (เป้า)</div>
+      <div class="fw-bold text-dark tabular-nums lh-sm mt-1" style="font-size:1.5rem;">${tgtQ.toLocaleString('th-TH')} <span class="fs-6 fw-semibold text-muted">${unitLbl}</span></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border border-success-subtle bg-success bg-opacity-10 px-3 py-2 h-100">
+      <div class="text-success-emphasis fw-semibold" style="font-size:.74rem;"><i class="bi bi-check-circle-fill me-1 text-success"></i>ผลิตแล้ว</div>
+      <div class="fw-bold text-success tabular-nums lh-sm mt-1 d-flex align-items-baseline flex-wrap gap-1" style="font-size:1.5rem;">${prdQ.toLocaleString('th-TH')} <span class="fs-6 fw-semibold text-success-emphasis">${unitLbl}</span>${overTxt}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border ${remQ > 0 ? 'border-danger-subtle bg-danger bg-opacity-10' : 'border-success-subtle bg-success bg-opacity-10'} px-3 py-2 h-100">
+      <div class="${remQ > 0 ? 'text-danger-emphasis' : 'text-success-emphasis'} fw-semibold" style="font-size:.74rem;"><i class="bi ${remQ > 0 ? 'bi-fire text-danger' : 'bi-patch-check-fill text-success'} me-1"></i>${remQ > 0 ? 'เหลือต้องผลิต' : 'สถานะเป้า'}</div>
+      <div class="fw-bold ${remQ > 0 ? 'text-danger' : 'text-success'} tabular-nums lh-sm mt-1" style="font-size:1.5rem;">${remQ > 0 ? `${remQ.toLocaleString('th-TH')} <span class="fs-6 fw-semibold text-danger-emphasis">${unitLbl}</span>` : '<span class="fs-5">ครบเป้าแล้ว</span>'}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border border-primary-subtle bg-primary bg-opacity-10 px-3 py-2 h-100 d-flex flex-column justify-content-between">
+      <div class="d-flex justify-content-between align-items-baseline">
+        <span class="text-primary-emphasis fw-semibold" style="font-size:.74rem;"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>ความคืบหน้า</span>
+        <span class="fw-bold ${pctQ >= 100 ? 'text-success' : 'text-primary'} tabular-nums" style="font-size:1.35rem;">${pctQ}%</span>
+      </div>
+      <div class="progress rounded-pill mt-1" style="height:10px;background:rgba(15,23,42,.1);"><div class="progress-bar rounded-pill ${pctQ >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pctQ}%"></div></div>
+    </div>
+  </div>
 </div>`;
 document.getElementById('rwDetPkg').textContent = `${res.item.BoxCode || '-'} / ${res.item.CoreCode || '-'} / ${res.item.CapCode || '-'}`;
 document.getElementById('rwJobDetailCard').classList.remove('d-none');
@@ -10518,8 +10540,8 @@ ${l.Workers && l.Workers.length ? `<div class="text-muted" style="font-size:11px
 ${isPending && ['ADMIN','PROD_SUP','PROD_MGR'].includes(CURRENT_USER.RoleCode) ? `<button class="btn btn-success btn-sm py-0 px-2 me-1" onclick="doApproveBackdated('${esc(l.FinishedLotID)}')">อนุมัติ</button>` : ''}
 ${!isCancelled && l.JobID ? `<button class="btn btn-outline-primary btn-sm py-0 px-2" onclick="openLabelPrintStudio('${esc(l.JobID)}','PALLET')" title="พิมพ์ใบชี้บ่งพาเลท A5"><i class="bi bi-printer me-1"></i>ใบพาเลท</button>` : ''}
 <div class="btn-group ms-1">
-<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="จัดการเพิ่มเติม"><i class="bi bi-three-dots-vertical"></i></button>
-<ul class="dropdown-menu dropdown-menu-end small shadow-sm">
+<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 dropdown-toggle fg-lot-dd-btn" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="จัดการเพิ่มเติม"><i class="bi bi-three-dots-vertical"></i></button>
+<ul class="dropdown-menu dropdown-menu-end small shadow" style="z-index:1060;">
 <li><a class="dropdown-item" href="#" onclick="event.preventDefault();openEntityDetailModal('FGLOT','${esc(l.LOTNo)}')"><i class="bi bi-eye me-2 text-primary"></i>ดูรายละเอียด LOT</a></li>
 ${canEdit ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();editFinishedLotUI('${esc(l.FinishedLotID)}','${esc(l.LOTNo)}',${Number(l.GoodRolls || 0)},${Number(l.OffGradeRolls || 0)})"><i class="bi bi-pencil me-2 text-warning"></i>แก้ไขยอดผลิต</a></li>` : ''}
 ${l.EntryID && !isCancelled ? `<li><a class="dropdown-item" href="#" onclick="event.preventDefault();editEntryWorkers('${esc(l.EntryID)}')"><i class="bi bi-people me-2 text-secondary"></i>จัดการพนักงานประจำเครื่อง</a></li>` : ''}
@@ -10529,6 +10551,11 @@ ${canCancel ? `<li><hr class="dropdown-divider"></li><li><a class="dropdown-item
 </td>
 </tr>`;
 }).join('') || `<tr><td colspan="8" class="text-center text-muted py-4">${mode === 'READY' ? 'ไม่มี Finished LOT ค้างรอส่งคลัง — กด “ประวัติทั้งหมด” เพื่อดูรายการที่ส่งคลังแล้ว' : 'ไม่พบรายการ Finished LOT'}</td></tr>`;
+if (typeof bootstrap !== 'undefined' && bootstrap.Dropdown) {
+  tbody.querySelectorAll('.fg-lot-dd-btn').forEach(btn => {
+    try { bootstrap.Dropdown.getOrCreateInstance(btn, { popperConfig: { strategy: 'fixed' } }); } catch (e) {}
+  });
+}
 }
 
 async function loadRewindAndLots(page) {
