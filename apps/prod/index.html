@@ -2397,13 +2397,17 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 </div>
 <div class="card-jsv p-3 mb-3 border-start border-4 border-primary" id="rwActiveQueueWrap">
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
 <div class="d-flex align-items-center gap-2">
 <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-lightning-charge-fill text-primary me-1"></i>คิว JOB กำลังผลิต <span class="badge bg-primary ms-1" id="rwActiveQueueCnt">0</span></h6>
-<span class="small text-muted d-none d-lg-inline">แตะที่การ์ดงานเพื่อเปิดหน้าต่างบันทึกกรอ / ออก FG LOT</span>
+<span class="small text-muted d-none d-xl-inline">แตะการ์ดเพื่อเปิดหน้าต่างบันทึกกรอ / ออก FG LOT</span>
 </div>
 <div class="d-flex flex-wrap align-items-center gap-2">
-<div class="input-group input-group-sm" style="width:230px;">
+<select id="rwQueueSortMode" class="form-select form-select-sm w-auto fw-semibold" onchange="setRewindQueueSortMode_(this.value)" title="รูปแบบการจัดเรียงการ์ดคิว">
+<option value="DUE">เรียงตามกำหนดส่ง (ด่วนสุดก่อน)</option>
+<option value="MACHINE_GROUP">จัดกลุ่มแยกตามเครื่องจักร</option>
+</select>
+<div class="input-group input-group-sm" style="width:210px;">
 <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
 <input type="text" id="rwQueueSearch" class="form-control" placeholder="ค้นหา JOB / ลูกค้า / สเปก..." oninput="renderRewindActiveQueueStrip_()" onkeydown="if(event.key==='Enter'){event.preventDefault();const v=this.value.trim();if(v){openRewindWorkModalByBarcode_(v);}}">
 </div>
@@ -2411,6 +2415,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <button type="button" class="btn btn-outline-primary btn-sm" onclick="loadRewindViewBundle(1)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรชคิว</button>
 </div>
 </div>
+<div id="rwMachineFilterPills" class="d-flex flex-wrap gap-1 mb-3 pb-2 border-bottom"></div>
 <div id="rwActiveQueueStrip" class="rw-queue-strip">
 <div class="small text-muted py-2">กำลังโหลดคิว JOB กำลังผลิต...</div>
 </div>
@@ -9071,28 +9076,67 @@ if (!canOverride) {
   </div>`;
 }
 }
-function renderRewindActiveQueueStrip_() {
-const strip = document.getElementById('rwActiveQueueStrip');
-const cntEl = document.getElementById('rwActiveQueueCnt');
-if (!strip) return;
-const q = String((document.getElementById('rwQueueSearch') || {}).value || '').trim().toLowerCase();
-const list = (window._RW_JOBS_LIST || []).filter(j => {
-  if (j.JobStatus === 'Closed') return false;
-  if (!q) return true;
-  const hay = [j.JOBNumber, j.JobNumber, j.SONumber, j.CustomerName, j.ItemCode, j.Specification, j.ItemName, j.PlannedMachineCode].join(' ').toLowerCase();
-  return hay.includes(q);
-}).slice().sort((a, b) => {
-  const aDone = Number(a.ProducedQty || 0) >= Math.max(1, Number(a.TargetQuantity || 0)) ? 1 : 0;
-  const bDone = Number(b.ProducedQty || 0) >= Math.max(1, Number(b.TargetQuantity || 0)) ? 1 : 0;
-  if (aDone !== bDone) return aDone - bDone;
-  return String(a.DueDate || a.CreatedAt || '').localeCompare(String(b.DueDate || b.CreatedAt || ''));
-});
-if (cntEl) cntEl.textContent = String(list.length);
-if (!list.length) {
-  strip.innerHTML = `<div class="small text-muted py-3"><i class="bi bi-check2-circle text-success me-1"></i>${q ? 'ไม่พบ JOB ที่ตรงกับคำค้นหา' : 'ไม่มีคิว JOB ที่เปิดค้างอยู่ (รอฝ่ายวางแผนเปิด JOB ใหม่)'}</div>`;
-  return;
+function getRwJobMachineBucket_(j) {
+if (String(j.ProductionRoute || '').toUpperCase() === 'DIRECT_BLOW') return '__DIRECT_BLOW__';
+const mc = String(j.PlannedMachineCode || j.MachineCode || '').split(',')[0].trim();
+return mc || '__UNASSIGNED__';
 }
-strip.innerHTML = list.map(j => {
+function getRwMachineBucketLabel_(key) {
+if (key === 'ALL') return 'ทั้งหมด';
+if (key === '__DIRECT_BLOW__') return '⚡ เป่าจบหน้าเครื่อง';
+if (key === '__UNASSIGNED__') return 'ยังไม่ระบุเครื่อง';
+return key;
+}
+function setRewindMachineFilter_(key) {
+window._RW_MACHINE_FILTER = key || 'ALL';
+try { localStorage.setItem('jsv_rw_machine_filter', window._RW_MACHINE_FILTER); } catch (e) {}
+renderRewindActiveQueueStrip_();
+}
+function setRewindQueueSortMode_(mode) {
+window._RW_QUEUE_SORT_MODE = (mode === 'MACHINE_GROUP') ? 'MACHINE_GROUP' : 'DUE';
+try { localStorage.setItem('jsv_rw_queue_sort', window._RW_QUEUE_SORT_MODE); } catch (e) {}
+renderRewindActiveQueueStrip_();
+}
+function getRwDueMeta_(dueDateStr, isDone) {
+const raw = String(dueDateStr || '').trim().slice(0, 10);
+if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { sortKey: '9999-12-31', badgeHtml: '', borderStyle: '' };
+const now = new Date();
+const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+const dDue = new Date(raw + 'T00:00:00');
+const dToday = new Date(todayStr + 'T00:00:00');
+const diffDays = Math.round((dDue.getTime() - dToday.getTime()) / 86400000);
+const ddmm = raw.slice(8, 10) + '/' + raw.slice(5, 7);
+if (isDone) {
+  return { sortKey: raw, badgeHtml: `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size:.66rem;">ส่ง ${ddmm}</span>`, borderStyle: '' };
+}
+if (diffDays < 0) {
+  return {
+    sortKey: raw,
+    badgeHtml: `<span class="badge bg-danger text-white" style="font-size:.66rem;"><i class="bi bi-exclamation-circle-fill me-1"></i>เลยกำหนด ${Math.abs(diffDays)} วัน (${ddmm})</span>`,
+    borderStyle: 'border-left:4px solid #dc2626;'
+  };
+}
+if (diffDays === 0) {
+  return {
+    sortKey: raw,
+    badgeHtml: `<span class="badge bg-warning text-dark" style="font-size:.66rem;"><i class="bi bi-clock-fill me-1"></i>ส่งวันนี้ (${ddmm})</span>`,
+    borderStyle: 'border-left:4px solid #f59e0b;'
+  };
+}
+if (diffDays === 1) {
+  return {
+    sortKey: raw,
+    badgeHtml: `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:.66rem;">ส่งพรุ่งนี้ (${ddmm})</span>`,
+    borderStyle: 'border-left:4px solid #fbbf24;'
+  };
+}
+return {
+  sortKey: raw,
+  badgeHtml: `<span class="badge bg-light text-secondary border" style="font-size:.66rem;"><i class="bi bi-calendar-event me-1"></i>ส่ง ${ddmm}</span>`,
+  borderStyle: ''
+};
+}
+function renderRwSingleQueueCard_(j) {
   const jobDispNo = j.JOBNumber || j.JobNumber || j.JobID;
   const targetQ = Math.max(1, Number(j.TargetQuantity || 0));
   const prodQ = Number(j.ProducedQty || 0);
@@ -9106,13 +9150,15 @@ strip.innerHTML = list.map(j => {
   const routeTag = isDirect
     ? '<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size:.66rem;">เป่าจบ</span>'
     : (j.PlannedMachineCode || j.MachineCode ? `<span class="badge bg-light text-dark border" style="font-size:.66rem;">${esc(j.PlannedMachineCode || j.MachineCode)}</span>` : '');
+  const dueMeta = getRwDueMeta_(j.DueDate, isDone);
   const itemTxt = typeof formatProdItemPrimary_ === 'function' ? formatProdItemPrimary_(j.ItemCode, j.Specification, j.ItemName) : (j.ItemCode || '-');
-  return `<div class="rw-q-card ${isDone ? 'done' : ''} ${isActive ? 'active' : ''}" onclick="selectRewindJobFromQueue_('${esc(j.JobID)}', false)">
+  return `<div class="rw-q-card ${isDone ? 'done' : ''} ${isActive ? 'active' : ''}" style="${dueMeta.borderStyle}" onclick="selectRewindJobFromQueue_('${esc(j.JobID)}', false)">
     <div>
       <div class="d-flex justify-content-between align-items-center gap-1">
         <span class="font-monospace fw-bold text-primary">${esc(jobDispNo)}</span>
         <div class="d-flex align-items-center gap-1">${mcPill}${routeTag}</div>
       </div>
+      ${dueMeta.badgeHtml ? `<div class="mt-1">${dueMeta.badgeHtml}</div>` : ''}
       <div class="fw-bold text-dark text-truncate mt-1" style="font-size:.84rem;" title="${esc(j.CustomerName || '')}">${esc(j.CustomerName || '-')}</div>
       <div class="text-secondary text-truncate" style="font-size:.76rem;" title="${esc(itemTxt)}">${esc(itemTxt)}</div>
     </div>
@@ -9128,7 +9174,99 @@ strip.innerHTML = list.map(j => {
       </div>
     </div>
   </div>`;
-}).join('');
+}
+function renderRewindActiveQueueStrip_() {
+const strip = document.getElementById('rwActiveQueueStrip');
+const cntEl = document.getElementById('rwActiveQueueCnt');
+const pillsEl = document.getElementById('rwMachineFilterPills');
+if (!strip) return;
+if (!window._RW_MACHINE_FILTER) {
+  try { window._RW_MACHINE_FILTER = localStorage.getItem('jsv_rw_machine_filter') || 'ALL'; } catch (e) { window._RW_MACHINE_FILTER = 'ALL'; }
+}
+if (!window._RW_QUEUE_SORT_MODE) {
+  try { window._RW_QUEUE_SORT_MODE = localStorage.getItem('jsv_rw_queue_sort') || 'DUE'; } catch (e) { window._RW_QUEUE_SORT_MODE = 'DUE'; }
+}
+const sortSel = document.getElementById('rwQueueSortMode');
+if (sortSel && sortSel.value !== window._RW_QUEUE_SORT_MODE) sortSel.value = window._RW_QUEUE_SORT_MODE;
+
+const allOpen = (window._RW_JOBS_LIST || []).filter(j => j.JobStatus !== 'Closed');
+// Build machine filter pill counts
+const counts = {};
+allOpen.forEach(j => {
+  const k = getRwJobMachineBucket_(j);
+  counts[k] = (counts[k] || 0) + 1;
+});
+const machineKeys = Object.keys(counts).sort((a, b) => {
+  if (a === '__DIRECT_BLOW__') return 1;
+  if (b === '__DIRECT_BLOW__') return -1;
+  if (a === '__UNASSIGNED__') return 1;
+  if (b === '__UNASSIGNED__') return -1;
+  return a.localeCompare(b);
+});
+if (window._RW_MACHINE_FILTER !== 'ALL' && !counts[window._RW_MACHINE_FILTER]) {
+  window._RW_MACHINE_FILTER = 'ALL';
+}
+if (pillsEl) {
+  const mkBtn = (k, cnt) => {
+    const active = window._RW_MACHINE_FILTER === k;
+    return `<button type="button" class="btn btn-sm py-0 px-2 rounded-pill fw-semibold ${active ? 'btn-primary shadow-sm' : 'btn-outline-secondary'}" style="font-size:.75rem;" onclick="setRewindMachineFilter_('${esc(k)}')">${esc(getRwMachineBucketLabel_(k))} <span class="badge ${active ? 'bg-white text-primary' : 'bg-secondary-subtle text-dark'} ms-1">${cnt}</span></button>`;
+  };
+  pillsEl.innerHTML = mkBtn('ALL', allOpen.length) + machineKeys.map(k => mkBtn(k, counts[k])).join('');
+}
+
+const q = String((document.getElementById('rwQueueSearch') || {}).value || '').trim().toLowerCase();
+const sortByDue = (a, b) => {
+  const aDone = Number(a.ProducedQty || 0) >= Math.max(1, Number(a.TargetQuantity || 0)) ? 1 : 0;
+  const bDone = Number(b.ProducedQty || 0) >= Math.max(1, Number(b.TargetQuantity || 0)) ? 1 : 0;
+  if (aDone !== bDone) return aDone - bDone;
+  const da = getRwDueMeta_(a.DueDate, !!aDone).sortKey;
+  const db = getRwDueMeta_(b.DueDate, !!bDone).sortKey;
+  if (da !== db) return da.localeCompare(db);
+  return String(a.JOBNumber || a.JobID || '').localeCompare(String(b.JOBNumber || b.JobID || ''));
+};
+
+const list = allOpen.filter(j => {
+  if (window._RW_MACHINE_FILTER !== 'ALL' && getRwJobMachineBucket_(j) !== window._RW_MACHINE_FILTER) return false;
+  if (!q) return true;
+  const hay = [j.JOBNumber, j.JobNumber, j.SONumber, j.CustomerName, j.ItemCode, j.Specification, j.ItemName, j.PlannedMachineCode].join(' ').toLowerCase();
+  return hay.includes(q);
+}).slice().sort(sortByDue);
+
+if (cntEl) cntEl.textContent = String(list.length);
+if (!list.length) {
+  strip.className = 'rw-queue-strip';
+  strip.innerHTML = `<div class="small text-muted py-3"><i class="bi bi-check2-circle text-success me-1"></i>${q ? 'ไม่พบ JOB ที่ตรงกับคำค้นหา' : 'ไม่มีคิว JOB ที่เปิดค้างอยู่ (รอฝ่ายวางแผนเปิด JOB ใหม่)'}</div>`;
+  return;
+}
+
+if (window._RW_QUEUE_SORT_MODE === 'MACHINE_GROUP' && window._RW_MACHINE_FILTER === 'ALL') {
+  strip.className = '';
+  const grouped = {};
+  list.forEach(j => {
+    const k = getRwJobMachineBucket_(j);
+    if (!grouped[k]) grouped[k] = [];
+    grouped[k].push(j);
+  });
+  const gKeys = Object.keys(grouped).sort((a, b) => {
+    if (a === '__DIRECT_BLOW__') return 1;
+    if (b === '__DIRECT_BLOW__') return -1;
+    if (a === '__UNASSIGNED__') return 1;
+    if (b === '__UNASSIGNED__') return -1;
+    return a.localeCompare(b);
+  });
+  strip.innerHTML = gKeys.map(k => `
+    <div class="mb-3">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <span class="badge bg-dark-subtle text-dark border fw-bold px-2 py-1"><i class="bi bi-gear-fill me-1 text-primary"></i>${esc(getRwMachineBucketLabel_(k))}</span>
+        <span class="small text-muted">${grouped[k].length} งาน (เรียงตามกำหนดส่ง)</span>
+      </div>
+      <div class="rw-queue-strip">${grouped[k].map(renderRwSingleQueueCard_).join('')}</div>
+    </div>
+  `).join('');
+} else {
+  strip.className = 'rw-queue-strip';
+  strip.innerHTML = list.map(renderRwSingleQueueCard_).join('');
+}
 }
 function selectRewindJobFromQueue_(jobId, _scrollToForm) {
 const jid = String(jobId || '').trim();
