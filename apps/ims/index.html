@@ -2173,45 +2173,26 @@
                     <div>
                         <h5 class="fw-bold text-danger mb-1">
                             <i class="fas fa-box-archive me-2"></i>วิเคราะห์สินค้าไม่เคลื่อนไหว (Dead Stock / Slow-Moving)
-                            <span x-show="deadStockState.loading" class="spinner-border spinner-border-sm text-danger ms-2"></span>
+                            <span x-show="expressDeadStock.loading" class="spinner-border spinner-border-sm text-danger ms-2"></span>
                         </h5>
                         <p class="text-muted small mb-0">
-                            คำนวณจากวันที่เคลื่อนไหวล่าสุดของข้อมูลจริงในระบบ (ไม่สร้างวันที่สมมติ)
-                            <span x-show="deadStockState.asOfDate" class="ms-1 badge bg-light text-dark border" x-text="'ณ วันที่ ' + formatDateThai(deadStockState.asOfDate)"></span>
+                            อ้างอิงยอดคงเหลือและประวัติรับ-จ่ายจริงจากฐานข้อมูล Express (STLOC + STCRD)
+                            <span x-show="expressDeadStock.summary.syncedAt" class="ms-1 badge bg-light text-dark border" x-text="'ซิงก์ล่าสุด: ' + expressDeadStock.summary.syncedAt"></span>
+                            <span x-show="expressDeadStock.summary.totalSkus > 0" class="ms-1 badge bg-navy" x-text="formatNumber(expressDeadStock.summary.totalSkus) + ' SKU คงเหลือ'"></span>
                         </p>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <button type="button" @click="loadDeadStockReport(true)" :disabled="deadStockState.loading" class="btn btn-sm btn-outline-primary">
-                            <i class="fas fa-rotate me-1" :class="deadStockState.loading ? 'fa-spin' : ''"></i>
-                            <span x-text="deadStockState.loading ? 'กำลังโหลด...' : 'รีเฟรชข้อมูล'"></span>
+                        <button type="button" @click="loadExpressDeadStock(true)" :disabled="expressDeadStock.loading" class="btn btn-sm btn-outline-primary">
+                            <i class="fas fa-rotate me-1" :class="expressDeadStock.loading ? 'fa-spin' : ''"></i>
+                            <span x-text="expressDeadStock.loading ? 'กำลังโหลด...' : 'รีเฟรชข้อมูล'"></span>
                         </button>
-                        <button type="button" @click="exportDeadStockCSV()" :disabled="deadStockState.loading || !!deadStockState.error" class="btn btn-sm btn-outline-danger"><i class="fas fa-file-csv me-1"></i>Export CSV</button>
-                        <button type="button" @click="printDeadStockStandardReport()" :disabled="deadStockState.loading || !!deadStockState.error" class="btn btn-sm btn-navy"><i class="fas fa-print me-1"></i>พิมพ์รายงาน A4</button>
+                        <button type="button" @click="exportDeadStockCSV()" :disabled="expressDeadStock.loading || getFilteredExpressDeadStock().length === 0" class="btn btn-sm btn-outline-danger"><i class="fas fa-file-csv me-1"></i>Export CSV</button>
+                        <button type="button" @click="printDeadStockStandardReport()" :disabled="expressDeadStock.loading || getFilteredExpressDeadStock().length === 0" class="btn btn-sm btn-navy"><i class="fas fa-print me-1"></i>พิมพ์รายงาน A4</button>
                     </div>
                 </div>
 
-                <!-- แท็บสลับแหล่งข้อมูล: Express (ย้อนหลังจริง) vs IMS -->
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div class="btn-group btn-group-sm" role="group">
-                        <button type="button" @click="deadStockSourceTab = 'express'; loadExpressDeadStock(false);"
-                                class="btn fw-semibold px-3"
-                                :class="deadStockSourceTab === 'express' ? 'btn-navy' : 'btn-outline-secondary'">
-                            <i class="fas fa-database me-1"></i>ข้อมูลจริงจาก Express (STLOC + STCRD)
-                            <span class="badge bg-warning text-dark ms-1" x-show="expressDeadStock.summary.totalSkus > 0" x-text="expressDeadStock.summary.totalSkus + ' SKU'"></span>
-                        </button>
-                        <button type="button" @click="deadStockSourceTab = 'ims'"
-                                class="btn fw-semibold px-3"
-                                :class="deadStockSourceTab === 'ims' ? 'btn-navy' : 'btn-outline-secondary'">
-                            <i class="fas fa-warehouse me-1"></i>ข้อมูลจากรายการคลัง IMS
-                        </button>
-                    </div>
-                    <small class="text-muted" x-show="deadStockSourceTab === 'express' && expressDeadStock.summary.syncedAt">
-                        <i class="fas fa-clock me-1"></i>ซิงก์จาก Express ล่าสุด: <strong x-text="expressDeadStock.summary.syncedAt"></strong>
-                    </small>
-                </div>
-
-                <!-- Express Dead Stock / Slow-Moving Panel -->
-                <div x-show="deadStockSourceTab === 'express'" x-cloak>
+                <!-- Express Dead Stock / Slow-Moving Panel (แหล่งข้อมูลหลักจาก Express) -->
+                <div>
                     <div class="row g-3 mb-3">
                         <div class="col-6 col-xl-3">
                             <div class="card kpi-card jsv-status-card border-left-danger p-3 h-100" role="button"
@@ -2253,34 +2234,40 @@
 
                     <div class="card kpi-card p-3 mb-3">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                            <div class="btn-group btn-group-sm">
-                                <button type="button" @click="expressDeadStock.filterClass = 'DEAD_ALL'" class="btn" :class="expressDeadStock.filterClass === 'DEAD_ALL' ? 'btn-danger' : 'btn-outline-secondary'">เฉพาะ Dead &amp; Slow</button>
-                                <button type="button" @click="expressDeadStock.filterClass = 'DEAD_180'" class="btn" :class="expressDeadStock.filterClass === 'DEAD_180' ? 'btn-danger' : 'btn-outline-secondary'">≥180 วัน</button>
-                                <button type="button" @click="expressDeadStock.filterClass = 'DEAD_90'" class="btn" :class="expressDeadStock.filterClass === 'DEAD_90' ? 'btn-warning text-dark' : 'btn-outline-secondary'">90–179 วัน</button>
-                                <button type="button" @click="expressDeadStock.filterClass = 'SLOW'" class="btn" :class="expressDeadStock.filterClass === 'SLOW' ? 'btn-primary' : 'btn-outline-secondary'">Slow-Moving</button>
-                                <button type="button" @click="expressDeadStock.filterClass = 'ALL'" class="btn" :class="expressDeadStock.filterClass === 'ALL' ? 'btn-navy' : 'btn-outline-secondary'">ทั้งหมด</button>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" @click="expressDeadStock.filterClass = 'DEAD_ALL'" class="btn fw-semibold" :class="expressDeadStock.filterClass === 'DEAD_ALL' ? 'btn-danger' : 'btn-outline-secondary'">เฉพาะ Dead &amp; Slow</button>
+                                    <button type="button" @click="expressDeadStock.filterClass = 'DEAD_180'" class="btn fw-semibold" :class="expressDeadStock.filterClass === 'DEAD_180' ? 'btn-danger' : 'btn-outline-secondary'">≥180 วัน</button>
+                                    <button type="button" @click="expressDeadStock.filterClass = 'DEAD_90'" class="btn fw-semibold" :class="expressDeadStock.filterClass === 'DEAD_90' ? 'btn-warning text-dark' : 'btn-outline-secondary'">90–179 วัน</button>
+                                    <button type="button" @click="expressDeadStock.filterClass = 'SLOW'" class="btn fw-semibold" :class="expressDeadStock.filterClass === 'SLOW' ? 'btn-primary' : 'btn-outline-secondary'">Slow-Moving</button>
+                                    <button type="button" @click="expressDeadStock.filterClass = 'ACTIVE'" class="btn fw-semibold" :class="expressDeadStock.filterClass === 'ACTIVE' ? 'btn-success' : 'btn-outline-secondary'">หมุนปกติ</button>
+                                    <button type="button" @click="expressDeadStock.filterClass = 'ALL'" class="btn fw-semibold" :class="expressDeadStock.filterClass === 'ALL' ? 'btn-navy' : 'btn-outline-secondary'">ทั้งหมด</button>
+                                </div>
+                                <span class="small text-muted fw-semibold" x-text="'แสดง ' + formatNumber(getFilteredExpressDeadStock().length) + ' รายการ'"></span>
                             </div>
-                            <div class="d-flex gap-2 align-items-center">
-                                <input type="text" x-model="expressDeadStock.search" class="form-control form-control-sm" style="min-width:220px;" placeholder="🔍 ค้นหา SKU / ชื่อสินค้า...">
-                                <button type="button" @click="loadExpressDeadStock(true)" :disabled="expressDeadStock.loading" class="btn btn-sm btn-outline-primary text-nowrap">
-                                    <i class="fas fa-rotate me-1" :class="expressDeadStock.loading ? 'fa-spin' : ''"></i>รีเฟรช
-                                </button>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <select x-model="expressDeadStock.sortBy" class="form-select form-select-sm" style="width:auto;">
+                                    <option value="sku">เรียงตามรหัส SKU (ก–ฮ)</option>
+                                    <option value="value">เรียงตามมูลค่าเงินจมมากสุด</option>
+                                    <option value="days">เรียงตามจำนวนวันนิ่งมากสุด</option>
+                                </select>
+                                <input type="text" x-model="expressDeadStock.search" class="form-control form-control-sm" style="min-width:210px;" placeholder="🔍 ค้นหา SKU / ชื่อสินค้า...">
                             </div>
                         </div>
                         <div class="table-responsive">
-                            <table class="table table-sm table-bordered table-hover align-middle small mb-0">
+                            <table class="table table-bordered table-hover align-middle small mb-0" style="line-height: 1.5;">
                                 <thead class="table-light">
                                     <tr>
-                                        <th style="width:110px;">รหัส SKU</th>
-                                        <th>ชื่อสินค้า</th>
-                                        <th class="text-end" style="width:95px;">คงเหลือ</th>
-                                        <th class="text-end" style="width:95px;" x-show="canViewValuation()">ต้นทุน/หน่วย</th>
-                                        <th class="text-end" style="width:120px;" x-show="canViewValuation()">มูลค่าเงินจม (฿)</th>
-                                        <th class="text-center" style="width:110px;">เบิก/ขายล่าสุด</th>
-                                        <th class="text-end" style="width:85px;">นิ่ง (วัน)</th>
-                                        <th class="text-end" style="width:95px;">ใช้ 180 วัน</th>
-                                        <th class="text-end" style="width:95px;">พอใช้ (เดือน)</th>
-                                        <th class="text-center" style="width:115px;">กลุ่มสถานะ</th>
+                                        <th class="py-2 px-2" style="width:115px;">รหัส SKU</th>
+                                        <th class="py-2 px-2">ชื่อสินค้า</th>
+                                        <th class="py-2 px-2 text-end" style="width:105px;">คงเหลือ</th>
+                                        <th class="py-2 px-2 text-end" style="width:100px;" x-show="canViewValuation()">ต้นทุน/หน่วย</th>
+                                        <th class="py-2 px-2 text-end" style="width:130px;" x-show="canViewValuation()">มูลค่าเงินจม (฿)</th>
+                                        <th class="py-2 px-2 text-center" style="width:120px;">เบิก/ขายล่าสุด</th>
+                                        <th class="py-2 px-2 text-end" style="width:90px;">นิ่ง (วัน)</th>
+                                        <th class="py-2 px-2 text-end" style="width:95px;">ใช้ 180 วัน</th>
+                                        <th class="py-2 px-2 text-end" style="width:100px;">พอใช้ (เดือน)</th>
+                                        <th class="py-2 px-2 text-center" style="width:120px;">กลุ่มสถานะ</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -2292,18 +2279,18 @@
                                             ยังไม่มีข้อมูล Dead Stock จาก Express — กรุณารัน <code>sync_ims_deadstock_readonly.js</code> (หรือ <code>run_all_sync.bat</code>) บนเครื่องบัญชี JSV-ACC
                                         </td>
                                     </tr>
-                                    <template x-for="it in getFilteredExpressDeadStock().slice(0, 300)" :key="it.SKU">
+                                    <template x-for="it in getFilteredExpressDeadStock()" :key="it.SKU">
                                         <tr :class="it.MovementClass === 'DEAD_180' ? 'table-danger bg-opacity-25' : (it.MovementClass === 'DEAD_90' ? 'table-warning bg-opacity-25' : '')">
-                                            <td class="font-monospace fw-bold text-navy text-nowrap" x-text="it.SKU"></td>
-                                            <td class="fw-semibold" x-text="it.ProductName"></td>
-                                            <td class="text-end fw-bold text-nowrap" x-text="formatNumber(it.OnHandQty) + ' ' + (it.Unit || '')"></td>
-                                            <td class="text-end text-nowrap" x-show="canViewValuation()" x-text="Number(it.UnitCost || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
-                                            <td class="text-end fw-bold text-danger text-nowrap" x-show="canViewValuation()" x-text="'฿' + Number(it.StockValue || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
-                                            <td class="text-center text-nowrap" x-text="it.LastOutDate ? formatDateThai(it.LastOutDate) : 'ไม่เคยเบิก/ขาย'"></td>
-                                            <td class="text-end fw-bold" :class="it.DaysSinceLastOut >= 180 ? 'text-danger' : (it.DaysSinceLastOut >= 90 ? 'text-warning' : 'text-dark')" x-text="it.DaysSinceLastOut >= 999 ? '999+' : formatNumber(it.DaysSinceLastOut)"></td>
-                                            <td class="text-end text-nowrap" x-text="formatNumber(it.OutQty180d)"></td>
-                                            <td class="text-end fw-semibold text-nowrap" x-text="it.MonthsOfSupply >= 999 ? '∞' : (it.MonthsOfSupply + ' ด.')"></td>
-                                            <td class="text-center text-nowrap">
+                                            <td class="py-2 px-2 font-monospace fw-bold text-navy text-nowrap" x-text="it.SKU"></td>
+                                            <td class="py-2 px-2 fw-semibold" x-text="it.ProductName"></td>
+                                            <td class="py-2 px-2 text-end fw-bold text-nowrap" x-text="formatNumber(it.OnHandQty) + ' ' + (it.Unit || '')"></td>
+                                            <td class="py-2 px-2 text-end text-nowrap" x-show="canViewValuation()" x-text="Number(it.UnitCost || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
+                                            <td class="py-2 px-2 text-end fw-bold text-danger text-nowrap" x-show="canViewValuation()" x-text="'฿' + Number(it.StockValue || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })"></td>
+                                            <td class="py-2 px-2 text-center text-nowrap" x-text="it.LastOutDate ? formatDateThai(it.LastOutDate) : 'ไม่เคยเบิก/ขาย'"></td>
+                                            <td class="py-2 px-2 text-end fw-bold" :class="it.DaysSinceLastOut >= 180 ? 'text-danger' : (it.DaysSinceLastOut >= 90 ? 'text-warning' : 'text-dark')" x-text="it.DaysSinceLastOut >= 999 ? '999+' : formatNumber(it.DaysSinceLastOut)"></td>
+                                            <td class="py-2 px-2 text-end text-nowrap" x-text="formatNumber(it.OutQty180d)"></td>
+                                            <td class="py-2 px-2 text-end fw-semibold text-nowrap" x-text="it.MonthsOfSupply >= 999 ? '∞' : (it.MonthsOfSupply + ' ด.')"></td>
+                                            <td class="py-2 px-2 text-center text-nowrap">
                                                 <span class="badge"
                                                       :class="it.MovementClass === 'DEAD_180' ? 'bg-danger' : (it.MovementClass === 'DEAD_90' ? 'bg-warning text-dark' : (it.MovementClass === 'SLOW' ? 'bg-primary' : 'bg-success'))"
                                                       x-text="it.MovementClass === 'DEAD_180' ? 'Dead ≥180วัน' : (it.MovementClass === 'DEAD_90' ? 'Dead 90-179วัน' : (it.MovementClass === 'SLOW' ? 'Slow-Moving' : 'หมุนปกติ'))"></span>
@@ -2316,8 +2303,8 @@
                     </div>
                 </div>
 
-                <!-- IMS Native Dead Stock Panel -->
-                <div x-show="deadStockSourceTab === 'ims'" x-cloak>
+                <!-- IMS Native Dead Stock Panel (ซ่อนไว้เมื่อยึด Express เป็นหลัก) -->
+                <div x-show="false" x-cloak>
                 <!-- 4 Cumulative Threshold Cards (15+ / 30+ / 60+ / 90+ days) -->
                 <div class="row g-3 mb-3">
                     <div class="col-6 col-xl-3">
@@ -8254,6 +8241,7 @@
                     items: [],
                     summary: { totalSkus: 0, totalValue: 0, dead180Count: 0, dead180Value: 0, dead90Count: 0, dead90Value: 0, slowCount: 0, slowValue: 0, activeCount: 0, activeValue: 0, syncedAt: '' },
                     filterClass: 'DEAD_ALL',
+                    sortBy: 'sku',
                     search: ''
                 },
                 filterWarehouse: '',
@@ -9892,10 +9880,23 @@
                     }
                 },
 
+                getExpressDeadStockFilterLabel() {
+                    const map = {
+                        DEAD_ALL: 'เฉพาะ Dead Stock & Slow-Moving',
+                        DEAD_180: 'Dead Stock ≥ 180 วัน',
+                        DEAD_90: 'Dead Stock 90–179 วัน',
+                        SLOW: 'Slow-Moving (สต็อก ≥ 6 เดือน)',
+                        ACTIVE: 'สินค้าหมุนปกติ (Active)',
+                        ALL: 'สินค้าคงเหลือทั้งหมด'
+                    };
+                    return map[this.expressDeadStock.filterClass] || 'เฉพาะ Dead Stock & Slow-Moving';
+                },
+
                 getFilteredExpressDeadStock() {
                     const f = String(this.expressDeadStock.filterClass || 'DEAD_ALL');
                     const q = String(this.expressDeadStock.search || '').trim().toLowerCase();
-                    return (this.expressDeadStock.items || []).filter(it => {
+                    const sortBy = String(this.expressDeadStock.sortBy || 'sku');
+                    const list = (this.expressDeadStock.items || []).filter(it => {
                         if (f === 'DEAD_ALL' && !['DEAD_180', 'DEAD_90', 'SLOW'].includes(it.MovementClass)) return false;
                         else if (f !== 'ALL' && f !== 'DEAD_ALL' && it.MovementClass !== f) return false;
                         if (q) {
@@ -9903,6 +9904,11 @@
                             if (!hay.includes(q)) return false;
                         }
                         return true;
+                    });
+                    return list.slice().sort((a, b) => {
+                        if (sortBy === 'value') return Number(b.StockValue || 0) - Number(a.StockValue || 0);
+                        if (sortBy === 'days') return Number(b.DaysSinceLastOut || 0) - Number(a.DaysSinceLastOut || 0);
+                        return String(a.SKU || '').localeCompare(String(b.SKU || ''), 'th', { numeric: true });
                     });
                 },
 
@@ -13821,26 +13827,29 @@
                 },
 
                 exportDeadStockCSV() {
-                    const rows = this.getFilteredDeadStockRows();
-                    const headers = ['SKU', 'ชื่อสินค้า', 'หมวดหมู่', 'คลัง', 'คงเหลือรวม', 'หน่วย', 'ต้นทุนต่อหน่วย', 'มูลค่าคงเหลือ', 'วันที่เคลื่อนไหวล่าสุด', 'ระยะเวลาไม่เคลื่อนไหว'];
+                    const rows = this.getFilteredExpressDeadStock();
+                    const headers = ['รหัส SKU', 'ชื่อสินค้า', 'คงเหลือ', 'หน่วย', 'ต้นทุน/หน่วย', 'มูลค่าเงินจม (บาท)', 'เบิก/ขายล่าสุด', 'นิ่ง (วัน)', 'ใช้ 180 วัน', 'พอใช้ (เดือน)', 'กลุ่มสถานะ'];
                     const csvRows = [headers.join(',')];
+                    const clsLabel = (c) => c === 'DEAD_180' ? 'Dead >=180วัน' : (c === 'DEAD_90' ? 'Dead 90-179วัน' : (c === 'SLOW' ? 'Slow-Moving' : 'หมุนปกติ'));
                     rows.forEach(d => {
-                        const lastMove = d.HasMovementHistory && d.LastMovementDate ? d.LastMovementDate : 'ไม่มีประวัติการเคลื่อนไหว';
-                        const daysText = d.HasMovementHistory && d.DaysInactive !== null ? (d.DaysInactive + ' วัน') : 'ไม่มีประวัติ';
+                        const lastOut = d.LastOutDate ? this.formatDateThai(d.LastOutDate) : 'ไม่เคยเบิก/ขาย';
+                        const daysTxt = Number(d.DaysSinceLastOut || 0) >= 999 ? '999+' : Number(d.DaysSinceLastOut || 0);
+                        const mosTxt = Number(d.MonthsOfSupply || 0) >= 999 ? 'ไม่เคลื่อนไหว' : d.MonthsOfSupply;
                         csvRows.push([
-                            `"${d.SKU}"`,
-                            `"${String(d.Name || '').replace(/"/g, '""')}"`,
-                            `"${String(d.Category || 'ทั่วไป').replace(/"/g, '""')}"`,
-                            `"${String(d.WarehouseLabel || '-').replace(/"/g, '""')}"`,
-                            d.TotalQty,
-                            `"${d.Unit}"`,
-                            this.canViewValuation() ? d.UnitCost : 0,
-                            this.canViewValuation() ? d.StuckValue : 0,
-                            `"${lastMove}"`,
-                            `"${daysText}"`
+                            `"${String(d.SKU || '').replace(/"/g, '""')}"`,
+                            `"${String(d.ProductName || '').replace(/"/g, '""')}"`,
+                            Number(d.OnHandQty || 0),
+                            `"${String(d.Unit || '').replace(/"/g, '""')}"`,
+                            this.canViewValuation() ? Number(d.UnitCost || 0).toFixed(2) : 0,
+                            this.canViewValuation() ? Number(d.StockValue || 0).toFixed(2) : 0,
+                            `"${lastOut}"`,
+                            `"${daysTxt}"`,
+                            Number(d.OutQty180d || 0),
+                            `"${mosTxt}"`,
+                            `"${clsLabel(d.MovementClass)}"`
                         ].join(','));
                     });
-                    this.downloadCSVFile(csvRows.join('\n'), `DeadStock_${this.deadStockState.activeTier || 'ALL'}_${getTodayThai()}.csv`);
+                    this.downloadCSVFile(csvRows.join('\n'), `DeadStock_${this.expressDeadStock.filterClass || 'DEAD_ALL'}_${getTodayThai()}.csv`);
                 },
 
                 exportIncomingCSV() {
@@ -14779,44 +14788,57 @@
                 },
 
                 printDeadStockStandardReport() {
-                    const filtered = this.getFilteredDeadStockRows();
+                    const filtered = this.getFilteredExpressDeadStock();
+                    const tabLabel = this.getExpressDeadStockFilterLabel();
+                    const totalVal = filtered.reduce((s, d) => s + Number(d.StockValue || 0), 0);
+                    const clsLabel = (c) => c === 'DEAD_180' ? 'Dead ≥180วัน' : (c === 'DEAD_90' ? 'Dead 90-179วัน' : (c === 'SLOW' ? 'Slow-Moving' : 'หมุนปกติ'));
                     const rows = filtered.map((d, idx) => ({
                         no: idx + 1,
                         sku: this.escapeHtml(d.SKU),
-                        name: this.escapeHtml(d.Name),
-                        category: this.escapeHtml(d.Category || 'ทั่วไป'),
-                        warehouse: this.escapeHtml(d.WarehouseLabel || '-'),
-                        qty: this.formatNumber(d.TotalQty),
-                        unit: this.escapeHtml(d.Unit),
-                        cost: this.canViewValuation() ? (this.hideValuationFigures ? '••••' : this.formatNumber(d.UnitCost)) : '-',
-                        stuckVal: this.canViewValuation() ? (this.hideValuationFigures ? '••••••' : this.formatNumber(d.StuckValue)) : '-',
-                        lastIssue: d.HasMovementHistory && d.LastMovementDate ? this.formatDateThai(d.LastMovementDate) : 'ไม่มีประวัติการเคลื่อนไหว',
-                        days: d.HasMovementHistory && d.DaysInactive !== null ? `${d.DaysInactive} วัน` : 'ไม่มีประวัติ'
+                        name: this.escapeHtml(d.ProductName),
+                        qty: `${this.formatNumber(d.OnHandQty)} ${this.escapeHtml(d.Unit || '')}`,
+                        cost: this.canViewValuation() ? (this.hideValuationFigures ? '••••' : Number(d.UnitCost || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-',
+                        stuckVal: this.canViewValuation() ? (this.hideValuationFigures ? '••••••' : Number(d.StockValue || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-',
+                        lastIssue: d.LastOutDate ? this.formatDateThai(d.LastOutDate) : 'ไม่เคยเบิก/ขาย',
+                        days: Number(d.DaysSinceLastOut || 0) >= 999 ? '999+ วัน' : `${this.formatNumber(d.DaysSinceLastOut)} วัน`,
+                        out180: this.formatNumber(d.OutQty180d || 0),
+                        mos: Number(d.MonthsOfSupply || 0) >= 999 ? '∞' : `${d.MonthsOfSupply} ด.`,
+                        status: clsLabel(d.MovementClass)
                     }));
 
                     this.executeEnterpriseDocumentPrint({
                         orientation: 'landscape',
-                        titleTH: `รายงานสินค้าไม่เคลื่อนไหว — ${this.getDeadStockActiveTierLabel()}`,
-                        titleEN: 'DEAD STOCK / NON-MOVING INVENTORY REPORT',
+                        titleTH: `รายงานวิเคราะห์สินค้าไม่เคลื่อนไหว (Express) — ${tabLabel}`,
+                        titleEN: 'DEAD STOCK / SLOW-MOVING REPORT (EXPRESS STLOC + STCRD)',
                         docCode: 'JSV-DST-R01',
                         docNo: 'RPT-DST-' + getTodayThai().replace(/-/g, ''),
                         txDate: this.formatDateThai(getTodayThai()),
-                        docStatus: this.getDeadStockActiveTierLabel(),
-                        warehouseText: this.deadStockState.warehouseFilter ? this.getWarehouseName(this.deadStockState.warehouseFilter) : 'ทุกคลังสินค้ารวม',
+                        docStatus: tabLabel,
+                        warehouseText: 'ข้อมูลจริงจาก Express' + (this.expressDeadStock.summary.syncedAt ? (' (ซิงก์ ' + this.expressDeadStock.summary.syncedAt + ')') : ''),
+                        summaryKPIs: [
+                            { label: 'กลุ่มที่เลือก', value: tabLabel, color: '#1E3A8A' },
+                            { label: 'จำนวนรายการ', value: `${this.formatNumber(filtered.length)} SKU`, color: '#DC2626' },
+                            { label: 'มูลค่าเงินจมรวม', value: this.canViewValuation() ? ('฿' + totalVal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-', color: '#16A34A' }
+                        ],
                         columns: [
                             { key: 'no', label: 'ลำดับ', align: 'center', width: '36px' },
-                            { key: 'sku', label: 'รหัส SKU', mono: true, bold: true, width: '92px' },
+                            { key: 'sku', label: 'รหัส SKU', mono: true, bold: true, width: '88px' },
                             { key: 'name', label: 'ชื่อสินค้า' },
-                            { key: 'category', label: 'หมวดหมู่', width: '80px' },
-                            { key: 'warehouse', label: 'คลัง', width: '95px' },
-                            { key: 'qty', label: 'คงเหลือ', align: 'right', bold: true, width: '72px' },
-                            { key: 'unit', label: 'หน่วย', align: 'center', width: '48px' },
-                            { key: 'cost', label: 'ต้นทุน/หน่วย', align: 'right', width: '78px' },
-                            { key: 'stuckVal', label: 'มูลค่าคงเหลือ (฿)', align: 'right', bold: true, width: '98px' },
-                            { key: 'lastIssue', label: 'เคลื่อนไหวล่าสุด', align: 'center', width: '95px' },
-                            { key: 'days', label: 'ไม่เคลื่อนไหว', align: 'center', bold: true, width: '80px' }
+                            { key: 'qty', label: 'คงเหลือ', align: 'right', bold: true, width: '82px' },
+                            { key: 'cost', label: 'ต้นทุน/หน่วย', align: 'right', width: '76px' },
+                            { key: 'stuckVal', label: 'มูลค่าเงินจม (฿)', align: 'right', bold: true, width: '98px' },
+                            { key: 'lastIssue', label: 'เบิก/ขายล่าสุด', align: 'center', width: '86px' },
+                            { key: 'days', label: 'นิ่ง (วัน)', align: 'right', bold: true, width: '64px' },
+                            { key: 'out180', label: 'ใช้ 180 วัน', align: 'right', width: '68px' },
+                            { key: 'mos', label: 'พอใช้', align: 'right', width: '54px' },
+                            { key: 'status', label: 'สถานะ', align: 'center', width: '82px' }
                         ],
-                        rows: rows
+                        rows: rows,
+                        footerCells: [
+                            { colspan: 5, text: `รวมทั้งสิ้น (${this.formatNumber(filtered.length)} SKU)`, align: 'right' },
+                            { colspan: 1, text: this.canViewValuation() ? ('฿' + totalVal.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : '-', align: 'right' },
+                            { colspan: 5, text: tabLabel, align: 'left' }
+                        ]
                     });
                 },
 
