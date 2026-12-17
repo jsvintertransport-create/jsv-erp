@@ -8935,6 +8935,8 @@ return ['ADMIN', 'EXECUTIVE', 'PROD_MGR', 'PROD_SUP'].includes(r);
 function openRewindWorkModal_() {
 const el = document.getElementById('rwWorkModal');
 if (!el || typeof bootstrap === 'undefined') return;
+if (el.parentElement !== document.body) document.body.appendChild(el);
+el.style.zIndex = '1062';
 const inst = bootstrap.Modal.getOrCreateInstance(el, { backdrop: 'static', keyboard: false });
 inst.show();
 setTimeout(() => {
