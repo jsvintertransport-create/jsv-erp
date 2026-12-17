@@ -3721,10 +3721,6 @@
                             <small class="text-muted">แบ่งหน้าแสดงทีละ 25 รายการ เพื่อความรวดเร็วเมื่อตรวจนับคลังที่มีหลายพัน SKU</small>
                         </div>
                         <div class="d-flex flex-wrap gap-2">
-                            <input type="file" id="countExpressFileInput" accept=".csv,.txt" class="d-none" @change="handleCountSheetExpressFile($event)">
-                            <button type="button" @click="document.getElementById('countExpressFileInput').click()" class="btn btn-sm btn-warning fw-semibold text-dark">
-                                <i class="fas fa-file-import me-1"></i>นำเข้ายอด Express (427/429) เทียบใบนับ
-                            </button>
                             <button @click="countSheet.cycleId = 'CNT-RND-' + Date.now()" class="btn btn-sm btn-outline-primary"><i class="fas fa-plus me-1"></i>เริ่มรอบตรวจใหม่</button>
                             <button @click="printCountSheet()" class="btn btn-sm btn-navy"><i class="fas fa-print me-1"></i>สั่งพิมพ์ใบตรวจนับ (A4)</button>
                             <button @click="exportCountSheetCSV()" class="btn btn-sm btn-outline-success"><i class="fas fa-file-csv me-1"></i>ส่งออก CSV</button>
@@ -14460,10 +14456,22 @@
                         if (res && res.data && res.data.rows) allRows = res.data.rows;
                     } catch (e) {}
 
+                    const screenDraftByPid = {};
+                    (this.countSheet.rows || []).forEach(sr => {
+                        if (sr && sr.ProductId) screenDraftByPid[String(sr.ProductId)] = sr;
+                    });
                     const expMap = this.countSheet.expressQtyMap || {};
-                    const rows = allRows.map((r, i) => {
-                        const skuNorm = String(r.SKU || '').trim().replace(/-$/, '').toUpperCase();
-                        const expVal = r.expressQty !== '' && r.expressQty !== undefined ? r.expressQty : (expMap[skuNorm] !== undefined ? expMap[skuNorm] : '');
+                    const sortedRows = allRows.slice().sort((a, b) => String(a.SKU || '').localeCompare(String(b.SKU || ''), 'th', { numeric: true }));
+                    const rows = sortedRows.map((r, i) => {
+                        const draft = screenDraftByPid[String(r.ProductId)] || {};
+                        const skuNorm = String(r.SKU || '').trim().replace(/-+$/, '').toUpperCase();
+                        const hasLiveExp = expMap[skuNorm] !== undefined && expMap[skuNorm] !== '' && expMap[skuNorm] !== null;
+                        const hasRowExp = r.expressQty !== '' && r.expressQty !== undefined && r.expressQty !== null;
+                        const expVal = hasLiveExp ? expMap[skuNorm] : (hasRowExp ? r.expressQty : '');
+                        const actVal = (draft.actualQty !== '' && draft.actualQty !== undefined && draft.actualQty !== null)
+                            ? draft.actualQty
+                            : ((r.actualQty !== '' && r.actualQty !== undefined && r.actualQty !== null) ? r.actualQty : '');
+                        const noteVal = (draft.note && String(draft.note).trim()) ? draft.note : (r.note || '');
                         return {
                             no: i + 1,
                             sku: this.escapeHtml(r.SKU),
@@ -14472,9 +14480,9 @@
                             unitPack: this.escapeHtml(`${r.Unit} (${r.PackSize || '1'})`),
                             sysQty: this.formatNumber(r.systemQty),
                             expQty: expVal !== '' ? this.formatNumber(expVal) : '-',
-                            actualQty: r.actualQty !== '' && r.actualQty !== undefined ? this.formatNumber(r.actualQty) : '........................',
-                            diffQty: r.actualQty !== '' && r.actualQty !== undefined ? this.formatNumber(Number(r.actualQty) - Number(r.systemQty)) : '...............',
-                            note: this.escapeHtml(r.note || '')
+                            actualQty: actVal !== '' ? this.formatNumber(actVal) : '........................',
+                            diffQty: actVal !== '' ? this.formatNumber(Number(actVal) - Number(r.systemQty)) : '...............',
+                            note: this.escapeHtml(noteVal)
                         };
                     });
 
