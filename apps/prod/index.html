@@ -1514,9 +1514,9 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 .sq-live-dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#10b981; animation:sqPulseDot 1.6s infinite; margin-right:6px; vertical-align:middle; }
 .sq-serving-card { background:#fff; border:1px solid #cbd5e1; border-radius:12px; padding:12px 14px; margin-bottom:10px; box-shadow:0 3px 10px -4px rgba(15,23,42,.08); transition:box-shadow .15s ease, border-color .15s ease; cursor:pointer; }
 .sq-serving-card:hover { box-shadow:0 8px 18px -6px rgba(14,165,233,.2); border-color:#38bdf8; }
-.rw-queue-strip { display:flex; gap:10px; overflow-x:auto; padding:2px 2px 6px; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; }
-.rw-q-card { flex:0 0 auto; min-width:238px; max-width:276px; scroll-snap-align:start; background:#fff; border:1.5px solid #cbd5e1; border-radius:12px; padding:10px 12px; cursor:pointer; transition:border-color .15s ease, box-shadow .15s ease, background .15s ease, transform .12s ease; }
-.rw-q-card:hover { border-color:#3b82f6; box-shadow:0 6px 16px -6px rgba(37,99,235,.22); transform:translateY(-1px); }
+.rw-queue-strip { display:grid; grid-template-columns:repeat(auto-fill, minmax(272px, 1fr)); gap:12px; }
+.rw-q-card { background:#fff; border:1.5px solid #cbd5e1; border-radius:14px; padding:13px 15px; cursor:pointer; transition:border-color .15s ease, box-shadow .15s ease, background .15s ease, transform .12s ease; display:flex; flex-direction:column; justify-content:space-between; }
+.rw-q-card:hover { border-color:#3b82f6; box-shadow:0 8px 20px -6px rgba(37,99,235,.22); transform:translateY(-2px); }
 .rw-q-card.active { border-color:#2563eb; background:#eff6ff; box-shadow:0 0 0 3px rgba(37,99,235,.16); }
 .rw-q-card.done { border-color:#86efac; background:#f0fdf4; }
 .rw-q-card.done.active { border-color:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.18); }
@@ -2396,66 +2396,68 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 </div>
 </div>
-<div class="card-jsv p-3 mb-3 border-start border-4 border-info" id="rwActiveQueueWrap">
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+<div class="card-jsv p-3 mb-3 border-start border-4 border-primary" id="rwActiveQueueWrap">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
 <div class="d-flex align-items-center gap-2">
 <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-lightning-charge-fill text-primary me-1"></i>คิว JOB กำลังผลิต <span class="badge bg-primary ms-1" id="rwActiveQueueCnt">0</span></h6>
-<span class="small text-muted d-none d-md-inline">แตะการ์ดงานเพื่อเติมเลข JOB + ดึง Jumbo FIFO อัตโนมัติ</span>
+<span class="small text-muted d-none d-lg-inline">แตะที่การ์ดงานเพื่อเปิดหน้าต่างบันทึกกรอ / ออก FG LOT</span>
 </div>
-<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="loadRewindViewBundle(1)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรชคิว</button>
+<div class="d-flex flex-wrap align-items-center gap-2">
+<div class="input-group input-group-sm" style="width:230px;">
+<span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
+<input type="text" id="rwQueueSearch" class="form-control" placeholder="ค้นหา JOB / ลูกค้า / สเปก..." oninput="renderRewindActiveQueueStrip_()" onkeydown="if(event.key==='Enter'){event.preventDefault();const v=this.value.trim();if(v){openRewindWorkModalByBarcode_(v);}}">
+</div>
+<button type="button" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onclick="openShiftScrapSummaryModal()"><i class="bi bi-clipboard-data me-1"></i>สรุป Scrap ประจำกะ</button>
+<button type="button" class="btn btn-outline-primary btn-sm" onclick="loadRewindViewBundle(1)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรชคิว</button>
+</div>
 </div>
 <div id="rwActiveQueueStrip" class="rw-queue-strip">
 <div class="small text-muted py-2">กำลังโหลดคิว JOB กำลังผลิต...</div>
 </div>
+<input type="hidden" id="rwBarcodeInput" value="">
+<div id="rwCameraDiagBox" class="d-none"></div>
+<div id="rwJumboScanInfo" class="d-none"></div>
+<div id="rwCameraContainer" class="d-none"><div id="rwQrReader"></div></div>
 </div>
-<div class="card-jsv p-3 mb-3 border-start border-4 border-primary" style="box-shadow:0 8px 24px rgba(15,23,42,.06);">
+<div class="card-jsv p-3">
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-<div>
-<h6 class="fw-bold mb-0"><i class="bi bi-qr-code-scan me-1 text-primary"></i> สแกน QR / Barcode (JOB และ Jumbo LOT) <span class="badge bg-success-subtle text-success border border-success-subtle ms-1 fw-normal" style="font-size:11px;">แยก JOB / JMB อัตโนมัติ</span></h6>
+<h6 class="fw-bold mb-0"><i class="bi bi-box-seam text-primary me-1"></i>Finished LOT ที่ผลิตได้</h6>
+<div class="d-flex flex-wrap align-items-center gap-2">
+<div class="btn-group btn-group-sm" role="group">
+<button type="button" id="btnFgFilterReady" class="btn btn-primary fw-semibold" onclick="setRewindTableMode('READY')">เฉพาะพร้อมส่งคลัง</button>
+<button type="button" id="btnFgFilterAll" class="btn btn-outline-secondary fw-semibold" onclick="setRewindTableMode('ALL')">ประวัติทั้งหมด</button>
 </div>
-<div class="d-flex flex-wrap gap-2 align-items-center">
-<label for="rwScanPhotoInput" class="btn btn-success btn-sm fw-semibold mb-0 shadow-sm" style="cursor:pointer;">
-<i class="bi bi-camera-fill me-1"></i> ถ่ายสแกน QR / บาร์โค้ด
-</label>
-<input type="file" id="rwScanPhotoInput" accept="image/*" capture="environment" class="d-none" onchange="handleRewindPhotoScan(event)">
-<button type="button" id="btnToggleRwCam" class="btn btn-outline-primary btn-sm fw-semibold" onclick="toggleRewindCameraScanner()">
-<i class="bi bi-camera-video me-1"></i> กล้องสด
-</button>
-<div class="btn-group btn-group-sm" role="group" aria-label="เลือกโหมดสแกน">
-<button type="button" id="btnScanModeJob" class="btn btn-primary fw-semibold" onclick="setRewindScanTarget('JOB')"><i class="bi bi-file-earmark-text me-1"></i>JOB</button>
-<button type="button" id="btnScanModeJumbo" class="btn btn-outline-primary fw-semibold" onclick="setRewindScanTarget('JUMBO')"><i class="bi bi-disc me-1"></i>Jumbo</button>
-</div>
-<button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetRewindScannedJob(true)">
-<i class="bi bi-arrow-counterclockwise me-1"></i> ล้างข้อมูล
-</button>
+<input type="text" id="rwLotsSearch" class="form-control form-control-sm" style="width:200px;" placeholder="ค้นหา FG LOT / JOB / ลูกค้า..." oninput="renderFgLotsTable_()">
 </div>
 </div>
-<div class="row g-2 align-items-center">
-<div class="col-12">
-<div class="input-group input-group-lg">
-<span class="input-group-text bg-primary text-white"><i class="bi bi-upc-scan"></i></span>
-<input type="text" id="rwBarcodeInput" class="form-control fw-bold" placeholder="สแกนหรือพิมพ์เลข JOB (เช่น JOB-261125-001) หรือ Jumbo LOT (เช่น JMB-...)" onkeydown="handleRwBarcodeKeydown(event)" autocomplete="off">
-<button type="button" id="btnRwBarcodeSearch" class="btn btn-primary px-3 px-md-4" onclick="scanOrLookupRewindCode()">
-<i class="bi bi-search me-1"></i> ค้นหา/เติมฟอร์ม
-</button>
+<div class="table-responsive">
+<table class="table table-sm table-hover align-middle small jsv-queue-table">
+<thead><tr><th>FG LOT / วันที่</th><th>JOB / ลูกค้า</th><th>สินค้า / SKU</th><th>เส้นทาง &amp; เครื่อง</th><th class="text-end">ผลิตได้ (ดี / ลัง)</th><th class="text-end">น้ำหนัก (กก.)</th><th class="text-end">พร้อมส่งคลัง</th><th class="text-end">สถานะ &amp; จัดการ</th></tr></thead>
+<tbody id="fgLotsBody"></tbody>
+</table>
 </div>
+<div class="d-flex justify-content-between align-items-center mt-2" id="fgLotsPagination"></div>
 </div>
+</section>
+
+<!-- [MODAL: REWIND / SLIT / DIRECT-BLOW WORKSTATION POP-UP] -->
+<div class="modal fade" id="rwWorkModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-hidden="true">
+<div class="modal-dialog modal-xl modal-dialog-scrollable">
+<div class="modal-content border-0 shadow-lg" style="border-radius:16px;overflow:hidden;">
+<div class="modal-header py-2 px-3 bg-primary text-white">
+<div class="d-flex flex-wrap align-items-center gap-2">
+<h6 class="modal-title fw-bold mb-0"><i class="bi bi-clipboard2-check-fill me-1"></i>บันทึกผลผลิต &amp; ออก Finished LOT</h6>
+<span class="badge bg-white text-primary font-monospace" id="rwModalJobBadge">-</span>
 </div>
-<div id="rwCameraDiagBox" class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-none"></div>
-<div id="rwJumboScanInfo" class="alert alert-info py-2 px-3 small mt-2 mb-0 d-none"></div>
-<div id="rwCameraContainer" class="mt-3 d-none">
-<div class="small text-center text-muted mb-1" id="rwCamTargetHint">กำลังเปิดกล้องหลังสำหรับสแกน...</div>
-<div id="rwQrReader" style="max-width:440px;margin:0 auto;"></div>
-<div class="text-center mt-2 d-flex justify-content-center gap-2">
-<button type="button" class="btn btn-sm btn-danger" onclick="stopRewindCameraScanner()"><i class="bi bi-stop-circle me-1"></i> ปิดกล้อง</button>
-<label for="rwScanPhotoInput" class="btn btn-sm btn-outline-success mb-0" style="cursor:pointer;"><i class="bi bi-camera-fill me-1"></i> สลับใช้ถ่าย/เลือกรูป</label>
+<button type="button" class="btn-close btn-close-white" onclick="closeRewindWorkModal_()" aria-label="ปิด"></button>
 </div>
-</div>
-<div id="rwJobDetailCard" class="mt-3 p-3 rounded border border-primary-subtle bg-white shadow-sm d-none">
+<div class="modal-body p-3" style="background:#f8fafc;">
+<div id="rwJobDetailCard" class="p-3 mb-3 rounded-3 border border-primary-subtle bg-white shadow-sm">
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
 <div class="d-flex flex-wrap align-items-center gap-2">
 <span class="fw-bold text-primary fs-6 font-monospace" id="rwDetJobNo">-</span>
 <span id="rwDetRouteBadge"></span>
+<span id="rwJobMatchingJumboBadge"></span>
 </div>
 <span class="badge bg-success" id="rwDetStatus">-</span>
 </div>
@@ -2467,12 +2469,19 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 <div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top small" id="rwDetQty"></div>
 </div>
+
+<div id="rwModalLastSavedBar" class="alert alert-success py-2 px-3 mb-3 d-none d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm">
+<div class="small fw-semibold" id="rwModalLastSavedText"></div>
+<div class="d-flex gap-2">
+<button type="button" class="btn btn-success btn-sm fw-semibold py-0 px-2" id="btnRwPrintLastLot"><i class="bi bi-printer me-1"></i>พิมพ์สติ๊กเกอร์ LOT ล่าสุด</button>
+<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="closeRewindWorkModal_()">ปิดหน้าต่าง</button>
 </div>
-<div class="card-jsv p-0 mb-3 border-start border-4 border-primary overflow-hidden" id="rwFormCard">
+</div>
+
+<div class="card-jsv p-0 border-start border-4 border-primary overflow-hidden bg-white" id="rwFormCard">
 <div id="rwFormHeaderBar" class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-bottom" style="background:#EFF6FF;">
-<h6 class="fw-bold mb-0 text-primary" id="rwFormHeadingWrap"><i class="bi bi-clipboard2-check me-1"></i> <span id="rwFormHeading">บันทึกผลกรอ / สลิต &amp; ออก Finished LOT</span></h6>
+<h6 class="fw-bold mb-0 text-primary" id="rwFormHeadingWrap"><i class="bi bi-arrow-repeat me-1"></i> <span id="rwFormHeading">บันทึกผลกรอ / สลิต &amp; ออก Finished LOT</span></h6>
 <div class="d-flex flex-wrap align-items-center gap-2">
-<button type="button" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onclick="openShiftScrapSummaryModal()"><i class="bi bi-clipboard-data me-1"></i>สรุป Scrap / ตกเกรดประจำกะ</button>
 <div class="btn-group btn-group-sm" role="group" aria-label="เลือกโหมดบันทึกผลผลิต">
 <button type="button" id="btnRwModeRewind" class="btn btn-primary fw-semibold" onclick="setRewindEntryMode('REWIND_SLIT')"><i class="bi bi-arrow-repeat me-1"></i>กรอ / สลิต (ใช้ Jumbo)</button>
 <button type="button" id="btnRwModeDirect" class="btn btn-outline-success fw-semibold" onclick="setRewindEntryMode('DIRECT_BLOW')"><i class="bi bi-lightning-charge-fill me-1"></i>เป่าจบหน้าเครื่อง (ไม่ใช้ Jumbo)</button>
@@ -2481,7 +2490,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 <div class="p-3">
 <form id="rewindForm" onsubmit="submitRewind(event)" novalidate class="row g-2 align-items-end">
-<div class="col-12 col-md-3">
+<div class="col-12 col-md-3 d-none">
 <label class="form-label small fw-semibold mb-1" for="rwJobComboInput">ใบสั่งผลิต (JOB) *</label>
 <div class="jsv-single-combo" id="rwJobComboWrap">
 <input type="text" id="rwJobComboInput" class="form-control" placeholder="พิมพ์ค้นหาเลข JOB / สินค้า / ลูกค้า..." autocomplete="off">
@@ -2490,9 +2499,9 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 <select id="rwJob" class="form-select d-none" onchange="onRewindJobSelectChange()"></select>
 </div>
-<div class="col-12 col-md-3" id="rwJumboCol">
+<div class="col-12 col-md-5" id="rwJumboCol">
 <label class="form-label small fw-semibold mb-1 d-flex justify-content-between align-items-center" for="rwJumboComboInput">
-<span>Jumbo LOT ที่ใช้ (ออโต้ FIFO)</span>
+<span>Jumbo LOT ที่ใช้ (ออโต้ FIFO ตรงไมครอน)</span>
 <button type="button" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size:11px;" onclick="addExtraRewindJumbo_()" title="ใช้จัมโบ้มากกว่า 1 LOT ในรอบกรอเดียว"><i class="bi bi-plus-circle me-1"></i>เพิ่มจัมโบ้</button>
 </label>
 <div class="jsv-single-combo" id="rwJumboComboWrap">
@@ -2500,9 +2509,9 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <i class="bi bi-chevron-down jsv-single-combo-caret"></i>
 <div id="rwJumboComboList" class="jsv-single-combo-list d-none"></div>
 </div>
-<select id="rwJumbo" class="form-select d-none" onchange="renderMultiJumboSplitBox_()"></select>
+<select id="rwJumbo" class="form-select d-none" onchange="renderMultiJumboSplitBox_();checkRewindMicronMismatch_();"></select>
 </div>
-<div class="col-12 col-md-3 d-none" id="rwDirectSpecCol">
+<div class="col-12 col-md-5 d-none" id="rwDirectSpecCol">
 <div class="row g-1">
 <div class="col-7">
 <label class="form-label small fw-semibold mb-1 text-success-emphasis" for="rwDirectFormula">สูตรการผลิต *</label>
@@ -2523,8 +2532,10 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 </div>
 <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="rwDate">วันที่ผลิต *</label><input type="date" id="rwDate" class="form-control" required></div>
-<div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" id="rwMachineLabel" for="rwMachine">เครื่องกรอ/สลิต *</label><select id="rwMachine" class="form-select" required></select></div>
+<div class="col-6 col-md-3"><label class="form-label small fw-semibold mb-1" id="rwMachineLabel" for="rwMachine">เครื่องกรอ/สลิต *</label><select id="rwMachine" class="form-select" required></select></div>
 <div class="col-12 col-md-2"><label class="form-label small fw-semibold mb-1" for="rwShift">กะ *</label><select id="rwShift" class="form-select" required></select></div>
+
+<div class="col-12 d-none" id="rwMicronOverrideBox"></div>
 
 <div class="col-6 col-md-2"><label class="form-label small fw-bold text-primary mb-1" for="rwGoodRolls">ม้วนดี (ม้วน) *</label><input type="number" min="0" step="1" id="rwGoodRolls" class="form-control fw-bold border-primary-subtle" required oninput="updateRewindLiveCalc_()"></div>
 <div class="col-6 col-md-2"><label class="form-label small fw-semibold mb-1" for="rwOffRolls">ม้วนตกเกรด</label><input type="number" min="0" step="1" id="rwOffRolls" class="form-control" value="0" oninput="updateRewindLiveCalc_()"></div>
@@ -2563,31 +2574,18 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 
 <div class="col-12 mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
 <div id="rwLiveCalcSummary" class="small text-primary-emphasis bg-primary bg-opacity-10 rounded px-3 py-1 border border-primary-subtle"><i class="bi bi-calculator me-1"></i>กรอกจำนวนม้วนดีเพื่อดูสรุปลัง &amp; น้ำหนักรวมอัตโนมัติ</div>
+<div class="d-flex gap-2">
+<button type="button" class="btn btn-outline-secondary fw-semibold" onclick="closeRewindWorkModal_()">ปิดหน้าต่าง</button>
 <button type="submit" id="btnSaveRewind" class="btn btn-primary fw-semibold px-4"><i class="bi bi-save me-1"></i> บันทึกผลผลิต &amp; ออก FG LOT</button>
+</div>
 </div>
 </form>
 </div>
 </div>
-<div class="card-jsv p-3">
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-<h6 class="fw-bold mb-0"><i class="bi bi-box-seam text-primary me-1"></i>Finished LOT ที่ผลิตได้</h6>
-<div class="d-flex flex-wrap align-items-center gap-2">
-<div class="btn-group btn-group-sm" role="group">
-<button type="button" id="btnFgFilterReady" class="btn btn-primary fw-semibold" onclick="setRewindTableMode('READY')">เฉพาะพร้อมส่งคลัง</button>
-<button type="button" id="btnFgFilterAll" class="btn btn-outline-secondary fw-semibold" onclick="setRewindTableMode('ALL')">ประวัติทั้งหมด</button>
-</div>
-<input type="text" id="rwLotsSearch" class="form-control form-control-sm" style="width:200px;" placeholder="ค้นหา FG LOT / JOB / ลูกค้า..." oninput="renderFgLotsTable_()">
 </div>
 </div>
-<div class="table-responsive">
-<table class="table table-sm table-hover align-middle small jsv-queue-table">
-<thead><tr><th>FG LOT / วันที่</th><th>JOB / ลูกค้า</th><th>สินค้า / SKU</th><th>เส้นทาง &amp; เครื่อง</th><th class="text-end">ผลิตได้ (ดี / ลัง)</th><th class="text-end">น้ำหนัก (กก.)</th><th class="text-end">พร้อมส่งคลัง</th><th class="text-end">สถานะ &amp; จัดการ</th></tr></thead>
-<tbody id="fgLotsBody"></tbody>
-</table>
 </div>
-<div class="d-flex justify-content-between align-items-center mt-2" id="fgLotsPagination"></div>
 </div>
-</section>
 <!-- [VIEW: WAREHOUSE TRANSFER TO IMS] -->
 <section id="view-transfer" class="view-section d-none">
 <div class="row g-3 mb-3">
@@ -4798,6 +4796,7 @@ const fifoJumbos = (res.jumbos.items || [])
   .filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND')
   .slice()
   .sort((a, b) => String(a.ProductionDate || a.CreatedAt || '').localeCompare(String(b.ProductionDate || b.CreatedAt || '')) || String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || '')));
+window._RW_JUMBOS_LIST = fifoJumbos;
 rwJmbEl.innerHTML = '<option value="AUTO_FIFO">⚡ ออโต้ FIFO (ตัดจัมโบ้ตรง MC เก่าสุดก่อนอัตโนมัติ)</option>' +
   fifoJumbos.map(j => {
     const mc = Number(j.ThicknessMicron || j.Micron || 0);
@@ -8915,18 +8914,172 @@ callApi('getProductionQueue', { pageSize: 100 }),
 callApi('getJumboRuns', { pageSize: 100 })
 ]);
 window._RW_JOBS_LIST = (jobs.items || []).filter(j => j.JobStatus !== 'Closed');
+window._RW_JUMBOS_LIST = (jumbos.items || []).filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND').slice().sort((a, b) => String(a.ProductionDate || a.CreatedAt || '').localeCompare(String(b.ProductionDate || b.CreatedAt || '')) || String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || '')));
 document.getElementById('rwJob').innerHTML = '<option value="">-- เลือก JOB --</option>' +
 window._RW_JOBS_LIST.map(j => `<option value="${j.JobID}">${j.JOBNumber} | ${j.ItemCode} (${j.CustomerName})</option>`).join('');
 document.getElementById('rwJumbo').innerHTML = '<option value="AUTO_FIFO">⚡ ออโต้ FIFO (ตัดจัมโบ้ตรง MC เก่าสุดก่อนอัตโนมัติ)</option>' +
-jumbos.items.filter(j => Number(j.RemainingWeightKg || 0) > 0 && j.RewindStatus !== 'TO_REGRIND').slice().sort((a, b) => String(a.ProductionDate || a.CreatedAt || '').localeCompare(String(b.ProductionDate || b.CreatedAt || '')) || String(a.JumboLOT || '').localeCompare(String(b.JumboLOT || ''))).map(j => { const mc = Number(j.ThicknessMicron || j.Micron || 0); return `<option value="${esc(j.JumboLOT)}">${esc(j.JumboLOT)}${mc > 0 ? (' · ' + mc + 'MC') : ''} (คงเหลือ ${Number(j.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`; }).join('');
+window._RW_JUMBOS_LIST.map(j => { const mc = Number(j.ThicknessMicron || j.Micron || 0); return `<option value="${esc(j.JumboLOT)}">${esc(j.JumboLOT)}${mc > 0 ? (' · ' + mc + 'MC') : ''} (คงเหลือ ${Number(j.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`; }).join('');
 document.getElementById('rwJumbo').value = 'AUTO_FIFO';
 if (typeof renderRewindActiveQueueStrip_ === 'function') renderRewindActiveQueueStrip_();
+}
+function parseRewindMicron_(val, text) {
+const n = Number(val || 0);
+if (Number.isFinite(n) && n > 0) return n;
+const m = String(text || '').match(/(\d+(?:\.\d+)?)\s*(?:MC|ไมครอน|MICRONS?|MIC|µM|UM)/i);
+return m ? Number(m[1]) : 0;
+}
+function canUserOverrideRewindMicron_() {
+const r = String((CURRENT_USER && CURRENT_USER.RoleCode) || '').toUpperCase();
+return ['ADMIN', 'EXECUTIVE', 'PROD_MGR', 'PROD_SUP'].includes(r);
+}
+function openRewindWorkModal_() {
+const el = document.getElementById('rwWorkModal');
+if (!el || typeof bootstrap === 'undefined') return;
+const inst = bootstrap.Modal.getOrCreateInstance(el, { backdrop: 'static', keyboard: false });
+inst.show();
+setTimeout(() => {
+  const g = document.getElementById('rwGoodRolls');
+  if (g) g.focus();
+}, 260);
+}
+function closeRewindWorkModal_() {
+const el = document.getElementById('rwWorkModal');
+if (el && typeof bootstrap !== 'undefined') {
+  const inst = bootstrap.Modal.getInstance(el);
+  if (inst) inst.hide();
+}
+const bar = document.getElementById('rwModalLastSavedBar');
+if (bar) bar.classList.add('d-none');
+}
+function openRewindWorkModalByBarcode_(code) {
+const q = String(code || '').trim();
+if (!q) return;
+const match = (window._RW_JOBS_LIST || []).find(j => String(j.JOBNumber || '').toUpperCase() === q.toUpperCase() || String(j.JobID || '').toUpperCase() === q.toUpperCase());
+if (match) {
+  selectRewindJobFromQueue_(match.JobID, false);
+} else {
+  scanOrLookupRewindJob(q);
+}
+}
+function rebuildRewindJumboOptionsForJob_(jobObj, keepSelection) {
+const jmbSel = document.getElementById('rwJumbo');
+const badgeEl = document.getElementById('rwJobMatchingJumboBadge');
+const j = jobObj || window._RW_ACTIVE_JOB_OBJ || {};
+const jobMc = parseRewindMicron_(j.Micron || j.ThicknessMicron, (j.ItemName || '') + ' ' + (j.Specification || '') + ' ' + (j.ItemCode || ''));
+window._RW_ACTIVE_JOB_MC = jobMc;
+const allJ = (window._RW_JUMBOS_LIST || []).filter(x => Number(x.RemainingWeightKg || 0) > 0 && x.RewindStatus !== 'TO_REGRIND');
+const matching = [];
+const others = [];
+allJ.forEach(x => {
+  const xMc = parseRewindMicron_(x.ThicknessMicron || x.Micron, (x.SpecName || '') + ' ' + (x.FilmSpec || '') + ' ' + (x.JumboSpecCode || ''));
+  const entry = { rec: x, mc: xMc };
+  if (jobMc <= 0 || (xMc > 0 && Math.abs(xMc - jobMc) <= 0.5)) matching.push(entry);
+  else others.push(entry);
+});
+const matchKg = matching.reduce((s, e) => s + Number(e.rec.RemainingWeightKg || 0), 0);
+if (badgeEl) {
+  if (String(j.ProductionRoute || '').toUpperCase() === 'DIRECT_BLOW') {
+    badgeEl.innerHTML = '';
+  } else if (jobMc > 0) {
+    badgeEl.innerHTML = matchKg > 0
+      ? `<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-disc-fill me-1"></i>จัมโบ้ ${jobMc}MC คงเหลือ ${matchKg.toLocaleString('th-TH', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} กก. (${matching.length} LOT)</span>`
+      : `<span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-exclamation-triangle-fill me-1"></i>ไม่มีจัมโบ้ ${jobMc}MC ในสต็อก</span>`;
+  } else {
+    badgeEl.innerHTML = `<span class="badge bg-light text-dark border">จัมโบ้พร้อมใช้ ${matchKg.toLocaleString('th-TH', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} กก.</span>`;
+  }
+}
+if (jmbSel) {
+  const prevVal = keepSelection ? String(jmbSel.value || 'AUTO_FIFO') : 'AUTO_FIFO';
+  const fifoLbl = jobMc > 0
+    ? `⚡ ออโต้ FIFO (ตัดตรง ${jobMc}MC · เหลือ ${matchKg.toFixed(1)} กก.)`
+    : `⚡ ออโต้ FIFO (ตัดจัมโบ้เก่าสุดก่อนอัตโนมัติ · เหลือ ${matchKg.toFixed(1)} กก.)`;
+  const optMatch = matching.map(e => `<option value="${esc(e.rec.JumboLOT)}">✓ ${esc(e.rec.JumboLOT)}${e.mc > 0 ? (' · ' + e.mc + 'MC') : ''} (เหลือ ${Number(e.rec.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`).join('');
+  const optOther = others.map(e => `<option value="${esc(e.rec.JumboLOT)}">⚠️ [ต่าง MC: ${e.mc > 0 ? (e.mc + 'MC') : 'ไม่ระบุ'}] ${esc(e.rec.JumboLOT)} (เหลือ ${Number(e.rec.RemainingWeightKg || 0).toFixed(2)} กก.)</option>`).join('');
+  jmbSel.innerHTML = `<option value="AUTO_FIFO">${esc(fifoLbl)}</option>${optMatch}${optOther}`;
+  jmbSel.value = Array.from(jmbSel.options).some(o => o.value === prevVal) ? prevVal : 'AUTO_FIFO';
+  if (typeof syncPlanSingleComboDisplay_ === 'function') syncPlanSingleComboDisplay_('rwJumbo', 'rwJumboComboInput');
+}
+checkRewindMicronMismatch_();
+}
+function getRewindMicronMismatches_() {
+if (window._rwEntryMode === 'DIRECT_BLOW') return [];
+const jobMc = Number(window._RW_ACTIVE_JOB_MC || 0);
+if (jobMc <= 0) return [];
+const mainLot = String((document.getElementById('rwJumbo') || {}).value || 'AUTO_FIFO').trim();
+const extraLots = Array.isArray(window._rwExtraJumbos) ? window._rwExtraJumbos.map(x => String((x && x.jumboLot) || '').trim()).filter(Boolean) : [];
+const lotsToCheck = [];
+if (mainLot && mainLot !== 'AUTO_FIFO') lotsToCheck.push(mainLot);
+extraLots.forEach(l => { if (l && l !== 'AUTO_FIFO') lotsToCheck.push(l); });
+if (!lotsToCheck.length) return [];
+const allJ = window._RW_JUMBOS_LIST || [];
+const bad = [];
+lotsToCheck.forEach(lot => {
+  const rec = allJ.find(x => String(x.JumboLOT) === lot);
+  if (!rec) return;
+  const jMc = parseRewindMicron_(rec.ThicknessMicron || rec.Micron, (rec.SpecName || '') + ' ' + (rec.FilmSpec || '') + ' ' + (rec.JumboSpecCode || ''));
+  if (jMc <= 0 || Math.abs(jMc - jobMc) > 0.5) bad.push({ jumboLot: lot, jMc: jMc, jobMc: jobMc });
+});
+return bad;
+}
+function setRwQuickMicronReason_(txt) {
+const inp = document.getElementById('rwMicronOverrideReason');
+if (inp) { inp.value = txt; inp.focus(); }
+const chk = document.getElementById('rwMicronOverrideCheck');
+if (chk) chk.checked = true;
+}
+function checkRewindMicronMismatch_() {
+const box = document.getElementById('rwMicronOverrideBox');
+const saveBtn = document.getElementById('btnSaveRewind');
+if (!box) return;
+const bad = getRewindMicronMismatches_();
+if (!bad.length) {
+  box.classList.add('d-none');
+  box.innerHTML = '';
+  if (saveBtn) saveBtn.disabled = false;
+  return;
+}
+const jobMc = bad[0].jobMc;
+const desc = bad.map(b => `${esc(b.jumboLot)} (${b.jMc > 0 ? (b.jMc + 'MC') : 'ไม่ระบุ MC'})`).join(', ');
+const canOverride = canUserOverrideRewindMicron_();
+const prevReason = String((document.getElementById('rwMicronOverrideReason') || {}).value || '');
+const prevChecked = !!(document.getElementById('rwMicronOverrideCheck') && document.getElementById('rwMicronOverrideCheck').checked);
+box.classList.remove('d-none');
+if (!canOverride) {
+  if (saveBtn) saveBtn.disabled = true;
+  box.innerHTML = `<div class="alert alert-danger py-2 px-3 mb-0 small d-flex align-items-start gap-2">
+    <i class="bi bi-lock-fill fs-5 text-danger mt-1"></i>
+    <div>
+      <div class="fw-bold">ไมครอนจัมโบ้ไม่ตรงกับใบสั่งผลิต (JOB ต้องการ ${jobMc}MC ≠ เลือก ${desc})</div>
+      <div>เฉพาะ <strong>หัวหน้ากะ (PROD_SUP)</strong> หรือ <strong>ผู้จัดการผลิต (PROD_MGR)</strong> เท่านั้นที่สามารถอนุมัติใช้ไมครอนทดแทนได้ กรุณาเปลี่ยนกลับเป็น <strong>⚡ ออโต้ FIFO</strong> หรือแจ้งหัวหน้ากะเป็นผู้บันทึกแทน</div>
+    </div>
+  </div>`;
+} else {
+  if (saveBtn) saveBtn.disabled = false;
+  box.innerHTML = `<div class="p-2 px-3 rounded border border-warning bg-warning bg-opacity-10 small">
+    <div class="fw-bold text-dark mb-1"><i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>แจ้งเตือนไมครอนไม่ตรงสเปก: JOB ต้องการ <span class="text-primary">${jobMc}MC</span> แต่เลือกจัมโบ้ <span class="text-danger">${desc}</span></div>
+    <div class="d-flex flex-wrap gap-1 mb-2">
+      <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" style="font-size:.74rem;" onclick="setRwQuickMicronReason_('ฝ่ายขายระบุให้ใช้ไมครอนนี้ผลิต')">+ ฝ่ายขายระบุให้ใช้ไมครอนนี้ผลิต</button>
+      <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2" style="font-size:.74rem;" onclick="setRwQuickMicronReason_('สต็อกจัมโบ้ ${jobMc}MC ไม่พอ — ใช้ MC อื่นทดแทน')">+ สต็อกจัมโบ้ ${jobMc}MC ไม่พอ — ใช้ MC อื่นทดแทน</button>
+    </div>
+    <input type="text" id="rwMicronOverrideReason" class="form-control form-control-sm mb-2" placeholder="ระบุเหตุผลการใช้ไมครอนทดแทน * (เช่น ฝ่ายขายสั่งเปลี่ยน / จัมโบ้ MC นี้หมด)" value="${esc(prevReason)}">
+    <div class="form-check mb-0">
+      <input class="form-check-input" type="checkbox" id="rwMicronOverrideCheck" ${prevChecked ? 'checked' : ''}>
+      <label class="form-check-label fw-semibold text-dark" for="rwMicronOverrideCheck">ยืนยันอนุมัติใช้ไมครอนทดแทน (ในฐานะหัวหน้ากะ / ผจก.ผลิต)</label>
+    </div>
+  </div>`;
+}
 }
 function renderRewindActiveQueueStrip_() {
 const strip = document.getElementById('rwActiveQueueStrip');
 const cntEl = document.getElementById('rwActiveQueueCnt');
 if (!strip) return;
-const list = (window._RW_JOBS_LIST || []).filter(j => j.JobStatus !== 'Closed').slice().sort((a, b) => {
+const q = String((document.getElementById('rwQueueSearch') || {}).value || '').trim().toLowerCase();
+const list = (window._RW_JOBS_LIST || []).filter(j => {
+  if (j.JobStatus === 'Closed') return false;
+  if (!q) return true;
+  const hay = [j.JOBNumber, j.JobNumber, j.SONumber, j.CustomerName, j.ItemCode, j.Specification, j.ItemName, j.PlannedMachineCode].join(' ').toLowerCase();
+  return hay.includes(q);
+}).slice().sort((a, b) => {
   const aDone = Number(a.ProducedQty || 0) >= Math.max(1, Number(a.TargetQuantity || 0)) ? 1 : 0;
   const bDone = Number(b.ProducedQty || 0) >= Math.max(1, Number(b.TargetQuantity || 0)) ? 1 : 0;
   if (aDone !== bDone) return aDone - bDone;
@@ -8934,43 +9087,52 @@ const list = (window._RW_JOBS_LIST || []).filter(j => j.JobStatus !== 'Closed').
 });
 if (cntEl) cntEl.textContent = String(list.length);
 if (!list.length) {
-  strip.innerHTML = '<div class="small text-muted py-2"><i class="bi bi-check2-circle text-success me-1"></i>ไม่มีคิว JOB ที่เปิดค้างอยู่ (รอฝ่ายวางแผนเปิด JOB ใหม่)</div>';
+  strip.innerHTML = `<div class="small text-muted py-3"><i class="bi bi-check2-circle text-success me-1"></i>${q ? 'ไม่พบ JOB ที่ตรงกับคำค้นหา' : 'ไม่มีคิว JOB ที่เปิดค้างอยู่ (รอฝ่ายวางแผนเปิด JOB ใหม่)'}</div>`;
   return;
 }
 strip.innerHTML = list.map(j => {
   const jobDispNo = j.JOBNumber || j.JobNumber || j.JobID;
   const targetQ = Math.max(1, Number(j.TargetQuantity || 0));
   const prodQ = Number(j.ProducedQty || 0);
+  const remQ = Math.max(0, targetQ - prodQ);
   const pct = Math.min(100, Math.round((prodQ / targetQ) * 100));
   const isDone = pct >= 100;
   const isActive = _rwActiveJobId && String(_rwActiveJobId) === String(j.JobID);
   const isDirect = String(j.ProductionRoute || '').toUpperCase() === 'DIRECT_BLOW';
-  const mcTag = isDirect
+  const jMc = parseRewindMicron_(j.Micron || j.ThicknessMicron, (j.ItemName || '') + ' ' + (j.Specification || '') + ' ' + (j.ItemCode || ''));
+  const mcPill = jMc > 0 ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size:.66rem;">${jMc}MC</span>` : '';
+  const routeTag = isDirect
     ? '<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size:.66rem;">เป่าจบ</span>'
     : (j.PlannedMachineCode || j.MachineCode ? `<span class="badge bg-light text-dark border" style="font-size:.66rem;">${esc(j.PlannedMachineCode || j.MachineCode)}</span>` : '');
   const itemTxt = typeof formatProdItemPrimary_ === 'function' ? formatProdItemPrimary_(j.ItemCode, j.Specification, j.ItemName) : (j.ItemCode || '-');
-  return `<div class="rw-q-card ${isDone ? 'done' : ''} ${isActive ? 'active' : ''}" onclick="selectRewindJobFromQueue_('${esc(j.JobID)}', true)">
-    <div class="d-flex justify-content-between align-items-center gap-1">
-      <span class="font-monospace fw-bold text-primary small">${esc(jobDispNo)}</span>
-      ${mcTag}
+  return `<div class="rw-q-card ${isDone ? 'done' : ''} ${isActive ? 'active' : ''}" onclick="selectRewindJobFromQueue_('${esc(j.JobID)}', false)">
+    <div>
+      <div class="d-flex justify-content-between align-items-center gap-1">
+        <span class="font-monospace fw-bold text-primary">${esc(jobDispNo)}</span>
+        <div class="d-flex align-items-center gap-1">${mcPill}${routeTag}</div>
+      </div>
+      <div class="fw-bold text-dark text-truncate mt-1" style="font-size:.84rem;" title="${esc(j.CustomerName || '')}">${esc(j.CustomerName || '-')}</div>
+      <div class="text-secondary text-truncate" style="font-size:.76rem;" title="${esc(itemTxt)}">${esc(itemTxt)}</div>
     </div>
-    <div class="fw-semibold text-dark text-truncate mt-1" style="font-size:.78rem;" title="${esc(j.CustomerName || '')}">${esc(j.CustomerName || '-')}</div>
-    <div class="text-muted text-truncate" style="font-size:.72rem;" title="${esc(itemTxt)}">${esc(itemTxt)}</div>
-    <div class="d-flex justify-content-between align-items-center mt-2" style="font-size:.72rem;">
-      <span class="tabular-nums fw-bold text-dark">${prodQ.toLocaleString('th-TH')} / ${targetQ.toLocaleString('th-TH')} ม้วน</span>
-      <span class="fw-bold ${isDone ? 'text-success' : 'text-primary'}">${pct}%</span>
-    </div>
-    <div class="progress mt-1 rounded-pill" style="height:5px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${isDone ? 'bg-success' : 'bg-primary'}" style="width:${pct}%"></div></div>
-    <div class="d-flex justify-content-between align-items-center mt-1" style="font-size:.68rem;">
-      <span class="text-muted font-monospace">${esc(j.SONumber || '')}</span>
-      <span class="${isActive ? 'text-primary fw-bold' : 'text-secondary'}">${isActive ? '<i class="bi bi-check-circle-fill me-1"></i>กำลังเลือก' : 'แตะเลือก →'}</span>
+    <div class="mt-2 pt-2 border-top">
+      <div class="d-flex justify-content-between align-items-center" style="font-size:.76rem;">
+        <span class="tabular-nums fw-bold text-dark">${prodQ.toLocaleString('th-TH')} / ${targetQ.toLocaleString('th-TH')} ม้วน</span>
+        <span class="fw-bold ${isDone ? 'text-success' : 'text-primary'}">${pct}%${isDone ? ' · ครบเป้า' : (' · เหลือ ' + remQ.toLocaleString('th-TH'))}</span>
+      </div>
+      <div class="progress mt-1 rounded-pill" style="height:6px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${isDone ? 'bg-success' : 'bg-primary'}" style="width:${pct}%"></div></div>
+      <div class="d-flex justify-content-between align-items-center mt-2" style="font-size:.72rem;">
+        <span class="text-muted font-monospace">${esc(j.SONumber || '')}</span>
+        <span class="btn btn-primary btn-sm py-0 px-2 fw-semibold" style="font-size:.7rem;"><i class="bi bi-pencil-square me-1"></i>คลิกบันทึกกรอ</span>
+      </div>
     </div>
   </div>`;
 }).join('');
 }
-function selectRewindJobFromQueue_(jobId, scrollToForm) {
+function selectRewindJobFromQueue_(jobId, _scrollToForm) {
 const jid = String(jobId || '').trim();
 if (!jid) return;
+const bar = document.getElementById('rwModalLastSavedBar');
+if (bar) bar.classList.add('d-none');
 const sel = document.getElementById('rwJob');
 if (sel && Array.from(sel.options).some(o => String(o.value) === jid)) {
   sel.value = jid;
@@ -8978,13 +9140,8 @@ if (sel && Array.from(sel.options).some(o => String(o.value) === jid)) {
 }
 _rwActiveJobId = jid;
 renderRewindActiveQueueStrip_();
+openRewindWorkModal_();
 scanOrLookupRewindJob(jid);
-if (scrollToForm) {
-  setTimeout(() => {
-    const fc = document.getElementById('rwFormCard');
-    if (fc && window.innerWidth < 992) fc.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, 180);
-}
 }
 let _rwScanBusy = false;
 let _rwHtml5Qr = null;
@@ -9193,8 +9350,12 @@ if (avgWt && document.getElementById('rwAvgWt')) {
 document.getElementById('rwAvgWt').value = avgWt;
 }
 window._rwPendingScanPayload = res;
+window._RW_ACTIVE_JOB_OBJ = j;
+const modalBdg = document.getElementById('rwModalJobBadge');
+if (modalBdg) modalBdg.textContent = j.JOBNumber || j.JobID || '-';
+if (typeof rebuildRewindJumboOptionsForJob_ === 'function') rebuildRewindJumboOptionsForJob_(j, false);
 if (typeof updateRewindLiveCalc_ === 'function') updateRewindLiveCalc_();
-openScannedJobFloatingModal(res);
+if (typeof openRewindWorkModal_ === 'function') openRewindWorkModal_();
 document.getElementById('rwDetJobNo').textContent = j.JOBNumber || j.JobID;
 const rBdg = document.getElementById('rwDetRouteBadge');
 if (rBdg) rBdg.innerHTML = formatDirectBlowBadgeHtml_(j);
@@ -9570,6 +9731,7 @@ if (fSel && jobObj.DirectBlowFormula) fSel.value = String(jobObj.DirectBlowFormu
 if (cSel && jobObj.DirectBlowCoreInch) cSel.value = String(jobObj.DirectBlowCoreInch);
 }
 updateRewindLiveCalc_();
+if (typeof checkRewindMicronMismatch_ === 'function') checkRewindMicronMismatch_();
 }
 
 function getProductionEmployees_() {
@@ -9943,11 +10105,12 @@ const rowsHtml = [
 </div>`
 ].concat(extras.map((ex, idx) => `<div class="row g-1 align-items-center">
 <div class="col-1 text-center fw-bold text-secondary">#${idx + 2}</div>
-<div class="col-7"><select class="form-select form-select-sm font-monospace" onchange="window._rwExtraJumbos[${idx}].jumboLot=this.value">${getRewindJumboOptionsHtml_(ex.jumboLot)}</select></div>
+<div class="col-7"><select class="form-select form-select-sm font-monospace" onchange="window._rwExtraJumbos[${idx}].jumboLot=this.value;checkRewindMicronMismatch_();">${getRewindJumboOptionsHtml_(ex.jumboLot)}</select></div>
 <div class="col-3"><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" placeholder="ใช้ (กก.) อัตโนมัติ" value="${esc(ex.usedKg || '')}" oninput="window._rwExtraJumbos[${idx}].usedKg=this.value"></div>
 <div class="col-1 text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1" onclick="removeExtraRewindJumbo_(${idx})" title="ลบ"><i class="bi bi-x"></i></button></div>
 </div>`));
 wrap.innerHTML = rowsHtml.join('');
+if (typeof checkRewindMicronMismatch_ === 'function') checkRewindMicronMismatch_();
 }
 function autoAllocateMultiJumboWeights_() {
 const goodR = Number((document.getElementById('rwGoodRolls') || {}).value || 0);
@@ -9985,9 +10148,26 @@ const rwJumboVal = isDirect ? '' : (rwJumboRaw || 'AUTO_FIFO');
 const isAutoFifoMode = !isDirect && rwJumboVal === 'AUTO_FIFO';
 const rwMachineVal = String((document.getElementById('rwMachine') || {}).value || '').trim();
 const rwShiftVal = String((document.getElementById('rwShift') || {}).value || '').trim();
-if (!rwJobVal) return Swal.fire('กรุณาเลือกใบสั่งผลิต (JOB)', 'ค้นหาหรือสแกนเลขที่ JOB ก่อนบันทึก', 'warning');
+if (!rwJobVal) return Swal.fire('กรุณาเลือกใบสั่งผลิต (JOB)', 'คลิกเลือกการ์ด JOB ก่อนบันทึก', 'warning');
 if (!rwMachineVal) return Swal.fire('กรุณาเลือกเครื่องจักร', isDirect ? 'ระบุเครื่องเป่า (EXT) ที่ผลิตจริง' : 'ระบุเครื่องกรอ/สลิตที่ผลิตจริงเพื่ออัปเดตใบ JOB', 'warning');
 if (!rwShiftVal) return Swal.fire('กรุณาเลือกกะผลิต', 'ระบุกะที่ผลิตจริงเพื่ออัปเดตใบ JOB', 'warning');
+
+// Check micron mismatch & role-gated override before submit
+const mcMismatches = typeof getRewindMicronMismatches_ === 'function' ? getRewindMicronMismatches_() : [];
+let allowMicronOverride = false;
+let micronOverrideReason = '';
+if (mcMismatches.length > 0) {
+  if (!canUserOverrideRewindMicron_()) {
+    return Swal.fire('ไมครอนไม่ตรงสเปก', 'เฉพาะหัวหน้ากะ (PROD_SUP) หรือผู้จัดการผลิต (PROD_MGR) เท่านั้นที่สามารถอนุมัติใช้ไมครอนทดแทนได้', 'error');
+  }
+  const reasonEl = document.getElementById('rwMicronOverrideReason');
+  const chkEl = document.getElementById('rwMicronOverrideCheck');
+  micronOverrideReason = String((reasonEl && reasonEl.value) || '').trim();
+  allowMicronOverride = !!(chkEl && chkEl.checked);
+  if (!micronOverrideReason || !allowMicronOverride) {
+    return Swal.fire('กรุณายืนยันการใช้ไมครอนทดแทน', 'โปรดระบุเหตุผลและติ๊กยืนยันอนุมัติใช้ไมครอนทดแทนก่อนบันทึก', 'warning');
+  }
+}
 
 // Mass balance prompt if operator leaves both OffSpec & Scrap at 0 on a substantial batch (Fix #5)
 const rwGoodChk = Math.max(0, Number((document.getElementById('rwGoodRolls') || {}).value || 0));
@@ -10038,28 +10218,43 @@ offGradeRolls: document.getElementById('rwOffRolls').value,
 goodAvgWeightKg: document.getElementById('rwAvgWt').value,
 scrapWeightKg: document.getElementById('rwScrap').value,
 lotNo: document.getElementById('rwLot').value,
-collaborators: selWorkers
+collaborators: selWorkers,
+allowMicronOverride: allowMicronOverride,
+micronOverrideReason: micronOverrideReason
 },
 successTitle: isDirect ? 'บันทึกเป่าจบหน้าเครื่องสำเร็จ' : 'บันทึกผลกรอสำเร็จ',
 successText: (res) => `FG LOT: ${res.fgLot} (${res.status === 'CONFIRMED' ? 'พร้อมส่งคลัง WH-03' : 'รออนุมัติย้อนหลัง'})`,
-onSuccess: (_res, { sameView }) => {
+onSuccess: (res, { sameView }) => {
 if (sameView) {
-document.getElementById('rewindForm').reset();
-['rwJobComboInput', 'rwJumboComboInput'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-window._rwSelectedWorkers = new Set();
+// Keep #rwWorkModal open on the same JOB so operator can enter next round or print sticker immediately
+['rwGoodRolls', 'rwLot'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+['rwOffRolls', 'rwScrap'].forEach(id => { const el = document.getElementById(id); if (el) el.value = '0'; });
 window._rwExtraJumbos = [];
 window._rwMainJumboUsedKg = '';
 renderMultiJumboSplitBox_();
-renderRewindWorkerChips_();
-setDefaultDates();
-setRewindEntryMode('REWIND_SLIT');
-resetRewindScannedJob(true);
+const ovBox = document.getElementById('rwMicronOverrideBox');
+if (ovBox) { ovBox.classList.add('d-none'); ovBox.innerHTML = ''; }
+const saveBtn = document.getElementById('btnSaveRewind');
+if (saveBtn) saveBtn.disabled = false;
+const lastBar = document.getElementById('rwModalLastSavedBar');
+const lastTxt = document.getElementById('rwModalLastSavedText');
+const printBtn = document.getElementById('btnRwPrintLastLot');
+if (lastBar && lastTxt && res && res.fgLot) {
+  lastTxt.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i>บันทึกล่าสุดสำเร็จ: <span class="font-monospace fw-bold">${esc(res.fgLot)}</span> (${Number(rwGoodChk || 0).toLocaleString('th-TH')} ม้วน)${res.micronOverrideNote ? ' · <span class="text-warning-emphasis">ใช้ไมครอนทดแทนแล้ว</span>' : ''}`;
+  if (printBtn) printBtn.onclick = () => printJobDoc(rwJobVal, 'LABEL');
+  lastBar.classList.remove('d-none');
+}
 updateRewindLiveCalc_();
+setTimeout(() => { const g = document.getElementById('rwGoodRolls'); if (g) g.focus(); }, 180);
 }
 },
 refresh: async () => {
 try { delete _VIEW_LOADED_VER['planning']; delete _VIEW_LOADED_VER['transfer']; delete _VIEW_LOADED_VER['reports']; delete _VIEW_LOADED_VER['jumbo_daily']; } catch (e) {}
 await loadRewindViewBundle(1);
+const modalEl = document.getElementById('rwWorkModal');
+if (rwJobVal && modalEl && modalEl.classList.contains('show')) {
+  await scanOrLookupRewindJob(rwJobVal);
+}
 }
 });
 }

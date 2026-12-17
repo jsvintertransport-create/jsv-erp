@@ -4082,23 +4082,25 @@ function recordRewind_(user, payload, requestId) {
 
     let remJumbo = 0;
     const resolvedSplits = [];
+    const parseMicronVal_ = (val, text) => {
+      const n = Number(val || 0);
+      if (Number.isFinite(n) && n > 0) return n;
+      const m = String(text || '').match(/(\d+(?:\.\d+)?)\s*(?:MC|ไมครอน|MICRONS?|MIC|µM|UM)/i);
+      return m ? Number(m[1]) : 0;
+    };
+    const jobMc = parseMicronVal_(job.Micron || job.ThicknessMicron, (job.ItemName || '') + ' ' + (job.Specification || '') + ' ' + (job.ItemCode || ''));
+    let micronOverrideNote = '';
+
     if (!isDirectBlow && isAutoFifo) {
-      // Auto-FIFO: match job micron (MC) and deduct oldest available Jumbo LOTs continuously
-      const parseMicronVal_ = (val, text) => {
-        const n = Number(val || 0);
-        if (Number.isFinite(n) && n > 0) return n;
-        const m = String(text || '').match(/(\d+(?:\.\d+)?)\s*MC/i);
-        return m ? Number(m[1]) : 0;
-      };
-      const jobMc = parseMicronVal_(job.Micron || job.ThicknessMicron, (job.ItemName || '') + ' ' + (job.Specification || ''));
+      // Auto-FIFO: strictly match job micron (MC) and deduct oldest available Jumbo LOTs continuously
       const candidates = allJumbos.filter(j => {
         const rem = Number(j.RemainingWeightKg || 0);
         if (rem <= 0.01) return false;
         if (String(j.RewindStatus || '').toUpperCase() === 'TO_REGRIND') return false;
         if (String(j.Status || '').toUpperCase() === 'CANCELLED') return false;
         if (jobMc > 0) {
-          const jMc = parseMicronVal_(j.ThicknessMicron || j.Micron, (j.SpecName || '') + ' ' + (j.FilmSpec || ''));
-          if (jMc > 0 && Math.abs(jMc - jobMc) > 0.5) return false;
+          const jMc = parseMicronVal_(j.ThicknessMicron || j.Micron, (j.SpecName || '') + ' ' + (j.FilmSpec || '') + ' ' + (j.JumboSpecCode || ''));
+          if (jMc <= 0 || Math.abs(jMc - jobMc) > 0.5) return false;
         }
         return true;
       }).sort((a, b) => {
@@ -4111,7 +4113,7 @@ function recordRewind_(user, payload, requestId) {
       const availSum = candidates.reduce((s, j) => s + Number(j.RemainingWeightKg || 0), 0);
       if (candidates.length === 0 || availSum + 0.01 < totalUsedJumbo) {
         const mcText = jobMc > 0 ? ('ขนาด ' + jobMc + 'MC ') : '';
-        throwAppError_('JUMBO_OVERUSE', 'สต็อกจัมโบ้ (FIFO) ' + mcText + 'คงเหลือไม่เพียงพอ: มี ' + availSum.toFixed(2) + ' กก. แต่ต้องการ ' + totalUsedJumbo.toFixed(2) + ' กก. (กรุณาบันทึกจัมโบ้เพิ่มหรือเลือก LOT เอง)');
+        throwAppError_('JUMBO_OVERUSE', 'สต็อกจัมโบ้ (FIFO) ' + mcText + 'คงเหลือไม่เพียงพอ: มี ' + availSum.toFixed(2) + ' กก. แต่ต้องการ ' + totalUsedJumbo.toFixed(2) + ' กก. (หากต้องการใช้ไมครอนอื่นทดแทน กรุณาให้หัวหน้ากะ/ผจก.ผลิตเลือก Jumbo LOT เองพร้อมระบุเหตุผล)');
       }
 
       let left = totalUsedJumbo;
@@ -4132,8 +4134,26 @@ function recordRewind_(user, payload, requestId) {
         seenLots[lotKey.toUpperCase()] = true;
         const jRec = allJumbos.find(j => String(j.JumboLOT) === lotKey);
         if (!jRec) throwAppError_('JUMBO_NOT_FOUND', 'ไม่พบ Jumbo LOT: ' + lotKey);
-        return { jumbo: jRec, jumboLot: lotKey, remKg: Number(jRec.RemainingWeightKg || 0), reqKg: Number(s.usedKg || 0) };
+        const jMc = parseMicronVal_(jRec.ThicknessMicron || jRec.Micron, (jRec.SpecName || '') + ' ' + (jRec.FilmSpec || '') + ' ' + (jRec.JumboSpecCode || ''));
+        return { jumbo: jRec, jumboLot: lotKey, remKg: Number(jRec.RemainingWeightKg || 0), reqKg: Number(s.usedKg || 0), jMc: jMc };
       });
+
+      if (jobMc > 0) {
+        const mismatches = mapped.filter(m => m.jMc <= 0 || Math.abs(m.jMc - jobMc) > 0.5);
+        if (mismatches.length > 0) {
+          const mismatchDesc = mismatches.map(m => m.jumboLot + ' (' + (m.jMc > 0 ? (m.jMc + 'MC') : 'ไม่ระบุ MC') + ')').join(', ');
+          const userRole = String((user && user.RoleCode) || '').toUpperCase();
+          const canOverrideMc = ['ADMIN', 'EXECUTIVE', 'PROD_MGR', 'PROD_SUP'].includes(userRole);
+          if (!canOverrideMc) {
+            throwAppError_('MICRON_OVERRIDE_FORBIDDEN', 'ไมครอนจัมโบ้ไม่ตรงกับ JOB (JOB ' + jobMc + 'MC ≠ ' + mismatchDesc + ') — เฉพาะหัวหน้ากะ (PROD_SUP) หรือผู้จัดการผลิต (PROD_MGR) เท่านั้นที่สามารถอนุมัติใช้ไมครอนทดแทนได้');
+          }
+          const overrideReason = String(payload.micronOverrideReason || '').trim();
+          if (payload.allowMicronOverride !== true || !overrideReason) {
+            throwAppError_('MICRON_MISMATCH', 'ไมครอนจัมโบ้ไม่ตรงกับ JOB (JOB ' + jobMc + 'MC ≠ ' + mismatchDesc + ') — กรุณายืนยันและระบุเหตุผลการใช้ไมครอนทดแทนก่อนบันทึก');
+          }
+          micronOverrideNote = '[ทดแทน MC: JOB ' + jobMc + 'MC ← ' + mismatchDesc + ' | เหตุผล: ' + overrideReason + ' | โดย: ' + user.Username + ']';
+        }
+      }
 
       const hasExplicitWeights = mapped.length > 1 && mapped.every(m => m.reqKg > 0);
       if (mapped.length === 1) {
@@ -4190,7 +4210,7 @@ function recordRewind_(user, payload, requestId) {
     if (!actualMachineCode) throwAppError_('MACHINE_REQUIRED', isDirectBlow ? 'กรุณาเลือกเครื่องเป่าที่ผลิตจริง' : 'กรุณาเลือกเครื่องกรอ/สลิตที่ผลิตจริง');
     if (!actualShiftCode) throwAppError_('SHIFT_REQUIRED', 'กรุณาเลือกกะที่ผลิตจริง');
 
-    ensureSheetColumns_('ProductionEntries', ['JumboLOT', 'JumboSplitsJson', 'ScrapWeightKg', 'DirectBlowFormula', 'DirectBlowCoreInch', 'MixRunRef']);
+    ensureSheetColumns_('ProductionEntries', ['JumboLOT', 'JumboSplitsJson', 'ScrapWeightKg', 'DirectBlowFormula', 'DirectBlowCoreInch', 'MixRunRef', 'MicronOverrideNote']);
     appendRowObject_('ProductionEntries', {
       EntryID: entryId,
       JobID: job.JobID,
@@ -4204,6 +4224,7 @@ function recordRewind_(user, payload, requestId) {
       DirectBlowFormula: directFormula,
       DirectBlowCoreInch: directCoreInch,
       MixRunRef: mixRunRef,
+      MicronOverrideNote: micronOverrideNote,
       GoodQty: goodRolls,
       OffGradeQty: offGradeRolls,
       ActualWeightKG: Number(totalFilmKg.toFixed(2)),
@@ -4225,7 +4246,7 @@ function recordRewind_(user, payload, requestId) {
       });
     });
 
-    ensureSheetColumns_('FinishedLots', ['SOItemID', 'EntryType', 'JumboLOT', 'JumboSplitsJson', 'MachineCode', 'Shift', 'DirectBlowFormula', 'DirectBlowCoreInch', 'MixRunRef', 'ScrapWeightKg', 'UpdatedAt', 'UpdatedBy', 'CancelReason']);
+    ensureSheetColumns_('FinishedLots', ['SOItemID', 'EntryType', 'JumboLOT', 'JumboSplitsJson', 'MachineCode', 'Shift', 'DirectBlowFormula', 'DirectBlowCoreInch', 'MixRunRef', 'ScrapWeightKg', 'MicronOverrideNote', 'UpdatedAt', 'UpdatedBy', 'CancelReason']);
     appendRowObject_('FinishedLots', {
       FinishedLotID: flId,
       JobID: job.JobID,
@@ -4244,6 +4265,7 @@ function recordRewind_(user, payload, requestId) {
       DirectBlowFormula: directFormula,
       DirectBlowCoreInch: directCoreInch,
       MixRunRef: mixRunRef,
+      MicronOverrideNote: micronOverrideNote,
       GoodRolls: goodRolls,
       OffGradeRolls: offGradeRolls,
       Cartons: cartons,
@@ -4275,8 +4297,8 @@ function recordRewind_(user, payload, requestId) {
     syncJobActualMachineShift_(job.JobID, { markInProgress: true, now: now });
 
     invalidateProdCacheVersion_();
-    writeAudit_(user.Username, user.RoleCode, isDirectBlow ? 'DIRECT_BLOW' : 'REWIND', isDirectBlow ? 'RECORD_DIRECT_BLOW' : 'RECORD_REWIND', 'FinishedLots', flId, '', (isDirectBlow ? 'บันทึกเป่าจบหน้าเครื่อง ' : 'บันทึกผลกรอ ') + fgLot + ' (' + goodRolls + ' ม้วน)');
-    return { entryId: entryId, finishedLotId: flId, fgLot: fgLot, status: entryStatus, entryType: entryType };
+    writeAudit_(user.Username, user.RoleCode, isDirectBlow ? 'DIRECT_BLOW' : 'REWIND', isDirectBlow ? 'RECORD_DIRECT_BLOW' : 'RECORD_REWIND', 'FinishedLots', flId, '', (isDirectBlow ? 'บันทึกเป่าจบหน้าเครื่อง ' : 'บันทึกผลกรอ ') + fgLot + ' (' + goodRolls + ' ม้วน)' + (micronOverrideNote ? (' ' + micronOverrideNote) : ''));
+    return { entryId: entryId, finishedLotId: flId, fgLot: fgLot, status: entryStatus, entryType: entryType, micronOverrideNote: micronOverrideNote };
   } finally {
     lock.releaseLock();
   }
