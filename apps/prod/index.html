@@ -2464,10 +2464,13 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <span id="rwDetRouteBadge"></span>
 <span id="rwJobMatchingJumboBadge"></span>
 </div>
+<div class="d-flex flex-wrap align-items-center gap-2">
+<span id="rwDetDueBadge"></span>
 <span class="badge bg-success" id="rwDetStatus">-</span>
 </div>
+</div>
 <div class="row g-2 small mb-2">
-<div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">SO / กำหนดส่ง (พ.ศ.)</div><div class="fw-semibold" id="rwDetSo">-</div></div>
+<div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">เลขที่ใบสั่งขาย (SO)</div><div class="fw-semibold font-monospace" id="rwDetSo">-</div></div>
 <div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">ลูกค้า</div><div class="fw-semibold" id="rwDetCustomer">-</div></div>
 <div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">สินค้า &amp; สเปก (SKU)</div><div class="fw-semibold" id="rwDetSpec">-</div><div class="text-muted font-monospace" style="font-size:11px;" id="rwDetSku">-</div></div>
 <div class="col-6 col-md-3"><div class="text-muted" style="font-size:11px;">บรรจุภัณฑ์ (กล่อง / แกน / จุก)</div><div class="fw-semibold" id="rwDetPkg">-</div></div>
@@ -9520,7 +9523,17 @@ if (rBdg) rBdg.innerHTML = formatDirectBlowBadgeHtml_(j);
 const stMapTh = { Planned: 'รอผลิต', 'In Progress': 'กำลังผลิต', Reopened: 'เปิดซ้ำ', Completed: 'ผลิตครบ', Closed: 'ปิดงาน' };
 document.getElementById('rwDetStatus').textContent = stMapTh[j.JobStatus] || j.JobStatus || 'รอผลิต';
 const soLn = formatSoLineSuffix_(res.so && res.so.SOLineNo, res.so && res.so.SOTotalLines);
-document.getElementById('rwDetSo').textContent = `${res.so.SONumber}${soLn} (${formatThaiDateBE_(res.so.DueDate)})`;
+document.getElementById('rwDetSo').textContent = `${res.so.SONumber}${soLn}`;
+const dueBadgeEl = document.getElementById('rwDetDueBadge');
+if (dueBadgeEl) {
+  const rawDue = String((res.so && res.so.DueDate) || j.DueDate || '').trim();
+  const dueBe = rawDue ? formatThaiDateBE_(rawDue) : '-';
+  const dueMeta = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(rawDue, Number(res.progress.remainingRolls || 0) <= 0) : { borderStyle: '' };
+  const isOd = dueMeta.borderStyle && dueMeta.borderStyle.includes('#dc2626');
+  const isTd = dueMeta.borderStyle && (dueMeta.borderStyle.includes('#f59e0b') || dueMeta.borderStyle.includes('#fbbf24'));
+  const bdgCls = isOd ? 'bg-danger text-white' : (isTd ? 'bg-warning text-dark' : 'bg-info-subtle text-info-emphasis border border-info-subtle');
+  dueBadgeEl.innerHTML = rawDue ? `<span class="badge ${bdgCls} px-2 py-1" style="font-size:.76rem;"><i class="bi bi-calendar-event me-1"></i>กำหนดส่ง: ${esc(dueBe)}</span>` : '';
+}
 document.getElementById('rwDetCustomer').textContent = `${res.customer.CustomerCode} ${res.customer.CustomerName}`;
 document.getElementById('rwDetSku').textContent = `${formatSkuItemUI(res.item.Barcode, res.item.ItemCode)}`;
 const specExtra = (res.so && res.so.ProductionNote) ? (' | หมายเหตุ: ' + res.so.ProductionNote) : '';
@@ -9535,30 +9548,27 @@ const overTxt = overRolls > 0 ? `<span class="badge bg-info-subtle text-info-emp
 document.getElementById('rwDetQty').innerHTML = `
 <div class="row g-2">
   <div class="col-6 col-md-3">
-    <div class="rounded-3 border bg-light px-3 py-2 h-100">
-      <div class="text-muted fw-semibold" style="font-size:.74rem;"><i class="bi bi-clipboard-check me-1 text-primary"></i>สั่งผลิต (เป้า)</div>
-      <div class="fw-bold text-dark tabular-nums lh-sm mt-1" style="font-size:1.5rem;">${tgtQ.toLocaleString('th-TH')} <span class="fs-6 fw-semibold text-muted">${unitLbl}</span></div>
+    <div class="rounded-3 border bg-light px-3 py-2 h-100 text-center">
+      <div class="text-muted fw-semibold" style="font-size:.75rem;"><i class="bi bi-clipboard-check me-1 text-primary"></i>สั่งผลิต (เป้า)</div>
+      <div class="fw-bold text-dark lh-sm mt-1 d-flex justify-content-center align-items-baseline gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;"><span>${tgtQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-muted">${unitLbl}</span></div>
     </div>
   </div>
   <div class="col-6 col-md-3">
-    <div class="rounded-3 border border-success-subtle bg-success bg-opacity-10 px-3 py-2 h-100">
-      <div class="text-success-emphasis fw-semibold" style="font-size:.74rem;"><i class="bi bi-check-circle-fill me-1 text-success"></i>ผลิตแล้ว</div>
-      <div class="fw-bold text-success tabular-nums lh-sm mt-1 d-flex align-items-baseline flex-wrap gap-1" style="font-size:1.5rem;">${prdQ.toLocaleString('th-TH')} <span class="fs-6 fw-semibold text-success-emphasis">${unitLbl}</span>${overTxt}</div>
+    <div class="rounded-3 border border-success-subtle bg-success bg-opacity-10 px-3 py-2 h-100 text-center">
+      <div class="text-success-emphasis fw-semibold" style="font-size:.75rem;"><i class="bi bi-check-circle-fill me-1 text-success"></i>ผลิตแล้ว</div>
+      <div class="fw-bold text-success lh-sm mt-1 d-flex justify-content-center align-items-baseline flex-wrap gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;"><span>${prdQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-success-emphasis">${unitLbl}</span>${overTxt}</div>
     </div>
   </div>
   <div class="col-6 col-md-3">
-    <div class="rounded-3 border ${remQ > 0 ? 'border-danger-subtle bg-danger bg-opacity-10' : 'border-success-subtle bg-success bg-opacity-10'} px-3 py-2 h-100">
-      <div class="${remQ > 0 ? 'text-danger-emphasis' : 'text-success-emphasis'} fw-semibold" style="font-size:.74rem;"><i class="bi ${remQ > 0 ? 'bi-fire text-danger' : 'bi-patch-check-fill text-success'} me-1"></i>${remQ > 0 ? 'เหลือต้องผลิต' : 'สถานะเป้า'}</div>
-      <div class="fw-bold ${remQ > 0 ? 'text-danger' : 'text-success'} tabular-nums lh-sm mt-1" style="font-size:1.5rem;">${remQ > 0 ? `${remQ.toLocaleString('th-TH')} <span class="fs-6 fw-semibold text-danger-emphasis">${unitLbl}</span>` : '<span class="fs-5">ครบเป้าแล้ว</span>'}</div>
+    <div class="rounded-3 border ${remQ > 0 ? 'border-danger-subtle bg-danger bg-opacity-10' : 'border-success-subtle bg-success bg-opacity-10'} px-3 py-2 h-100 text-center">
+      <div class="${remQ > 0 ? 'text-danger-emphasis' : 'text-success-emphasis'} fw-semibold" style="font-size:.75rem;"><i class="bi ${remQ > 0 ? 'bi-fire text-danger' : 'bi-patch-check-fill text-success'} me-1"></i>${remQ > 0 ? 'เหลือต้องผลิต' : 'สถานะเป้า'}</div>
+      <div class="fw-bold ${remQ > 0 ? 'text-danger' : 'text-success'} lh-sm mt-1 d-flex justify-content-center align-items-baseline gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;">${remQ > 0 ? `<span>${remQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-danger-emphasis">${unitLbl}</span>` : '<span class="fs-5">ครบเป้าแล้ว</span>'}</div>
     </div>
   </div>
   <div class="col-6 col-md-3">
-    <div class="rounded-3 border border-primary-subtle bg-primary bg-opacity-10 px-3 py-2 h-100 d-flex flex-column justify-content-between">
-      <div class="d-flex justify-content-between align-items-baseline">
-        <span class="text-primary-emphasis fw-semibold" style="font-size:.74rem;"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>ความคืบหน้า</span>
-        <span class="fw-bold ${pctQ >= 100 ? 'text-success' : 'text-primary'} tabular-nums" style="font-size:1.35rem;">${pctQ}%</span>
-      </div>
-      <div class="progress rounded-pill mt-1" style="height:10px;background:rgba(15,23,42,.1);"><div class="progress-bar rounded-pill ${pctQ >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pctQ}%"></div></div>
+    <div class="rounded-3 border border-primary-subtle bg-primary bg-opacity-10 px-3 py-2 h-100 d-flex flex-column justify-content-between text-center">
+      <div class="text-primary-emphasis fw-semibold" style="font-size:.75rem;"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>ความคืบหน้า <span class="fw-bold ${pctQ >= 100 ? 'text-success' : 'text-primary'} ms-1" style="font-size:1.1rem;font-variant-numeric:tabular-nums;">${pctQ}%</span></div>
+      <div class="progress rounded-pill mt-2" style="height:10px;background:rgba(15,23,42,.1);"><div class="progress-bar rounded-pill ${pctQ >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pctQ}%"></div></div>
     </div>
   </div>
 </div>`;
