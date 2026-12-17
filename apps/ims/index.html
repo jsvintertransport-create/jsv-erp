@@ -1909,6 +1909,35 @@
                         </div>
                     </div>
 
+                    <!-- แถบเทียบสต็อก 2 ฝั่ง (คลังจริง IMS vs บัญชี Express) + แจ้งเตือนสต็อกผิดปกติ -->
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light border rounded-3 px-3 py-2 mb-3 small">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="fw-bold text-navy"><i class="fas fa-scale-balanced text-primary me-1"></i>เทียบยอด IMS ↔ Express:</span>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" @click="balancesPage.expressFilter = ''; loadBalancesPage(1);"
+                                        class="btn fw-semibold" :class="!balancesPage.expressFilter ? 'btn-navy' : 'btn-outline-secondary'">
+                                    ทั้งหมด
+                                </button>
+                                <button type="button" @click="balancesPage.expressFilter = 'MATCH'; loadBalancesPage(1);"
+                                        class="btn fw-semibold" :class="balancesPage.expressFilter === 'MATCH' ? 'btn-success' : 'btn-outline-success'">
+                                    🟢 ตรงกัน (พร้อมขาย)
+                                    <span class="badge bg-light text-dark ms-1" x-show="balancesPage.summary.expressMatched > 0" x-text="balancesPage.summary.expressMatched"></span>
+                                </button>
+                                <button type="button" @click="balancesPage.expressFilter = 'MISMATCH'; loadBalancesPage(1);"
+                                        class="btn fw-semibold" :class="balancesPage.expressFilter === 'MISMATCH' ? 'btn-danger' : 'btn-outline-danger'">
+                                    🔴 ยอดไม่ตรง Express
+                                    <span class="badge bg-light text-danger ms-1" x-show="balancesPage.summary.expressMismatch > 0" x-text="balancesPage.summary.expressMismatch"></span>
+                                </button>
+                            </div>
+                        </div>
+                        <button type="button"
+                                x-show="hasRole('Manager', 'Admin', 'Warehouse', 'Purchasing')"
+                                @click="sendImsAnomalyReorderDigestNow()"
+                                class="btn btn-sm btn-outline-danger fw-semibold py-0 px-2">
+                            <i class="fas fa-bell me-1"></i>ส่งแจ้งเตือนสต็อกผิดปกติ (Email + Telegram)
+                        </button>
+                    </div>
+
                     <div class="table-responsive">
                         <table class="table table-bordered table-hover align-middle small">
                             <thead class="table-light">
@@ -1918,7 +1947,10 @@
                                     <th>ชื่อสินค้า / LOT</th>
                                     <th class="text-center">หน่วย (บรรจุ)</th>
                                     <th class="text-center">จุดสั่งซื้อ (Min)</th>
-                                    <th class="text-end">ยอดคงเหลือ</th>
+                                    <th class="text-end">คลังจริง (IMS)</th>
+                                    <th class="text-end bg-warning bg-opacity-10">บัญชี Express</th>
+                                    <th class="text-end">ผลต่าง</th>
+                                    <th class="text-center">เทียบ Express</th>
                                     <th class="text-end" x-show="canViewValuation()">ต้นทุน/หน่วย</th>
                                     <th class="text-end" x-show="canViewValuation()">มูลค่าคงคลังรวม</th>
                                     <th class="text-center">สถานะ</th>
@@ -1926,13 +1958,13 @@
                             </thead>
                             <tbody>
                                 <template x-if="balancesPage.loading && balancesPage.items.length === 0">
-                                    <tr><td colspan="9" class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>กำลังค้นหาและแบ่งหน้าข้อมูลจากเซิร์ฟเวอร์...</td></tr>
+                                    <tr><td colspan="12" class="text-center py-4 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>กำลังค้นหาและแบ่งหน้าข้อมูลจากเซิร์ฟเวอร์...</td></tr>
                                 </template>
                                 <template x-for="b in balancesPage.items" :key="b.ProductId + '_' + b.WarehouseId">
                                     <tr class="clickable-row" @click="openProductDetailModal(b)"
-                                        :class="Number(b.Qty) <= Number(b.MinStock || 0) ? 'table-danger' : ''">
+                                        :class="b.ExpressStatus === 'CRITICAL' ? 'table-danger bg-opacity-25' : (Number(b.Qty) <= Number(b.MinStock || 0) ? 'table-warning bg-opacity-25' : '')">
                                         <td class="fw-semibold text-navy" x-text="b.WarehouseId === 'ALL' ? 'ทุกคลังสินค้า (รวม)' : getWarehouseName(b.WarehouseId)"></td>
-                                        <td class="font-monospace fw-bold" x-text="b.SKU || b.ProductId"></td>
+                                        <td class="font-monospace fw-bold text-nowrap" x-text="b.SKU || b.ProductId"></td>
                                         <td>
                                             <div x-text="b.Name || '-'"></div>
                                             <template x-if="b.lotDetails && b.lotDetails.length > 0">
@@ -1943,25 +1975,34 @@
                                                 </div>
                                             </template>
                                         </td>
-                                        <td class="text-center" x-text="(b.Unit || 'ชิ้น') + ' (' + (b.PackSize || '1') + ')'"></td>
+                                        <td class="text-center text-nowrap" x-text="(b.Unit || 'ชิ้น') + ' (' + (b.PackSize || '1') + ')'"></td>
                                         <td class="text-center" x-text="b.MinStock || 0"></td>
-                                        <td class="text-end fw-bold fs-6" :class="Number(b.Qty) < 0 ? 'text-danger' : (Number(b.Qty) <= Number(b.MinStock || 0) ? 'text-danger' : 'text-navy')" x-text="formatNumber(b.Qty)"></td>
-                                        <td class="text-end" x-show="canViewValuation()" x-text="hideValuationFigures ? '••••' : ('฿' + formatNumber(b.UnitCost || 0))"></td>
-                                        <td class="text-end fw-bold text-primary" x-show="canViewValuation()" x-text="hideValuationFigures ? '••••••' : ('฿' + formatNumber(b.TotalValue || 0))"></td>
-                                        <td class="text-center">
+                                        <td class="text-end fw-bold fs-6 text-nowrap" :class="Number(b.Qty) < 0 ? 'text-danger' : (Number(b.Qty) <= Number(b.MinStock || 0) ? 'text-danger' : 'text-navy')" x-text="formatNumber(b.Qty)"></td>
+                                        <td class="text-end fw-bold text-primary bg-warning bg-opacity-10 text-nowrap" x-text="b.ExpressQty !== null && b.ExpressQty !== undefined ? formatNumber(b.ExpressQty) : '-'"></td>
+                                        <td class="text-end fw-bold text-nowrap"
+                                            :class="b.ExpressDiff === null || b.ExpressDiff === undefined ? 'text-muted' : (Math.abs(b.ExpressDiff) < 0.005 ? 'text-success' : (b.ExpressStatus === 'CRITICAL' ? 'text-danger' : 'text-warning'))"
+                                            x-text="b.ExpressDiff === null || b.ExpressDiff === undefined ? '-' : ((b.ExpressDiff > 0 ? '+' : '') + formatNumber(b.ExpressDiff))"></td>
+                                        <td class="text-center text-nowrap">
+                                            <span class="badge"
+                                                  :class="b.ExpressStatus === 'MATCH' ? 'bg-success' : (b.ExpressStatus === 'CRITICAL' ? 'bg-danger' : (b.ExpressStatus === 'MINOR' ? 'bg-warning text-dark' : 'bg-light text-secondary border'))"
+                                                  x-text="b.ExpressStatus === 'MATCH' ? '🟢 ตรงกัน' : (b.ExpressStatus === 'CRITICAL' ? '🔴 ไม่ตรง!' : (b.ExpressStatus === 'MINOR' ? '🟡 ต่างเล็กน้อย' : 'ไม่มีใน Exp'))"></span>
+                                        </td>
+                                        <td class="text-end text-nowrap" x-show="canViewValuation()" x-text="hideValuationFigures ? '••••' : ('฿' + formatNumber(b.UnitCost || 0))"></td>
+                                        <td class="text-end fw-bold text-primary text-nowrap" x-show="canViewValuation()" x-text="hideValuationFigures ? '••••••' : ('฿' + formatNumber(b.TotalValue || 0))"></td>
+                                        <td class="text-center text-nowrap">
                                             <span class="badge" :class="Number(b.Qty) < 0 ? 'bg-danger' : (Number(b.Qty) === 0 ? 'bg-secondary' : (Number(b.Qty) <= Number(b.MinStock || 0) ? 'bg-warning text-dark' : 'bg-success'))"
                                                   x-text="Number(b.Qty) < 0 ? 'สต็อกติดลบ' : (Number(b.Qty) === 0 ? 'หมดสต็อก' : (Number(b.Qty) <= Number(b.MinStock || 0) ? 'ใกล้หมด' : 'ปกติ'))"></span>
                                         </td>
                                     </tr>
                                 </template>
                                 <tr x-show="!balancesPage.loading && balancesPage.error">
-                                    <td colspan="9" class="text-center text-danger py-4">
+                                    <td colspan="12" class="text-center text-danger py-4">
                                         <i class="fas fa-triangle-exclamation me-2"></i><span x-text="balancesPage.error"></span>
                                         <button type="button" @click="loadBalancesPage(balancesPage.page, true)" class="btn btn-sm btn-outline-danger ms-2">ลองใหม่</button>
                                     </td>
                                 </tr>
                                 <tr x-show="!balancesPage.loading && !balancesPage.error && balancesPage.items.length === 0">
-                                    <td colspan="9" class="text-center text-muted py-4">ไม่พบรายการยอดคงเหลือตามเงื่อนไขที่เลือก</td>
+                                    <td colspan="12" class="text-center text-muted py-4">ไม่พบรายการยอดคงเหลือตามเงื่อนไขที่เลือก</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -8255,7 +8296,8 @@
                     loaded: false,
                     error: '',
                     lotFilter: '',
-                    summary: { skuCount: 0, totalQty: 0, totalVal: 0 },
+                    expressFilter: '',
+                    summary: { skuCount: 0, totalQty: 0, totalVal: 0, expressMatched: 0, expressMinor: 0, expressCritical: 0, expressMismatch: 0 },
                     _seq: 0
                 },
                 productsPage: {
@@ -9485,7 +9527,7 @@
                 // =========================================================================
                 async loadBalancesPage(page = 1, force = false) {
                     const targetPage = Math.max(1, page);
-                    const cacheKey = JSON.stringify([this.searchQuery || '', this.filterWarehouse || '', this.balancesPage.lotFilter || '', !!this.filterLowStockOnly, targetPage, this.balancesPage.pageSize]);
+                    const cacheKey = JSON.stringify([this.searchQuery || '', this.filterWarehouse || '', this.balancesPage.lotFilter || '', this.balancesPage.expressFilter || '', !!this.filterLowStockOnly, targetPage, this.balancesPage.pageSize]);
                     const cached = !force && this._balancesCache[cacheKey];
                     if (cached && (Date.now() - cached.ts) < 60000) {
                         this.balancesPage.items = cached.items;
@@ -9507,6 +9549,7 @@
                             query: this.searchQuery,
                             warehouseId: this.filterWarehouse,
                             lotNo: this.balancesPage.lotFilter,
+                            expressFilter: this.balancesPage.expressFilter || '',
                             lowStockOnly: this.filterLowStockOnly,
                             page: this.balancesPage.page,
                             pageSize: this.balancesPage.pageSize,

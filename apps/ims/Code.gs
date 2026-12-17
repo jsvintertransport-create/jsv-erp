@@ -1776,13 +1776,14 @@ function searchStockBalances_(payload, ctx) {
   const targetWh = String(payload.warehouseId || '').trim();
   const lotQuery = String(payload.lotNo || '').trim().toLowerCase();
   const lowStockOnly = payload.lowStockOnly === true || String(payload.lowStockOnly) === 'true';
+  const expressFilter = String(payload.expressFilter || '').trim().toUpperCase();
   const page = Math.max(1, parseInt(payload.page || 1, 10));
   const pageSize = Math.min(200, Math.max(5, parseInt(payload.pageSize || 25, 10)));
   const searchSeq = Number(payload.searchSeq || 0);
   const canVal = hasPermission_(ctx.user, 'VALUATION_VIEW');
   const force = payload && payload.force === true;
   const balCacheKey = (!query && !lotQuery)
-    ? ('JSV_BAL_V1_' + getHotCacheVersion_() + '_' + (canVal ? '1' : '0') + '_' + targetWh + '_' + (lowStockOnly ? 'L' : 'A') + '_' + page + '_' + pageSize)
+    ? ('JSV_BAL_V2_' + getHotCacheVersion_() + '_' + (canVal ? '1' : '0') + '_' + targetWh + '_' + (lowStockOnly ? 'L' : 'A') + '_' + (expressFilter || 'ALL') + '_' + page + '_' + pageSize)
     : '';
   if (balCacheKey && !force) {
     const cachedBal = getChunkedScriptCache_(balCacheKey);
@@ -1850,9 +1851,28 @@ function searchStockBalances_(payload, ctx) {
     }
   });
 
+  // Build Express stock lookup by normalized SKU (from ExpressStockSnapshots)
+  const expQtyBySkuAll = {};
+  const expQtyBySkuWh = {};
+  try {
+    const snaps = getSheetData_('ExpressStockSnapshots') || [];
+    snaps.forEach(s => {
+      const k = normalizeExpressSku_(s.ExpressSKU || '').toUpperCase();
+      if (!k) return;
+      const eq = Number(s.ExpressQty || 0);
+      expQtyBySkuAll[k] = (expQtyBySkuAll[k] || 0) + eq;
+      if (targetWh && sameWarehouseId_(s.WarehouseCode || '', targetWh, warehouses)) {
+        expQtyBySkuWh[k] = (expQtyBySkuWh[k] || 0) + eq;
+      }
+    });
+  } catch (_eSnapBal) {}
+
   const matched = [];
   let sumTotalQty = 0;
   let sumTotalVal = 0;
+  let expMatchedCount = 0;
+  let expMinorCount = 0;
+  let expCriticalCount = 0;
 
   allProducts.forEach(p => {
     if (String(p.Status || 'Active') !== 'Active') return;
@@ -1882,6 +1902,29 @@ function searchStockBalances_(payload, ctx) {
     const minStock = Number(p.MinStock || 0);
     if (lowStockOnly && qty >= minStock) return;
 
+    const skuNorm = normalizeExpressSku_(p.SKU || '').toUpperCase();
+    let expressQty = null;
+    if (targetWh && expQtyBySkuWh[skuNorm] !== undefined) expressQty = Number(expQtyBySkuWh[skuNorm].toFixed(2));
+    else if (expQtyBySkuAll[skuNorm] !== undefined) expressQty = Number(expQtyBySkuAll[skuNorm].toFixed(2));
+    const expressDiff = expressQty !== null ? Number((qty - expressQty).toFixed(2)) : null;
+    let expressStatus = 'NO_EXPRESS';
+    if (expressQty !== null) {
+      if (Math.abs(expressDiff) < 0.005) {
+        expressStatus = 'MATCH';
+        expMatchedCount++;
+      } else if ((qty === 0 && expressQty > 0) || (qty > 0 && expressQty === 0) || qty < 0 || Math.abs(expressDiff) >= Math.max(50, expressQty * 0.25)) {
+        expressStatus = 'CRITICAL';
+        expCriticalCount++;
+      } else {
+        expressStatus = 'MINOR';
+        expMinorCount++;
+      }
+    }
+
+    if (expressFilter === 'MATCH' && expressStatus !== 'MATCH') return;
+    if (expressFilter === 'MISMATCH' && expressStatus !== 'CRITICAL' && expressStatus !== 'MINOR') return;
+    if (expressFilter === 'CRITICAL' && expressStatus !== 'CRITICAL') return;
+
     const unitCost = canVal ? Number(p.UnitCost || 0) : 0;
     const totalVal = canVal && qty > 0 ? (qty * unitCost) : 0;
     sumTotalQty += qty;
@@ -1901,6 +1944,9 @@ function searchStockBalances_(payload, ctx) {
       TotalValue: totalVal,
       RequireLot: String(p.RequireLot || 'No'),
       Qty: qty,
+      ExpressQty: expressQty,
+      ExpressDiff: expressDiff,
+      ExpressStatus: expressStatus,
       lotDetails: lotsByProd[pid] || []
     });
   });
@@ -1920,7 +1966,11 @@ function searchStockBalances_(payload, ctx) {
     summary: {
       skuCount: totalCount,
       totalQty: sumTotalQty,
-      totalVal: canVal ? sumTotalVal : 0
+      totalVal: canVal ? sumTotalVal : 0,
+      expressMatched: expMatchedCount,
+      expressMinor: expMinorCount,
+      expressCritical: expCriticalCount,
+      expressMismatch: expMinorCount + expCriticalCount
     },
     searchSeq: searchSeq,
     elapsedMs: Date.now() - t0
