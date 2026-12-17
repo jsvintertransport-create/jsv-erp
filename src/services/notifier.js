@@ -601,6 +601,18 @@ function sendImsAnomalyAndReorderDigest(report = {}) {
 
   const topReorderTg = reorder.slice(0, 6).map(r => `  • <code>${escHtml(r.sku)}</code> คงเหลือ ${fmtNum(r.onHandQty)} → สั่งเพิ่ม <b>${fmtNum(r.suggestedOrderQty)} ${escHtml(r.unit || '')}</b>`).join('\n');
   const topVarTg = expVar.slice(0, 5).map(v => `  • <code>${escHtml(v.sku)}</code> IMS ${fmtNum(v.imsQty)} / EXP ${fmtNum(v.expressQty)} (<b>${Number(v.diffQty) > 0 ? '+' : ''}${fmtNum(v.diffQty)}</b>)`).join('\n');
+  const warehouseOnly = !!report.warehouseOnly;
+  const skipEmail = !!report.skipEmail;
+  const onlyWhenAnomaly = !!report.onlyWhenAnomaly;
+  const totalAnomalies = Number(kpi.negativeStockCount || 0) + Number(kpi.expressVarianceCount || 0) + Number(kpi.reorderCount || 0);
+  if (onlyWhenAnomaly && totalAnomalies === 0) {
+    return Promise.resolve({ skipped: true, reason: 'NO_ANOMALIES' });
+  }
+
+  const footerLine = warehouseOnly
+    ? `\n<i>แจ้งเตือนอัตโนมัติกลุ่มคลัง (หลังซิงก์ Express) · ${nowBangkokStr()}</i>`
+    : `\n<i>ส่งรายละเอียดเต็มเข้าอีเมลแล้ว · ${nowBangkokStr()}</i>`;
+
   const tgText = [
     `📦 <b>สรุปสต๊อกผิดปกติ &amp; แนะนำสั่งซื้อ (IMS Report)</b>`,
     `━━━━━━━━━━━━━━━━━━`,
@@ -610,17 +622,17 @@ function sendImsAnomalyAndReorderDigest(report = {}) {
     `🛒 <b>สินค้าต้องสั่งซื้อ (Reorder):</b> ${fmtNum(kpi.reorderCount)} รายการ`,
     topVarTg ? `\n<b>ผลต่างสูงสุด:</b>\n${topVarTg}` : '',
     topReorderTg ? `\n<b>แนะนำสั่งซื้อด่วน:</b>\n${topReorderTg}` : '',
-    `\n<i>ส่งรายละเอียดเต็มเข้าอีเมลแล้ว · ${nowBangkokStr()}</i>`
+    footerLine
   ].filter(Boolean).join('\n');
 
   const jobs = [
-    sendEmail({ to, subject, html }),
+    skipEmail ? Promise.resolve({ skipped: true }) : sendEmail({ to, subject, html }),
     postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText)
   ];
-  if (process.env.TG_APPROVAL_TOKEN && process.env.TG_APPROVAL_CHAT_ID && process.env.TG_APPROVAL_CHAT_ID !== process.env.TG_IMS_CHAT_ID) {
+  if (!warehouseOnly && process.env.TG_APPROVAL_TOKEN && process.env.TG_APPROVAL_CHAT_ID && process.env.TG_APPROVAL_CHAT_ID !== process.env.TG_IMS_CHAT_ID) {
     jobs.push(postTelegram(process.env.TG_APPROVAL_TOKEN, process.env.TG_APPROVAL_CHAT_ID, tgText));
   }
-  return Promise.all(jobs).then(([email, tgIms, tgMgr]) => ({ email, tgIms, tgMgr: tgMgr || null }));
+  return Promise.all(jobs).then(([email, tgIms, tgMgr]) => ({ email, tgIms, tgMgr: tgMgr || null, warehouseOnly }));
 }
 
 module.exports = {

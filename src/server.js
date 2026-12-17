@@ -676,9 +676,15 @@ app.post('/api/cron/ims-digest', async (req, res) => {
     }
     const { getEngine } = require('./routes/gasApps');
     const imsEngine = getEngine('ims');
-    const report = await imsEngine.runFunction('buildImsAnomalyAndReorderReport_', [req.body || {}], 'cron@jsv.local');
+    const body = req.body || {};
+    const report = await imsEngine.runFunction('buildImsAnomalyAndReorderReport_', [body], 'cron@jsv.local');
     const notifier = require('./services/notifier');
-    const notifyRes = await notifier.sendImsAnomalyAndReorderDigest(report);
+    const notifyPayload = Object.assign({}, report, {
+      warehouseOnly: body.warehouseOnly === true,
+      skipEmail: body.skipEmail === true,
+      onlyWhenAnomaly: body.onlyWhenAnomaly === true
+    });
+    const notifyRes = await notifier.sendImsAnomalyAndReorderDigest(notifyPayload);
     res.json({ ok: true, notify: notifyRes, kpi: report && report.kpi });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
