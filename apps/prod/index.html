@@ -293,6 +293,24 @@ font-size: 0.75rem; padding: 0.25rem 0.55rem; border-radius: 999px;
 .jsv-topbar-right .btn { width: 34px !important; min-width: 34px; height: 34px !important; min-height: 34px !important; padding: 0 !important; justify-content: center; }
 #modalCreateJob .modal-content { max-height: 100dvh; }
 }
+/* Tablet & Mobile Responsive Polish (Prod / Sales / AR / QT) */
+.table-responsive { -webkit-overflow-scrolling: touch; }
+@media (max-width: 991.98px) {
+  .modal-xl, .modal-lg { max-width: calc(100vw - 16px) !important; margin: 8px auto !important; }
+  .modal .nav-tabs, .modal .nav-pills { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .modal .nav-tabs::-webkit-scrollbar, .modal .nav-pills::-webkit-scrollbar { display: none; }
+  .modal .nav-tabs .nav-link, .modal .nav-pills .nav-link { white-space: nowrap; flex-shrink: 0; }
+}
+@media (max-width: 767.98px) {
+  .modal-dialog { margin: 0.3rem !important; max-width: calc(100vw - 0.6rem) !important; }
+  .modal-content { max-height: 96dvh; }
+  .modal-header { padding: 0.65rem 0.85rem !important; flex-wrap: wrap; gap: 0.4rem; }
+  .modal-body { padding: 0.75rem !important; }
+  .modal-footer { padding: 0.55rem 0.85rem !important; }
+  input.form-control, select.form-select, textarea.form-control { font-size: 16px !important; }
+  .btn-group { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .btn-group .btn { white-space: nowrap; }
+}
 /* Item 1 & 4: Clean 1px subtle row/column dividers */
 .jsv-drr-table { border-collapse: collapse; border: 1px solid #CBD5E1; }
 .jsv-drr-table thead th { border: 1px solid #CBD5E1 !important; background-color: #F8FAFC !important; vertical-align: middle; font-weight: 700; color: #334155; padding: 0.55rem 0.6rem; }

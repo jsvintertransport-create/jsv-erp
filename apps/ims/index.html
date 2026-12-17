@@ -640,8 +640,36 @@
         .jsv-print-lines { width:100%; border-collapse:collapse; }
         .jsv-print-page th, .jsv-print-page td { overflow-wrap:anywhere; }
         .jsv-print-page tr { break-inside:avoid; page-break-inside:avoid; }
-        @media(max-width:991px) { .app-main { padding:16px; } }
-        @media(max-width:575px) { .jsv-login-card { padding: 26px 20px 22px; } .modal-dialog { width:calc(100% - 16px); margin:8px; } .modal-body { padding:16px; } }
+        /* Tablet & Mobile Responsive Polish (IMS Warehouse / PO / Supplier 360 / Dead Stock) */
+        .table-responsive { -webkit-overflow-scrolling: touch; }
+        @media (max-width: 991.98px) {
+            .app-main { padding: 14px; }
+            .modal-xl, .modal-lg { max-width: calc(100vw - 16px) !important; margin: 8px auto !important; }
+            #supplier360Modal .nav-tabs, #incomingPoQueueModal .nav-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+            #supplier360Modal .nav-tabs::-webkit-scrollbar, #incomingPoQueueModal .nav-tabs::-webkit-scrollbar { display: none; }
+            #supplier360Modal .nav-tabs .nav-link { white-space: nowrap; flex-shrink: 0; }
+        }
+        @media (max-width: 767.98px) {
+            .app-main { padding: 10px; }
+            .kpi-card { padding: 0.85rem !important; }
+            .btn-group { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; display: inline-flex; flex-wrap: nowrap; }
+            .btn-group .btn { white-space: nowrap; flex-shrink: 0; }
+            #supplier360Modal .modal-dialog, #incomingPoQueueModal .modal-dialog { margin: 0.3rem !important; max-width: calc(100vw - 0.6rem) !important; }
+            #supplier360Modal .modal-content > template + div,
+            #supplier360Modal .modal-content > div { height: 94dvh !important; max-height: 94dvh !important; }
+            #incomingPoQueueModal .modal-content > div { max-height: 94dvh !important; }
+            #supplier360Modal .modal-header, #incomingPoQueueModal .modal-header { padding: 0.65rem 0.85rem !important; flex-wrap: wrap; gap: 0.45rem; }
+            #supplier360Modal .modal-body, #incomingPoQueueModal .modal-body { padding: 0.65rem !important; }
+            input.form-control, select.form-select, textarea.form-control { font-size: 16px !important; }
+        }
+        @media (max-width: 575.98px) {
+            .jsv-login-card { padding: 26px 20px 22px; }
+            .modal-dialog { width: calc(100% - 10px); margin: 5px; }
+            .modal-body { padding: 12px; }
+            .kpi-card .d-flex > input.form-control,
+            .kpi-card .d-flex > select.form-select { width: 100% !important; min-width: 0 !important; flex: 1 1 100%; }
+            .btn-sm { min-height: 34px; }
+        }
         @media print { .jsv-print-page { margin:0; } .jsv-print-page table { table-layout:fixed; } }
     </style>
 </head>
