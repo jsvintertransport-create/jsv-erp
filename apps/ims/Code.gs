@@ -13600,9 +13600,47 @@ function syncExpressStockSnapshotsBatch_(rows, sourceTag) {
   sheet.getRange(1, 1, allValues.length + 1, headers.length).setValues([headers].concat(allValues));
   invalidateImsReqSheetCache_('ExpressStockSnapshots');
 
+  // Keep IMS Products.Name in sync with Express STMAS.STKDES (display name only; ProductId & SKU untouched)
+  let namesUpdated = 0;
+  try {
+    const expNameBySku = {};
+    inputRows.forEach(r => {
+      const skuNorm = normalizeExpressSku_(r.express_sku || r.expressSku || r.sku || '').toUpperCase();
+      const expName = String(r.name || r.expressName || '').trim();
+      if (skuNorm && expName) expNameBySku[skuNorm] = expName;
+    });
+    const prodSh = getActiveSs_().getSheetByName('Products');
+    if (prodSh && Object.keys(expNameBySku).length > 0) {
+      const pVals = prodSh.getDataRange().getValues();
+      if (pVals.length > 1) {
+        const pHdr = pVals[0];
+        const iSku = pHdr.indexOf('SKU');
+        const iName = pHdr.indexOf('Name');
+        const iUpd = pHdr.indexOf('UpdatedAt');
+        if (iSku >= 0 && iName >= 0) {
+          for (let r = 1; r < pVals.length; r++) {
+            const skuNorm = normalizeExpressSku_(pVals[r][iSku]).toUpperCase();
+            const expName = expNameBySku[skuNorm];
+            if (expName && String(pVals[r][iName] || '').trim() !== expName) {
+              pVals[r][iName] = expName;
+              if (iUpd >= 0) pVals[r][iUpd] = now;
+              namesUpdated++;
+            }
+          }
+          if (namesUpdated > 0) {
+            prodSh.getRange(1, 1, pVals.length, pHdr.length).setValues(pVals);
+            invalidateReferenceCache_('products');
+            invalidateImsReqSheetCache_('Products');
+          }
+        }
+      }
+    }
+  } catch (_eNmSync) {}
+
   return {
     success: true,
     synced: upserted,
+    namesUpdated: namesUpdated,
     totalSnapshots: allValues.length,
     timestamp: now.toISOString()
   };
