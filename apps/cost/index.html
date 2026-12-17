@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JSV Stretch Film Costing System & MES (V8.34 Production)</title>
+  <title>JSV Costing System — บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</title>
 
   <!-- Google Fonts: Sarabun & Prompt -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1376,17 +1376,17 @@
       <img src="https://i.ibb.co/zhCpP59z/JSV.jpg" alt="JSV Logo" class="brand-logo" onerror="this.src='https://via.placeholder.com/40x40/0284c7/ffffff?text=JSV'">
       <div>
         <div class="font-prompt fw-bold brand-title-text" style="font-size: 15.5px; letter-spacing: 0.2px; line-height: 1.2;">
-          JSV STRETCH FILM COSTING SYSTEM &amp; MES <span class="badge bg-info text-dark ms-1 header-ver-badge" style="font-size: 10.5px;">V8.34 PRODUCTION</span>
+          JSV COSTING SYSTEM
         </div>
         <div class="brand-subtitle" style="font-size: 11.5px; color: #94a3b8;">
-          บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (JSV INTER PRODUCTS CO., LTD.) — ระบบบัญชีต้นทุนจริงตามใบสั่งผลิต &amp; ตัดสต็อก FIFO
+          บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด — ระบบบัญชีต้นทุนการผลิต
         </div>
       </div>
     </div>
 
     <div class="d-flex align-items-center gap-2 header-actions">
       <span id="connStatusBadge" class="badge bg-success d-flex align-items-center gap-1 px-2 py-1" style="font-size: 11.5px;">
-        <i class="fa-solid fa-circle-check"></i> <span id="connStatusText">พร้อมใช้งาน (Hybrid Sync)</span>
+        <i class="fa-solid fa-circle-check"></i> <span id="connStatusText">ออนไลน์</span>
       </span>
 
       <span id="periodLockBadge" class="badge bg-primary px-2 py-1" style="font-size: 11.5px;">
@@ -1467,14 +1467,6 @@
       <i class="fa-solid fa-gears"></i>
       <span>8. ตั้งค่า &amp; ข้อมูลหลัก</span>
     </button>
-
-    <div class="px-3 mt-4">
-      <div class="p-2 rounded border border-secondary bg-dark bg-opacity-50" style="font-size: 11.5px; color: #94a3b8;">
-        <div class="fw-bold text-info mb-1"><i class="fa-solid fa-database me-1"></i> สถานะฐานข้อมูล 16 ชีต</div>
-        <div>V3.5 High-Performance Engine</div>
-        <div class="mt-1" style="font-size: 10.5px;">Sync อัตโนมัติ &amp; In-Memory Data</div>
-      </div>
-    </div>
   </aside>
 
   <!-- ====================================================================
@@ -1490,7 +1482,7 @@
       <div class="section-card mb-3">
         <div class="section-card-body py-2">
           <div class="row g-2 align-items-end">
-            <div class="col-md-3">
+            <div class="col-md-4">
               <label class="form-label-sm fw-bold"><i class="fa-solid fa-calendar-day text-primary me-1"></i>กรองวันที่ / รหัส Lot (วว/ดด/ปปปป)</label>
               <input type="text" id="dashFilterDate" class="form-control form-control-sm mb-1" placeholder="เช่น 05/11/2569 หรือเว้นว่างดูทั้งหมด" oninput="renderDashboardMenu1()">
               <div class="btn-group btn-group-sm w-100" role="group">
@@ -1500,22 +1492,21 @@
                 <button type="button" class="btn btn-outline-secondary py-0" style="font-size:11px;" onclick="setDashDatePreset('ALL')">ทั้งหมด</button>
               </div>
             </div>
-            <div class="col-md-3">
-              <label class="form-label-sm fw-bold"><i class="fa-solid fa-layer-group text-primary me-1"></i>กรองสูตรการผลิต (Formula)</label>
+            <div class="col-md-4">
+              <label class="form-label-sm fw-bold"><i class="fa-solid fa-layer-group text-primary me-1"></i>กรองสูตรการผลิต</label>
               <select id="dashFilterFormula" class="form-select form-select-sm" onchange="renderDashboardMenu1()">
                 <option value="ALL">ทุกสูตรการผลิต (MACHINE + HAND)</option>
                 <option value="MACHINE">สูตรพันเครื่อง (MACHINE)</option>
                 <option value="HAND">สูตรพันมือ (HAND)</option>
               </select>
             </div>
-            <div class="col-md-3">
-              <label class="form-label-sm fw-bold"><i class="fa-solid fa-flask-vial text-muted me-1"></i>ข้อมูลทดสอบ (-DEMO)</label>
+            <div class="d-none">
               <select id="dashFilterDemoMode" class="form-select form-select-sm" onchange="renderDashboardMenu1()">
-                <option value="ALL">แสดงข้อมูลทั้งหมด (รวม Demo ถ้ามี)</option>
-                <option value="REAL_ONLY">เฉพาะข้อมูลผลิตจริง (ซ่อน -DEMO)</option>
+                <option value="ALL">แสดงข้อมูลทั้งหมด</option>
+                <option value="REAL_ONLY">เฉพาะข้อมูลผลิตจริง</option>
               </select>
             </div>
-            <div class="col-md-3 text-end">
+            <div class="col-md-4 text-end">
               <button class="btn btn-sm btn-outline-secondary me-1" onclick="resetDashboardFilters()">
                 <i class="fa-solid fa-filter-circle-xmark"></i> ล้างตัวกรอง
               </button>
@@ -4173,10 +4164,9 @@
    * ==================================================================== -->
   <footer class="app-footer no-print">
     <div>
-      <strong>JSV INTER PRODUCTS CO., LTD.</strong> <span class="footer-secondary-info">| Stretch Film Costing System &amp; Shop Floor MES V3.4 (Production Clean State)</span>
+      <strong>บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด</strong> <span class="footer-secondary-info">| ระบบบัญชีต้นทุนการผลิต</span>
     </div>
     <div class="d-flex align-items-center gap-3 footer-secondary-info">
-      <span>Sheet ID: <code class="text-info">1UTkvwpHbTRWFxiQbF4YZsTPmkQFf56r11lc2YQ8ihAU</code></span>
       <span id="footerLastSyncText">ซิงค์ล่าสุด: -</span>
     </div>
   </footer>
@@ -7041,13 +7031,13 @@ function switchMenuView(menuKey) {
 
             if (bgRes && bgRes.success && bgRes.data) {
               applyServerDatabaseToLocal(bgRes.data);
-              updateConnectionBadge('ออนไลน์ (16 ชีต สมบูรณ์)', 'bg-success');
+              updateConnectionBadge('ออนไลน์', 'bg-success');
               if (showNotification) {
                 Swal.fire({
                   toast: true,
                   position: 'top-end',
                   icon: 'success',
-                  title: 'ซิงค์ข้อมูลสมบูรณ์ทั้ง 16 ชีต',
+                  title: 'ซิงค์ข้อมูลล่าสุดเรียบร้อย',
                   showConfirmButton: false,
                   timer: 2000
                 });
@@ -14963,7 +14953,7 @@ function renderMenu6Tables() {
     async function openAutoCostBatchModal(batchId) {
       try {
         Swal.fire({
-          title: 'กำลังจำลองคำนวณต้นทุนจริง (Express FIFO V8.34)...',
+          title: 'กำลังจำลองคำนวณต้นทุนจริง (Express FIFO)...',
           text: 'ดึงราคาเม็ดพลาสติกจากใบเบิก Express FIFO + บรรจุภัณฑ์ + แปรรูป',
           allowOutsideClick: false,
           didOpen: function() { Swal.showLoading(); }
@@ -15009,7 +14999,7 @@ function renderMenu6Tables() {
           : '<div class="text-muted small">ไม่มีรายการกรอม้วน FG ใน Batch นี้</div>';
 
         const ask = await Swal.fire({
-          title: 'คำนวณต้นทุนจริงอัตโนมัติ (V8.34): ' + escBridgeHtml(batchId),
+          title: 'คำนวณต้นทุนจริงอัตโนมัติ: ' + escBridgeHtml(batchId),
           width: 820,
           html:
             errHtml +
@@ -15045,7 +15035,7 @@ function renderMenu6Tables() {
         if (typeof refreshAllMenusUI === 'function') {
           refreshAllMenusUI();
         }
-        Swal.fire('บันทึกต้นทุนจริงสำเร็จ (V8.34)', (execRes && execRes.message) || 'ปิดคิวเรียบร้อยแล้ว', 'success');
+        Swal.fire('บันทึกต้นทุนจริงสำเร็จ', (execRes && execRes.message) || 'ปิดคิวเรียบร้อยแล้ว', 'success');
       } catch (err) {
         Swal.fire('ไม่สามารถคำนวณต้นทุนอัตโนมัติได้', err.message || String(err), 'error');
       }
