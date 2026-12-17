@@ -3333,6 +3333,25 @@ function receiveIncomingItem_(payload,ctx) {
 
     logIncomingAudit_(incomingId,incomingItemId,receiveToStock?'RECEIVE_TO_STOCK':'RECEIVE_PLAN_ONLY','ReceivedQty',item.ReceivedQty,newRcv,'บันทึกตรวจรับเลขที่ '+docNo+(receiveToStock?(' บวกสต็อกคลัง '+targetWh+' แล้ว'):'')+' (ทยอยรับ: '+newRcv+'/'+item.ScheduledQty+')',ctx.user.EmpId);
     appendNotification_(`ตรวจรับตาม PO ${header.PONo}: ${prod.SKU} จำนวน ${qty} ${item.Unit || prod.Unit || ''}${receiveToStock ? ' (รับเข้าสต็อก ' + targetWh + ' แล้ว)' : ''} โดย ${ctx.user.EmpId}`, 'Success', 'ALL', 'ตรวจรับตามแผน PO', 'INCOMING', incomingId);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendIncomingReceiptAlert === 'function') {
+        JSV_NOTIFY.sendIncomingReceiptAlert({
+          poNo: String(header.PONo || incomingId),
+          docNo: docNo,
+          sku: prod.SKU || item.ProductId,
+          name: prod.Name || '',
+          receivedQty: qty,
+          unit: item.Unit || prod.Unit || '',
+          cumulativeReceived: newRcv,
+          orderedQty: Number(item.ScheduledQty || 0),
+          remainingQty: newRem,
+          warehouseId: targetWh,
+          lotNo: lotNo,
+          receivedBy: ctx.user.Name || ctx.user.EmpId,
+          note: String(payload.Note || '')
+        });
+      }
+    } catch (_eRcvTg) {}
     markIdempotency_(reqId,'receiveIncomingItem',ctx.user.EmpId);
     try { CacheService.getScriptCache().removeAll(['JSV_CACHE_WH02_RESIN_V2', 'JSV_CACHE_PKG_ALERTS_V2']); } catch (e) {}
     return okResponse_(
@@ -7443,6 +7462,25 @@ function savePurchaseRequisition_(payload, ctx) {
     markIdempotency_(reqId, 'savePurchaseRequisition', ctx.user.EmpId);
     logAudit_(ctx.user.EmpId, 'CREATE_PR', 'สร้างใบขอซื้อ ' + prDocNo + ' (' + validItems.length + ' รายการ) ส่งขออนุมัติ');
     appendNotification_('ใบขอซื้อใหม่ ' + prDocNo + ' รอการตรวจสอบอนุมัติ (' + validItems.length + ' รายการ)', 'Info', 'Manager', 'ใบขอซื้อใหม่ (PR)', 'PR', incomingId);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendPurchaseRequisitionAlert === 'function') {
+        const whObjPr = getCachedWarehouses_().find(w => String(w.WarehouseId) === String(headerRec.WarehouseId)) || {};
+        JSV_NOTIFY.sendPurchaseRequisitionAlert({
+          event: 'CREATED',
+          prNo: prDocNo,
+          warehouseName: whObjPr.Name || whObjPr.WarehouseName || headerRec.WarehouseId || '-',
+          expectedDate: String(headerRec.ExpectedDate || ''),
+          actor: ctx.user.Name || ctx.user.EmpId,
+          note: String(headerRec.Note || ''),
+          items: validItems.map(vi => ({
+            sku: vi.product ? vi.product.SKU : vi.ProductId,
+            name: vi.product ? vi.product.Name : '',
+            qty: vi.qty,
+            unit: vi.unit || (vi.product ? vi.product.Unit : '')
+          }))
+        });
+      }
+    } catch (_ePrCreateTg) {}
 
     return okResponse_('สร้างใบขอซื้อ ' + prDocNo + ' สำเร็จ รอการอนุมัติ', {
       prDocNo: prDocNo,
@@ -7496,6 +7534,19 @@ function approvePurchaseRequisition_(payload, ctx) {
 
     logAudit_(ctx.user.EmpId, 'APPROVE_PR', 'อนุมัติใบขอซื้อ ' + header.PONo);
     appendNotification_('ใบขอซื้อ ' + header.PONo + ' ได้รับการอนุมัติแล้ว พร้อมส่งเปิด PO ใน Express', 'Success', header.CreatedBy || 'ALL', 'อนุมัติใบขอซื้อ (PR)', 'PR', incomingId);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendPurchaseRequisitionAlert === 'function') {
+        const whObjPr = getCachedWarehouses_().find(w => String(w.WarehouseId) === String(header.WarehouseId)) || {};
+        JSV_NOTIFY.sendPurchaseRequisitionAlert({
+          event: 'APPROVED',
+          prNo: header.PONo,
+          warehouseName: whObjPr.Name || whObjPr.WarehouseName || header.WarehouseId || '-',
+          expectedDate: String(header.ExpectedDate || ''),
+          actor: ctx.user.Name || ctx.user.EmpId,
+          note: approverNote
+        });
+      }
+    } catch (_ePrAppTg) {}
 
     return okResponse_('อนุมัติใบขอซื้อ ' + header.PONo + ' สำเร็จ', { prDocNo: header.PONo });
   } finally {
@@ -7546,6 +7597,19 @@ function rejectPurchaseRequisition_(payload, ctx) {
 
     logAudit_(ctx.user.EmpId, 'REJECT_PR', 'ปฏิเสธใบขอซื้อ ' + header.PONo + ' เหตุผล: ' + reason);
     appendNotification_('ใบขอซื้อ ' + header.PONo + ' ไม่ได้รับการอนุมัติ (เหตุผล: ' + reason + ')', 'Warning', header.CreatedBy || 'ALL', 'ไม่อนุมัติใบขอซื้อ (PR)', 'PR', incomingId);
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendPurchaseRequisitionAlert === 'function') {
+        const whObjPr = getCachedWarehouses_().find(w => String(w.WarehouseId) === String(header.WarehouseId)) || {};
+        JSV_NOTIFY.sendPurchaseRequisitionAlert({
+          event: 'REJECTED',
+          prNo: header.PONo,
+          warehouseName: whObjPr.Name || whObjPr.WarehouseName || header.WarehouseId || '-',
+          expectedDate: String(header.ExpectedDate || ''),
+          actor: ctx.user.Name || ctx.user.EmpId,
+          note: reason
+        });
+      }
+    } catch (_ePrRejTg) {}
 
     return okResponse_('บันทึกการไม่อนุมัติใบขอซื้อ ' + header.PONo + ' สำเร็จ', { prDocNo: header.PONo });
   } finally {
@@ -14100,7 +14164,10 @@ function buildImsAnomalyAndReorderReport_(params) {
   } catch (_eInc) {}
 
   const reorderSuggestions = [];
+  const isStretchFilmRe = /ฟิล์มยืด|ฟิล์มพันมือ|ฟิล์มเครื่อง|Hand\s*Roll|Machine\s*Roll|Slit/i;
   products.forEach(p => {
+    // Exclude in-house manufactured stretch film from Reorder (purchasing) suggestions
+    if (isStretchFilmRe.test(String(p.Name || '')) || isStretchFilmRe.test(String(p.Category || ''))) return;
     const pid = String(p.ProductId);
     const onHand = Number(onHandByProd[pid] || 0);
     const incoming = Number(incomingByProd[pid] || 0);

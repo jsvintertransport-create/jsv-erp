@@ -635,6 +635,73 @@ function sendImsAnomalyAndReorderDigest(report = {}) {
   return Promise.all(jobs).then(([email, tgIms, tgMgr]) => ({ email, tgIms, tgMgr: tgMgr || null, warehouseOnly }));
 }
 
+function sendPurchaseRequisitionAlert(info = {}) {
+  const ev = String(info.event || 'CREATED').toUpperCase();
+  const prNo = escHtml(info.prNo || '-');
+  const whName = escHtml(info.warehouseName || '-');
+  const actor = escHtml(info.actor || '-');
+  const expDate = escHtml(info.expectedDate || '-');
+  const items = Array.isArray(info.items) ? info.items : [];
+  const itemLines = items.slice(0, 6).map(it =>
+    `  • <code>${escHtml(it.sku || '-')}</code> ${escHtml(it.name || '')} × <b>${fmtNum(it.qty)} ${escHtml(it.unit || '')}</b>`
+  ).join('\n');
+  const extraLine = items.length > 6 ? `\n  <i>...และอีก ${items.length - 6} รายการ</i>` : '';
+
+  const headerMap = {
+    CREATED: '📝 <b>ใบขอซื้อใหม่ (PR) รออนุมัติ</b>',
+    APPROVED: '✅ <b>อนุมัติใบขอซื้อ (PR) เรียบร้อย</b>',
+    REJECTED: '❌ <b>ไม่อนุมัติใบขอซื้อ (PR)</b>'
+  };
+  const tgText = [
+    headerMap[ev] || headerMap.CREATED,
+    `━━━━━━━━━━━━━━━━━━`,
+    `📄 <b>เลขที่ PR:</b> <code>${prNo}</code>`,
+    whName && whName !== '-' ? `🏭 <b>คลัง/หน่วยงาน:</b> ${whName}` : '',
+    expDate && expDate !== '-' ? `📅 <b>วันที่ต้องการ:</b> ${expDate}` : '',
+    `👤 <b>${ev === 'CREATED' ? 'ผู้ขอซื้อ' : 'ผู้พิจารณา'}:</b> ${actor}`,
+    info.note ? `💬 <b>หมายเหตุ/เหตุผล:</b> ${escHtml(info.note)}` : '',
+    itemLines ? `\n<b>รายการ (${items.length} รายการ):</b>\n${itemLines}${extraLine}` : '',
+    `\n<i>${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  const jobs = [postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText)];
+  if (ev === 'CREATED' && process.env.TG_APPROVAL_TOKEN && process.env.TG_APPROVAL_CHAT_ID && process.env.TG_APPROVAL_CHAT_ID !== process.env.TG_IMS_CHAT_ID) {
+    jobs.push(postTelegram(process.env.TG_APPROVAL_TOKEN, process.env.TG_APPROVAL_CHAT_ID, tgText));
+  }
+  return Promise.all(jobs).then(([tgIms, tgMgr]) => ({ tgIms, tgMgr: tgMgr || null }));
+}
+
+function sendIncomingReceiptAlert(info = {}) {
+  const poNo = escHtml(info.poNo || '-');
+  const docNo = escHtml(info.docNo || '-');
+  const sku = escHtml(info.sku || '-');
+  const name = escHtml(info.name || '');
+  const qty = fmtNum(info.receivedQty);
+  const unit = escHtml(info.unit || '');
+  const cumQty = fmtNum(info.cumulativeReceived);
+  const ordQty = fmtNum(info.orderedQty);
+  const remQty = fmtNum(info.remainingQty);
+  const wh = escHtml(info.warehouseId || '-');
+  const lot = escHtml(info.lotNo || '');
+  const actor = escHtml(info.receivedBy || '-');
+  const doneBadge = Number(info.remainingQty || 0) <= 0 ? '✅ รับครบแล้ว' : `⏳ ค้างรับ ${remQty} ${unit}`;
+
+  const tgText = [
+    `📥 <b>ตรวจรับสินค้าเข้าคลังตาม PO</b>`,
+    `━━━━━━━━━━━━━━━━━━`,
+    `🧾 <b>เลขที่ PO:</b> <code>${poNo}</code> · ใบรับ <code>${docNo}</code>`,
+    `📦 <b>สินค้า:</b> <code>${sku}</code> ${name}`,
+    `➕ <b>รับเข้าครั้งนี้:</b> <b>${qty} ${unit}</b> (สะสม ${cumQty}/${ordQty})`,
+    `📊 <b>สถานะ:</b> ${doneBadge}`,
+    `🏭 <b>คลัง:</b> ${wh}${lot ? ` · <b>LOT:</b> <code>${lot}</code>` : ''}`,
+    `👤 <b>ผู้รับเข้า:</b> ${actor}`,
+    info.note ? `💬 <b>หมายเหตุ:</b> ${escHtml(info.note)}` : '',
+    `\n<i>${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -645,5 +712,7 @@ module.exports = {
   sendArCashflowDigest,
   sendArPaymentClaimAlert,
   sendStockCountSubmitted,
-  sendImsAnomalyAndReorderDigest
+  sendImsAnomalyAndReorderDigest,
+  sendPurchaseRequisitionAlert,
+  sendIncomingReceiptAlert
 };

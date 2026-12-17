@@ -714,7 +714,9 @@ class GasAppEngine {
         sendArCashflowDigest: (report) => { try { notifier.sendArCashflowDigest(report); } catch (_) {} },
         sendArPaymentClaimAlert: (info) => { try { notifier.sendArPaymentClaimAlert(info); } catch (_) {} },
         sendStockCountSubmitted: (info) => { try { notifier.sendStockCountSubmitted(info); } catch (_) {} },
-        sendImsAnomalyAndReorderDigest: (report) => { try { notifier.sendImsAnomalyAndReorderDigest(report); } catch (_) {} }
+        sendImsAnomalyAndReorderDigest: (report) => { try { notifier.sendImsAnomalyAndReorderDigest(report); } catch (_) {} },
+        sendPurchaseRequisitionAlert: (info) => { try { notifier.sendPurchaseRequisitionAlert(info); } catch (_) {} },
+        sendIncomingReceiptAlert: (info) => { try { notifier.sendIncomingReceiptAlert(info); } catch (_) {} }
       }
     };
     return vm.createContext(sandbox);
