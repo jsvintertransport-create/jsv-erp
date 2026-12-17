@@ -1852,7 +1852,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <div class="sq-panel">
 <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
 <div class="fw-bold text-dark"><i class="bi bi-cart-check-fill text-primary me-1"></i> คิว SO รอเปิด JOB <span class="badge bg-primary ms-1" id="planBoardReadyCnt">0</span></div>
-<div class="small text-muted">เรียงอัตโนมัติ: ค้างนาน / ล็อตใหญ่ / FIFO</div>
+<div class="small text-muted">เรียงอัตโนมัติ: วันที่กำหนดส่งใกล้สุดก่อน</div>
 </div>
 <div id="planQueueLeftBody"><div class="text-center text-muted py-4 small">กำลังโหลดคิว SO...</div></div>
 </div>
@@ -8512,7 +8512,7 @@ function renderReadySoTable() {
 const tbody = document.getElementById('planReadySoBody');
 if (!tbody) return;
 const q = String((document.getElementById('jobSearch') || {}).value || '').trim().toLowerCase();
-let list = window.LAST_READY_SO_ITEMS || [];
+let list = (window.LAST_READY_SO_ITEMS || []).slice();
 if (q) {
 list = list.filter(x =>
 String(x.soNumber || '').toLowerCase().includes(q) ||
@@ -8522,13 +8522,21 @@ String(x.itemName || '').toLowerCase().includes(q) ||
 String(x.specification || '').toLowerCase().includes(q)
 );
 }
+list.sort((a, b) => {
+const da = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(a.deliveryDate || a.dueDate, false).sortKey : String(a.deliveryDate || '9999-12-31');
+const db = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(b.deliveryDate || b.dueDate, false).sortKey : String(b.deliveryDate || '9999-12-31');
+if (da !== db) return da.localeCompare(db);
+return String(a.soNumber || '').localeCompare(String(b.soNumber || ''));
+});
 tbody.innerHTML = list.map(x => {
 const lineTag = formatSoLineTag_(x.lineNo, x.totalOriginalLines);
 const unitTxt = esc(x.unit || 'ม้วน');
 const primaryItem = formatProdItemPrimary_(x.itemCode, x.specification, x.itemName);
+const dueMeta = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(x.deliveryDate || x.dueDate, false) : { badgeHtml: '' };
 return `<tr class="clickable-row" style="cursor:pointer;" onclick="openReadySoDetailModal('${esc(x.soItemId)}', event)">
 <td>
 <div class="font-monospace fw-bold text-primary">${esc(x.soNumber)}</div>
+${dueMeta.badgeHtml ? `<div class="mt-1">${dueMeta.badgeHtml}</div>` : ''}
 ${lineTag ? `<div class="small text-muted" style="font-size:0.72rem;">${esc(lineTag)}</div>` : ''}
 </td>
 <td class="fw-semibold">${esc(x.customerName || '-')}</td>
@@ -8797,7 +8805,16 @@ if (curMode !== 'CLOSED') {
 }
 updatePlanningKpiCards(res.summaryCounts);
 renderPlanSplitQueueBoard_();
-document.getElementById('jobTableBody').innerHTML = (res.items || []).map(j => {
+const sortedJobs = (res.items || []).slice().sort((a, b) => {
+const aClosed = String(a.JobStatus || '').toUpperCase() === 'CLOSED' ? 1 : 0;
+const bClosed = String(b.JobStatus || '').toUpperCase() === 'CLOSED' ? 1 : 0;
+if (aClosed !== bClosed) return aClosed - bClosed;
+const da = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(a.DueDate || a.DeliveryDate, !!aClosed).sortKey : String(a.DueDate || '9999-12-31');
+const db = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(b.DueDate || b.DeliveryDate, !!bClosed).sortKey : String(b.DueDate || '9999-12-31');
+if (da !== db) return da.localeCompare(db);
+return String(a.JOBNumber || a.JobID || '').localeCompare(String(b.JOBNumber || b.JobID || ''));
+});
+document.getElementById('jobTableBody').innerHTML = sortedJobs.map(j => {
 const targetQ = Number(j.TargetQuantity || 0);
 const prodQ = Number(j.ProducedQty || 0);
 const remQ = j.RemainingQty !== undefined ? Number(j.RemainingQty) : Math.max(0, targetQ - prodQ);
@@ -8809,9 +8826,10 @@ const overTag = overQ > 0 ? `<div class="small text-info fw-semibold" style="fon
 const routeBadge = formatDirectBlowBadgeHtml_(j);
 const noteTag = j.ProductionNote ? `<div class="small text-warning-emphasis jsv-spec-wrap" style="font-size:0.7rem;">${esc(String(j.ProductionNote).slice(0, 60))}</div>` : '';
 const primaryJobItem = formatProdItemPrimary_(j.ItemCode, j.Specification, j.ItemName);
+const jDueMeta = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(j.DueDate || j.DeliveryDate, String(j.JobStatus || '').toUpperCase() === 'CLOSED' || remQ <= 0) : { badgeHtml: '' };
 return `<tr class="clickable-row" data-status="${esc(j.JobStatus || 'Planned')}" onclick="openEntityDetailModal('JOB', '${esc(j.JobID)}', event)">
 <td class="fw-semibold font-monospace">${esc(j.JOBNumber)}</td>
-<td><div class="font-monospace">${esc(j.SONumber || '-')}</div>${soLineTag}</td>
+<td><div class="font-monospace">${esc(j.SONumber || '-')}</div>${jDueMeta.badgeHtml ? `<div class="mt-1">${jDueMeta.badgeHtml}</div>` : ''}${soLineTag}</td>
 <td>${esc(j.CustomerName || '-')}</td>
 <td class="jsv-spec-wrap"><div class="fw-semibold text-dark">${esc(primaryJobItem)}</div>${routeBadge ? `<div class="mt-1">${routeBadge}</div>` : ''}${noteTag}</td>
 <td class="text-end fw-semibold tabular-nums">${targetQ.toLocaleString('th-TH')}</td>
@@ -16098,10 +16116,10 @@ readyList = readyList.map(x => {
   const filmKg = Number(x.netFilmWeightKg || 0);
   const totalKg = Number((remQty * filmKg).toFixed(2));
   const isHighVol = remQty >= 500 || totalKg >= 800;
-  const priRank = isCrossMonth ? 0 : (isHighVol ? 1 : 2);
-  return Object.assign({}, x, { _isCrossMonth: isCrossMonth, _isHighVol: isHighVol, _totalKg: totalKg, _priRank: priRank });
+  const dueMeta = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(x.deliveryDate || x.dueDate, false) : { sortKey: '9999-12-31', badgeHtml: '' };
+  return Object.assign({}, x, { _isCrossMonth: isCrossMonth, _isHighVol: isHighVol, _totalKg: totalKg, _dueMeta: dueMeta });
 }).sort((a, b) => {
-  if (a._priRank !== b._priRank) return a._priRank - b._priRank;
+  if (a._dueMeta.sortKey !== b._dueMeta.sortKey) return a._dueMeta.sortKey.localeCompare(b._dueMeta.sortKey);
   return String(a.soNumber || '').localeCompare(String(b.soNumber || ''));
 });
 const cntL = document.getElementById('planBoardReadyCnt');
@@ -16109,10 +16127,12 @@ if (cntL) cntL.textContent = readyList.length;
 leftEl.innerHTML = readyList.map((x, idx) => {
   const qNum = '#' + String(idx + 1).padStart(2, '0');
   const isHero = idx === 0;
-  const urgCls = x._isCrossMonth ? 'sq-urg-red' : (x._isHighVol ? 'sq-urg-amber' : 'sq-urg-green');
-  const priBadge = x._isCrossMonth
-    ? '<span class="badge bg-danger"><i class="bi bi-fire me-1"></i>ค้างข้ามเดือน · ด่วน</span>'
-    : (x._isHighVol ? '<span class="badge bg-warning text-dark"><i class="bi bi-boxes me-1"></i>งานล็อตใหญ่</span>' : '<span class="badge bg-success-subtle text-success border border-success border-opacity-25">คิวปกติ (FIFO)</span>');
+  const isOverdue = x._dueMeta.borderStyle && x._dueMeta.borderStyle.includes('#dc2626');
+  const isSoon = x._dueMeta.borderStyle && (x._dueMeta.borderStyle.includes('#f59e0b') || x._dueMeta.borderStyle.includes('#fbbf24'));
+  const urgCls = (isOverdue || x._isCrossMonth) ? 'sq-urg-red' : ((isSoon || x._isHighVol) ? 'sq-urg-amber' : 'sq-urg-green');
+  const priBadge = x._isHighVol
+    ? '<span class="badge bg-warning text-dark"><i class="bi bi-boxes me-1"></i>งานล็อตใหญ่</span>'
+    : (x._isCrossMonth ? '<span class="badge bg-danger-subtle text-danger border border-danger-subtle">ค้างข้ามเดือน</span>' : '');
   const primaryItem = formatProdItemPrimary_(x.itemCode, x.specification, x.itemName);
   const remQty = Number(x.remainingToPlanQty || 0);
   const filmKg = Number(x.netFilmWeightKg || 0);
@@ -16122,6 +16142,7 @@ leftEl.innerHTML = readyList.map((x, idx) => {
     <div class="flex-grow-1 min-w-0">
       <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
         <span class="font-monospace fw-bold text-primary ${isHero ? 'fs-5' : ''}">${esc(x.soNumber)}</span>
+        ${x._dueMeta.badgeHtml || ''}
         ${priBadge}
         ${isHero ? '<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25">คิวถัดไป</span>' : ''}
       </div>
@@ -16143,6 +16164,14 @@ const openSrc = Array.isArray(window.LAST_OPEN_JOBS_CACHE) ? window.LAST_OPEN_JO
 const openJobs = openSrc.filter(j => {
   const st = String(j.JobStatus || '').toUpperCase();
   return st !== 'CLOSED' && st !== 'CANCELLED';
+}).slice().sort((a, b) => {
+  const aDone = Number(a.ProducedQty || 0) >= Math.max(1, Number(a.TargetQuantity || 0)) ? 1 : 0;
+  const bDone = Number(b.ProducedQty || 0) >= Math.max(1, Number(b.TargetQuantity || 0)) ? 1 : 0;
+  if (aDone !== bDone) return aDone - bDone;
+  const da = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(a.DueDate || a.DeliveryDate, !!aDone).sortKey : String(a.DueDate || '9999-12-31');
+  const db = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(b.DueDate || b.DeliveryDate, !!bDone).sortKey : String(b.DueDate || '9999-12-31');
+  if (da !== db) return da.localeCompare(db);
+  return String(a.JOBNumber || a.JobID || '').localeCompare(String(b.JOBNumber || b.JobID || ''));
 });
 const cntR = document.getElementById('planBoardServingCnt');
 if (cntR) cntR.textContent = openJobs.length;
@@ -16154,10 +16183,11 @@ rightEl.innerHTML = openJobs.slice(0, 12).map((j, idx) => {
   const prodQ = Number(j.ProducedQty || 0);
   const pct = Math.min(100, Math.round((prodQ / targetQ) * 100));
   const isReadyClose = pct >= 100;
+  const jDueMeta = typeof getRwDueMeta_ === 'function' ? getRwDueMeta_(j.DueDate || j.DeliveryDate, isReadyClose) : { badgeHtml: '', borderStyle: '' };
   const machHtml = typeof formatJobMachineShiftHtml_ === 'function'
     ? formatJobMachineShiftHtml_(j, { compact: true })
     : `<span class="badge bg-light text-dark border">${esc(j.MachineCode || j.Machine || '-')}</span>`;
-  return `<div class="sq-serving-card ${isReadyClose ? 'border-success bg-success bg-opacity-10' : ''}" style="animation-delay:${idx * 40}ms;" onclick="openEntityDetailModal('JOB', '${esc(j.JobID)}', event)">
+  return `<div class="sq-serving-card ${isReadyClose ? 'border-success bg-success bg-opacity-10' : ''}" style="animation-delay:${idx * 40}ms;${jDueMeta.borderStyle || ''}" onclick="openEntityDetailModal('JOB', '${esc(j.JobID)}', event)">
     <div class="d-flex justify-content-between align-items-start gap-1">
       <div>
         <div class="font-monospace fw-bold text-primary">${esc(jobDispNo)}</div>
@@ -16165,6 +16195,7 @@ rightEl.innerHTML = openJobs.slice(0, 12).map((j, idx) => {
       </div>
       <div class="text-end">${machHtml}</div>
     </div>
+    ${jDueMeta.badgeHtml ? `<div class="mt-1">${jDueMeta.badgeHtml}</div>` : ''}
     <div class="fw-bold text-dark small text-truncate mt-1">${esc(j.CustomerName || '-')}</div>
     <div class="text-secondary text-truncate" style="font-size:.76rem;">${esc(formatProdItemPrimary_(j.ItemCode, j.Specification, j.ItemName))}</div>
     <div class="d-flex justify-content-between align-items-center mt-2" style="font-size:.78rem;">
