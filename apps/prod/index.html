@@ -976,7 +976,7 @@ html[data-jsv-theme="candy"] .nav-group-label.grp-sys { color: #EA580C !importan
 <a class="nav-link" data-view="rewind" data-group="Production MES" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,OPERATOR" onclick="switchView('rewind')"><i class="bi bi-arrow-repeat"></i><span class="nav-label">4. กรอ / สลิต &amp; LOT</span></a>
 <div class="nav-group-label grp-wh">WAREHOUSE &amp; REPORTS</div>
 <a class="nav-link" data-view="transfer" data-group="Warehouse &amp; IMS" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP,OPERATOR,PLANNER" onclick="switchView('transfer')"><i class="bi bi-truck"></i><span class="nav-label">ส่งมอบเข้าคลัง (IMS)</span> <span id="sbBadge-transfer" class="badge rounded-pill bg-danger ms-auto sb-badge d-none">0</span></a>
-<a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,OPERATOR,PURCHASING" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
+<a class="nav-link" data-view="reports" data-group="Analytics &amp; Costing" data-roles="ADMIN,EXECUTIVE,PLANNER,PROD_MGR,PROD_SUP,PURCHASING" onclick="switchView('reports')"><i class="bi bi-file-earmark-bar-graph"></i><span class="nav-label">รายงาน &amp; ส่งออก</span></a>
 <div class="nav-group-label grp-sys">SYSTEM &amp; MASTER</div>
 <a class="nav-link" data-view="master" data-group="System" data-roles="ADMIN,EXECUTIVE" onclick="switchView('master')"><i class="bi bi-database"></i><span class="nav-label">ข้อมูลสินค้า (Master Data)</span></a>
 <a class="nav-link" data-view="users" data-group="System" data-roles="ADMIN" onclick="switchView('users')"><i class="bi bi-people-fill"></i><span class="nav-label">จัดการพนักงาน &amp; สิทธิ์</span></a>
@@ -2398,9 +2398,9 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 <div class="card-jsv p-3 mb-3 border-start border-4 border-primary" id="rwActiveQueueWrap">
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-<div class="d-flex align-items-center gap-2">
+<div class="d-flex flex-wrap align-items-center gap-2">
 <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-lightning-charge-fill text-primary me-1"></i>คิว JOB กำลังผลิต <span class="badge bg-primary ms-1" id="rwActiveQueueCnt">0</span></h6>
-<span class="small text-muted d-none d-xl-inline">แตะการ์ดเพื่อเปิดหน้าต่างบันทึกกรอ / ออก FG LOT</span>
+<span id="rwShiftStatusBadges" class="d-inline-flex flex-wrap align-items-center gap-1"></span>
 </div>
 <div class="d-flex flex-wrap align-items-center gap-2">
 <select id="rwQueueSortMode" class="form-select form-select-sm w-auto fw-semibold" onchange="setRewindQueueSortMode_(this.value)" title="รูปแบบการจัดเรียงการ์ดคิว">
@@ -2411,7 +2411,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
 <input type="text" id="rwQueueSearch" class="form-control" placeholder="ค้นหา JOB / ลูกค้า / สเปก..." oninput="renderRewindActiveQueueStrip_()" onkeydown="if(event.key==='Enter'){event.preventDefault();const v=this.value.trim();if(v){openRewindWorkModalByBarcode_(v);}}">
 </div>
-<button type="button" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onclick="openShiftScrapSummaryModal()"><i class="bi bi-clipboard-data me-1"></i>สรุป Scrap ประจำกะ</button>
+<button type="button" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onclick="openShiftScrapSummaryModal()"><i class="bi bi-moon-stars-fill me-1"></i>ปิดกะ &amp; สรุป Scrap</button>
 <button type="button" class="btn btn-outline-primary btn-sm" onclick="loadRewindViewBundle(1)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรชคิว</button>
 </div>
 </div>
@@ -2651,7 +2651,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </table>
 </div>
 <div class="text-end">
-<button type="button" id="btnCreateTrf" class="btn btn-success btn-sm px-4 fw-semibold" onclick="submitTransfer()"><i class="bi bi-file-earmark-plus me-1"></i> สร้างใบส่งมอบเข้าคลัง</button>
+<button type="button" id="btnCreateTrf" class="btn btn-success btn-sm px-4 fw-semibold" onclick="submitTransfer()"><i class="bi bi-check2-circle me-1"></i> สร้างใบส่งมอบ &amp; ยืนยันส่งเข้าคลัง IMS</button>
 </div>
 </div>
 <div id="trfTabPaneHistory" class="card-jsv p-3 d-none">
@@ -4821,6 +4821,7 @@ mixSel.innerHTML = '<option value="">-- ไม่ระบุ --</option>' + res
 }
 if (typeof renderRewindWorkerChips_ === 'function') renderRewindWorkerChips_();
 if (typeof renderRewindActiveQueueStrip_ === 'function') renderRewindActiveQueueStrip_();
+if (res && res.todayShiftStatuses && typeof renderTodayShiftStatusBadges_ === 'function') renderTodayShiftStatusBadges_(res.todayShiftStatuses);
 if (res && res.rewind) applyRewindLotsResponse_(res.rewind);
 markViewLoaded_('rewind');
 _VIEW_DATA_CACHE['rewind'] = { ver: _LAST_DATA_VERSION || 'init', at: Date.now() };
@@ -8499,13 +8500,15 @@ if (titleEl) titleEl.innerHTML = `<i class="bi bi-file-earmark-text me-1 text-pr
 const bodyEl = document.getElementById('readySoModalBody');
 if (bodyEl) bodyEl.innerHTML = buildReadOnlySoDetailHtml_(row);
 const btnOpen = document.getElementById('btnReadySoOpenJob');
+const canOpenJob = CURRENT_USER && ['ADMIN', 'EXECUTIVE', 'PLANNER', 'PROD_MGR'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase());
 if (btnOpen) {
-btnOpen.onclick = function() {
+btnOpen.classList.toggle('d-none', !canOpenJob);
+btnOpen.onclick = canOpenJob ? function() {
 const mEl = document.getElementById('modalReadySoDetail');
 const inst = mEl ? bootstrap.Modal.getInstance(mEl) : null;
 if (inst) inst.hide();
 setTimeout(() => openCreateJobForSoItem(row.soItemId), 160);
-};
+} : null;
 }
 const modalEl = document.getElementById('modalReadySoDetail');
 if (modalEl && modalEl.parentNode !== document.body) document.body.appendChild(modalEl);
@@ -8553,7 +8556,7 @@ ${x.productionNote ? `<div class="small text-warning-emphasis">${esc(String(x.pr
 <td class="text-end font-monospace tabular-nums">${Number(x.netFilmWeightKg || 0).toFixed(3)}</td>
 <td class="text-end text-nowrap" onclick="event.stopPropagation()">
 <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 me-1" onclick="openReadySoDetailModal('${esc(x.soItemId)}')" title="ดูรายละเอียด SO"><i class="bi bi-eye"></i></button>
-<button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-semibold" onclick="openCreateJobForSoItem('${esc(x.soItemId)}')"><i class="bi bi-plus-circle me-1"></i>เปิด JOB</button>
+${CURRENT_USER && ['ADMIN', 'EXECUTIVE', 'PLANNER', 'PROD_MGR'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase()) ? `<button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-semibold" onclick="openCreateJobForSoItem('${esc(x.soItemId)}')"><i class="bi bi-plus-circle me-1"></i>เปิด JOB</button>` : '<span class="badge bg-light text-muted border">อ่านอย่างเดียว</span>'}
 </td>
 </tr>`;
 }).join('') || '<tr><td colspan="8" class="text-center text-muted py-4">ไม่มีรายการ SO รอเปิด JOB</td></tr>';
@@ -10208,39 +10211,83 @@ Swal.fire('ไม่สามารถเปิดหน้าต่างรั
 }
 }
 
-async function openShiftScrapSummaryModal() {
+function renderTodayShiftStatusBadges_(stObj) {
+const el = document.getElementById('rwShiftStatusBadges');
+if (!el || !stObj) return;
+const fmtT = (iso) => {
+  const s = String(iso || '');
+  const m = s.match(/T(\d{2}:\d{2})/);
+  return m ? m[1] : '';
+};
+const a = stObj['SHIFT-A'] || {};
+const b = stObj['SHIFT-B'] || {};
+const pillA = a.closed
+  ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-A')" title="ปิดโดย ${esc(a.closedBy || '-')}">✅ กะเช้าปิดแล้ว${fmtT(a.closedAt) ? (' (' + fmtT(a.closedAt) + ')') : ''}</span>`
+  : `<span class="badge bg-light text-secondary border" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-A')">⏳ กะเช้ายังไม่ปิด</span>`;
+const pillB = b.closed
+  ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-B')" title="ปิดโดย ${esc(b.closedBy || '-')}">✅ กะดึกปิดแล้ว${fmtT(b.closedAt) ? (' (' + fmtT(b.closedAt) + ')') : ''}</span>`
+  : `<span class="badge bg-light text-secondary border" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-B')">⏳ กะดึกยังไม่ปิด</span>`;
+el.innerHTML = pillA + pillB;
+}
+
+async function openShiftScrapSummaryModal(defaultShift) {
+const initShift = defaultShift || (new Date().getHours() >= 19 || new Date().getHours() < 7 ? 'SHIFT-B' : 'SHIFT-A');
+window._loadShiftClosingPreview_ = async () => {
+  const box = document.getElementById('ssLiveSummaryBox');
+  if (!box) return;
+  const dt = (document.getElementById('ssDate') || {}).value || todayStr();
+  const sh = (document.getElementById('ssShift') || {}).value || 'SHIFT-A';
+  box.innerHTML = '<div class="text-muted small py-1"><span class="spinner-border spinner-border-sm me-1"></span>กำลังดึงสรุปผลผลิตประจำกะ...</div>';
+  try {
+    const s = await callApi('getShiftClosingSummary', { recordDate: dt, shiftCode: sh });
+    const shState = (s && s.todayShiftStatuses && s.todayShiftStatuses[sh]) || {};
+    const closedTag = shState.closed ? `<span class="badge bg-success ms-1">เคยปิดกะนี้แล้วโดย ${esc(shState.closedBy || '-')}</span>` : '<span class="badge bg-warning text-dark ms-1">ยังไม่ปิดกะนี้</span>';
+    const pendHtml = Number(s.pendingTransferLotsCount || 0) > 0
+      ? `<div class="mt-1 text-danger fw-semibold"><i class="bi bi-truck me-1"></i>ค้างรอส่งมอบคลัง WH-03: ${Number(s.pendingTransferLotsCount).toLocaleString('th-TH')} LOT (${Number(s.pendingTransferRolls || 0).toLocaleString('th-TH')} ม้วน)</div>`
+      : `<div class="mt-1 text-success fw-semibold"><i class="bi bi-check2-circle me-1"></i>ไม่มี FG LOT ค้างรอส่งคลัง WH-03</div>`;
+    box.innerHTML = `
+      <div class="d-flex justify-content-between align-items-center mb-1"><strong class="text-primary">สรุปยอดผลิตในกะ (${sh === 'SHIFT-B' ? 'กะดึก' : 'กะเช้า'})</strong>${closedTag}</div>
+      <div class="row g-1 text-center">
+        <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">เป่าจัมโบ้</div><div class="fw-bold text-dark">${Number(s.jumboRolls || 0)} ม้วน · ${Number(s.jumboKg || 0).toFixed(1)} กก.</div></div></div>
+        <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">กรอ/เป่าจบ FG</div><div class="fw-bold text-success">${Number(s.fgGoodRolls || 0)} ม้วน · ${Number(s.fgWeightKg || 0).toFixed(1)} กก.</div></div></div>
+        <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">Scrap หน้าเครื่อง</div><div class="fw-bold text-danger">${Number(s.fgInlineScrapKg || 0).toFixed(2)} กก. · ตกเกรด ${Number(s.fgInlineOffRolls || 0)}</div></div></div>
+      </div>
+      ${pendHtml}`;
+  } catch (err) {
+    box.innerHTML = `<div class="text-danger small">ไม่สามารถดึงสรุปกะได้: ${esc((err && err.message) || '')}</div>`;
+  }
+};
+
 const r = await Swal.fire({
-title: '<i class="bi bi-clipboard-data text-warning me-1"></i> สรุปยอด Scrap / ม้วนตกเกรดประจำกะ',
-width: 600,
+title: '<i class="bi bi-moon-stars-fill text-warning me-1"></i> ปิดกะ & สรุปยอด Scrap ประจำกะ',
+width: 650,
 html: `<div class="text-start small row g-2">
-<div class="col-12 p-2 rounded bg-warning bg-opacity-10 border border-warning-subtle text-dark">ใช้สำหรับหัวหน้ากะชั่งรวมถุงเศษ (Scrap) และนับม้วนตกเกรดตอนจบกะ กรณีพนักงานหน้าเครื่องไม่ได้แยกชั่งทีละม้วน — ระบบจะส่งยอดเชื่อมเข้าสมดุลมวลสารและระบบต้นทุนอัตโนมัติ</div>
-<div class="col-6"><label class="form-label fw-bold mb-1">วันที่ผลิต *</label><input type="date" id="ssDate" class="form-control form-control-sm" value="${todayStr()}"></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">กะผลิต *</label><select id="ssShift" class="form-select form-select-sm"><option value="SHIFT-A">กะเช้า (SHIFT-A)</option><option value="SHIFT-B">กะดึก (SHIFT-B)</option></select></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">เครื่องจักร / แผนก</label><input type="text" id="ssMachine" class="form-control form-control-sm" value="ALL" placeholder="เช่น SLIT-1, RW-1 หรือ ALL"></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">อ้างอิงเลข JOB (ถ้ามี)</label><input type="text" id="ssJobNo" class="form-control form-control-sm" placeholder="เช่น JOB-202612-0001"></div>
-<div class="col-4"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap รวม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
-<div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">ม้วนตกเกรด (ม้วน)</label><input type="number" min="0" id="ssOffRolls" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-12 p-2 rounded bg-info bg-opacity-10 border border-info-subtle text-dark" style="font-size:12px;"><i class="bi bi-info-circle-fill text-info me-1"></i><strong>ปิดกะแบบไม่หยุดไลน์:</strong> กะถัดไปเดินเครื่องและลงยอดต่อได้ทันที — ระบบจะส่งรายงานสรุปเข้า Telegram กลุ่มผลิตอัตโนมัติ (ส่วนเม็ดบดค่อยไปรับเข้าเมื่อบดเศษเสร็จตามเดิม)</div>
+<div class="col-6"><label class="form-label fw-bold mb-1">วันที่ผลิต *</label><input type="date" id="ssDate" class="form-control form-control-sm" value="${todayStr()}" onchange="window._loadShiftClosingPreview_()"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">กะที่ปิด *</label><select id="ssShift" class="form-select form-select-sm" onchange="window._loadShiftClosingPreview_()"><option value="SHIFT-A" ${initShift === 'SHIFT-A' ? 'selected' : ''}>กะเช้า (SHIFT-A)</option><option value="SHIFT-B" ${initShift === 'SHIFT-B' ? 'selected' : ''}>กะดึก (SHIFT-B)</option></select></div>
+<div class="col-12"><div id="ssLiveSummaryBox" class="p-2 rounded bg-light border"></div></div>
+<div class="col-4"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap ชั่งรวมเพิ่ม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">ม้วนตกเกรดเพิ่ม (ม้วน)</label><input type="number" min="0" id="ssOffRolls" class="form-control form-control-sm text-end fw-bold" value="0"></div>
 <div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">นน.ม้วนตกเกรด (กก.)</label><input type="number" step="0.01" min="0" id="ssOffKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">การจัดการต่อ (Disposition)</label><select id="ssDisp" class="form-select form-select-sm"><option value="REGRIND">ส่งเข้าเครื่องบดเป็นเม็ดบด (Regrind)</option><option value="SELL_SCRAP">แยกขายเศษ Scrap</option><option value="DOWNGRADE_SALE">ขายม้วนตกเกรดราคาพิเศษ</option></select></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">หมายเหตุ</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น เศษขอบตัด + หัวท้ายจัมโบ้"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">การจัดการเศษ (Disposition)</label><select id="ssDisp" class="form-select form-select-sm"><option value="REGRIND">รอส่งบดเป็นเม็ดบด (Regrind)</option><option value="SELL_SCRAP">แยกขายเศษ Scrap</option><option value="DOWNGRADE_SALE">ขายม้วนตกเกรดราคาพิเศษ</option></select></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">เครื่องจักร / อ้างอิง (ถ้ามี)</label><input type="text" id="ssMachine" class="form-control form-control-sm" value="ALL" placeholder="เช่น ALL หรือ SLIT-1"></div>
+<div class="col-12"><label class="form-label fw-bold mb-1">หมายเหตุส่งมอบให้กะถัดไป</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น ฝากต่อ JOB-xxxx / เปลี่ยนมีดสลิตแล้ว / ถุงเศษวางหน้าเครื่องบด"></div>
 </div>`,
+didOpen: () => { window._loadShiftClosingPreview_(); },
 showCancelButton: true,
-confirmButtonText: 'บันทึกยอด Scrap ประจำกะ',
+confirmButtonText: '<i class="bi bi-check2-circle me-1"></i>ยืนยันปิดกะ & ส่งสรุป',
 confirmButtonColor: '#D97706',
 cancelButtonText: 'ยกเลิก',
 preConfirm: () => {
-const scrapKg = Number((document.getElementById('ssScrapKg') || {}).value || 0);
-const offSpecRolls = Number((document.getElementById('ssOffRolls') || {}).value || 0);
-const offSpecKg = Number((document.getElementById('ssOffKg') || {}).value || 0);
-if (scrapKg <= 0 && offSpecRolls <= 0 && offSpecKg <= 0) {
-Swal.showValidationMessage('กรุณากรอกน้ำหนักเศษ Scrap หรือม้วนตกเกรดอย่างน้อย 1 ช่อง');
-return false;
-}
+const scrapKg = Math.max(0, Number((document.getElementById('ssScrapKg') || {}).value || 0));
+const offSpecRolls = Math.max(0, Number((document.getElementById('ssOffRolls') || {}).value || 0));
+const offSpecKg = Math.max(0, Number((document.getElementById('ssOffKg') || {}).value || 0));
 return {
+isShiftClose: true,
 recordDate: (document.getElementById('ssDate') || {}).value || todayStr(),
 shiftCode: (document.getElementById('ssShift') || {}).value || 'SHIFT-A',
 machineCode: String((document.getElementById('ssMachine') || {}).value || 'ALL').trim(),
-jobNo: String((document.getElementById('ssJobNo') || {}).value || '').trim(),
+jobNo: '',
 scrapKg, offSpecRolls, offSpecKg,
 disposition: (document.getElementById('ssDisp') || {}).value || 'REGRIND',
 remark: String((document.getElementById('ssRemark') || {}).value || '').trim()
@@ -10248,13 +10295,41 @@ remark: String((document.getElementById('ssRemark') || {}).value || '').trim()
 }
 });
 if (!r.isConfirmed || !r.value) return;
-await JSV_ASYNC_SAVE.run({
-key: 'recordShiftScrapSummary',
-action: 'recordShiftScrapSummary',
-payload: r.value,
-successTitle: 'บันทึกยอด Scrap / ตกเกรดประจำกะเรียบร้อย',
-successText: (d) => `รวมน้ำหนักของเสีย ${Number(d.totalWeightKg || 0).toFixed(2)} กก. เชื่อมเข้าสมดุลมวลสารและระบบต้นทุนแล้ว`
+try {
+const d = await callApi('recordShiftScrapSummary', r.value);
+const sum = (d && d.shiftSummary) || {};
+if (sum.todayShiftStatuses) renderTodayShiftStatusBadges_(sum.todayShiftStatuses);
+const shLbl = r.value.shiftCode === 'SHIFT-B' ? 'กะดึก (SHIFT-B)' : 'กะเช้า (SHIFT-A)';
+const pendLots = Number(sum.pendingTransferLotsCount || 0);
+const pendRolls = Number(sum.pendingTransferRolls || 0);
+const doneAsk = await Swal.fire({
+icon: 'success',
+title: '✅ ปิดกะเรียบร้อยแล้ว',
+width: 560,
+html: `<div class="text-start small">
+<div class="p-2 rounded bg-success bg-opacity-10 border border-success-subtle mb-2">
+  <div class="fw-bold text-success">${esc(shLbl)} · วันที่ ${esc(r.value.recordDate)}</div>
+  <div class="text-muted">ปิดโดย: <strong>${esc((d && d.closedBy) || '-')}</strong></div>
+</div>
+<div class="vstack gap-1 mb-2">
+  <div>🌀 <strong>เป่าจัมโบ้ในกะ:</strong> ${Number(sum.jumboRolls || 0)} ม้วน (${Number(sum.jumboKg || 0).toFixed(1)} กก.)</div>
+  <div>🎞️ <strong>กรอ/เป่าจบ FG ในกะ:</strong> ${Number(sum.fgGoodRolls || 0)} ม้วน (${Number(sum.fgWeightKg || 0).toFixed(1)} กก.)</div>
+  <div>♻️ <strong>Scrap / ตกเกรดที่บันทึกปิดกะ:</strong> ${Number(d.scrapKg || 0).toFixed(2)} กก. · ตกเกรด ${Number(d.offSpecRolls || 0)} ม้วน (${Number(d.offSpecKg || 0).toFixed(2)} กก.)</div>
+  <div>${d && d.telegramSent ? '📩 <strong class="text-primary">ส่งรายงานสรุปเข้า Telegram กลุ่มผลิตแล้ว</strong>' : '📋 <strong>บันทึกเข้าสมดุลมวลสารและระบบต้นทุนเรียบร้อย</strong>'}</div>
+</div>
+${pendLots > 0 ? `<div class="alert alert-warning py-2 px-3 mb-0 small fw-semibold"><i class="bi bi-truck me-1"></i>ยังมี FG LOT ค้างรอส่งมอบเข้าคลัง WH-03 อยู่ <strong>${pendLots} LOT (${pendRolls.toLocaleString('th-TH')} ม้วน)</strong></div>` : '<div class="alert alert-success py-2 px-3 mb-0 small"><i class="bi bi-check2-circle me-1"></i>ไม่มี FG LOT ค้างรอส่งคลัง WH-03</div>'}
+</div>`,
+showCancelButton: pendLots > 0,
+confirmButtonText: pendLots > 0 ? `<i class="bi bi-truck me-1"></i>ไปส่งมอบเข้าคลัง WH-03 (${pendLots} LOT)` : 'เรียบร้อย / ปิดหน้าต่าง',
+confirmButtonColor: pendLots > 0 ? '#059669' : '#2563EB',
+cancelButtonText: 'ปิดหน้าต่าง'
 });
+if (pendLots > 0 && doneAsk.isConfirmed) {
+  switchView('transfer');
+}
+} catch (err) {
+Swal.fire('ไม่สามารถปิดกะได้', (err && err.message) || String(err), 'error');
+}
 }
 
 window._rwExtraJumbos = [];
@@ -10697,12 +10772,29 @@ const qty = Number(document.querySelector(`.trf-qty[data-id="${id}"]`).value || 
 if (qty > 0) lines.push({ finishedLotId: id, qty });
 });
 if (lines.length === 0) return Swal.fire('เลือกรายการ', 'กรุณาเลือกอย่างน้อย 1 LOT ที่ต้องการส่งมอบ', 'warning');
+const totRolls = lines.reduce((s, l) => s + Number(l.qty || 0), 0);
+const ask = await Swal.fire({
+icon: 'question',
+title: 'ยืนยันสร้างใบส่งมอบ & ส่งเข้าคลัง WH-03?',
+html: `<div class="small">จำนวนที่เลือก <strong>${lines.length} LOT</strong> รวมทั้งหมด <strong class="text-success fs-5">${totRolls.toLocaleString('th-TH')} ม้วน</strong><br><span class="text-muted">ระบบจะสร้างใบส่งมอบและส่งยอดเข้าคลัง WH-03 ทันที (รอคลังตรวจรับ)</span></div>`,
+showCancelButton: true,
+confirmButtonColor: '#059669',
+confirmButtonText: '<i class="bi bi-truck me-1"></i>ยืนยันส่งเข้าคลัง IMS ทันที',
+cancelButtonText: 'ยกเลิก'
+});
+if (!ask.isConfirmed) return;
 await JSV_ASYNC_SAVE.run({
 key: 'createTransfer',
 action: 'createTransfer',
 btnId: 'btnCreateTrf',
-payload: { lines },
-successTitle: 'สร้างใบส่งมอบสำเร็จ',
+payload: { lines, autoConfirm: true },
+successTitle: 'สร้างใบส่งมอบ & ส่งเข้าคลัง WH-03 สำเร็จ',
+successText: (res) => {
+  const trfNo = (res && res.transferNo) ? res.transferNo : '';
+  const st = res && res.dispatchResult && res.dispatchResult.status;
+  if (res && res.autoConfirmed) return `${trfNo} · ${st === 'SENT' ? 'ส่งถึงคลัง WH-03 แล้ว (รอคลังตรวจรับ)' : 'ส่งเข้าคิว IMS แล้ว'}`;
+  return `${trfNo} · สร้างใบส่งมอบเรียบร้อย`;
+},
 getDocNo: (res) => (res && res.transferNo) || '',
 refresh: async () => { await Promise.all([loadAvailableLots(), loadTransfers(1)]); }
 });
@@ -11599,13 +11691,13 @@ const historyHtml = existingTags.length > 0
 
 const r = await Swal.fire({
 target: document.querySelector('.modal.show') || 'body',
-title: `ออกใบติดพาเลท & ส่งมอบคลัง (${esc(j.JOBNumber)})`,
+title: `ออกใบติดพาเลท A5 (${esc(j.JOBNumber)})`,
 width: 680,
 html: `<div class="text-start small row g-2">
 <div class="col-12 p-2 rounded bg-light border"><strong>${esc(formatSkuItemUI(j.Barcode, j.ItemCode))}</strong> — ${esc(j.ItemName || j.Specification || '')} | ลูกค้า: <strong>${esc(j.CustomerName || '-')}</strong> | เป้า JOB <strong>${targetQty.toLocaleString('th-TH')} ม้วน</strong> (${rpc} ม้วน/ลัง)</div>
 <div class="col-12 p-2 rounded ${issuedCount > 0 ? 'bg-primary bg-opacity-10 border border-primary' : 'bg-light border'} d-flex flex-wrap justify-content-between align-items-center gap-2" style="font-size:12.5px;">
 <span class="fw-bold ${issuedCount > 0 ? 'text-primary' : 'text-dark'}">${issuedCount > 0 ? `<i class="bi bi-lock-fill me-1"></i>พิมพ์เลท #1${issuedCount > 1 ? '–#' + issuedCount : ''} แล้ว (ล็อกแล้ว) · รอบนี้กำลังพิมพ์ <span class="badge bg-primary fs-6 align-middle ms-1">PALLET #${nextPalletNo}</span>` : `<i class="bi bi-printer me-1"></i>รอบนี้เริ่มพิมพ์ <span class="badge bg-primary align-middle ms-1">PALLET #1</span>`}</span>
-<span class="badge ${readyRollsTotal > 0 ? 'bg-success' : 'bg-warning text-dark'}">FG LOT พร้อมส่งคลัง IMS: ${readyRollsTotal.toLocaleString('th-TH')} ม้วน</span>
+<span class="badge bg-secondary-subtle text-dark border">พิมพ์ใบติดพาเลท A5 · ส่งคลังตอนปิดกะ</span>
 </div>
 <div class="col-12 px-2 py-1 rounded bg-light border d-flex flex-wrap justify-content-between align-items-center gap-1" style="font-size:11.5px;">
 <span>ออกแล้ว <strong>${issuedCount}</strong> เลท (${taggedRolls.toLocaleString('th-TH')} ม้วน) · ค้าง <strong>${remainJobRolls.toLocaleString('th-TH')}</strong> ม้วน${rememberedPerPallet > 0 ? ` · จำค่ามาตรฐาน <strong>${rememberedPerPallet} ม้วน/เลท</strong>` : ''}</span>
@@ -11629,21 +11721,12 @@ const c = Swal.getContainer();
 if (c) c.style.zIndex = '2050';
 window._updateMultiPalletPreviewText_();
 },
-showDenyButton: true,
+showDenyButton: false,
 showCancelButton: true,
-confirmButtonText: '<i class="bi bi-truck me-1"></i>พิมพ์พาเลท + ส่งมอบเข้าคลัง IMS',
-confirmButtonColor: '#059669',
-denyButtonText: '<i class="bi bi-printer-fill me-1"></i>พิมพ์ใบติดพาเลทอย่างเดียว',
-denyButtonColor: '#2563EB',
+confirmButtonText: '<i class="bi bi-printer-fill me-1"></i>พิมพ์ใบติดพาเลท A5',
+confirmButtonColor: '#2563EB',
 cancelButtonText: 'ปิด',
 preConfirm: () => ({
-sendToIms: true,
-totalRolls: Number(document.getElementById('mpTotalRolls').value || initRoundRolls),
-perPallet: Number(document.getElementById('mpPerPallet').value || defaultPerPallet),
-shiftCode: (document.getElementById('mpShift') || {}).value || 'SHIFT-A',
-specialNote: document.getElementById('mpSpecialNote').value.trim()
-}),
-preDeny: () => ({
 sendToIms: false,
 totalRolls: Number(document.getElementById('mpTotalRolls').value || initRoundRolls),
 perPallet: Number(document.getElementById('mpPerPallet').value || defaultPerPallet),
@@ -11651,7 +11734,7 @@ shiftCode: (document.getElementById('mpShift') || {}).value || 'SHIFT-A',
 specialNote: document.getElementById('mpSpecialNote').value.trim()
 })
 });
-if ((!r.isConfirmed && !r.isDenied) || !r.value) return;
+if (!r.isConfirmed || !r.value) return;
 
 const val = r.value;
 const { list: pallets, totalPlanned } = calcSequentialPallets(val.totalRolls, val.perPallet);
@@ -16194,7 +16277,7 @@ leftEl.innerHTML = readyList.map((x, idx) => {
       </div>
     </div>
     <div class="d-flex flex-column justify-content-center align-items-end gap-1 flex-shrink-0" onclick="event.stopPropagation()">
-      <button type="button" class="btn ${isHero ? 'btn-primary px-3 py-2 fw-bold shadow-sm' : 'btn-outline-primary btn-sm fw-semibold'}" onclick="openCreateJobForSoItem('${esc(x.soItemId)}')"><i class="bi bi-plus-circle-fill me-1"></i>เปิด JOB</button>
+      ${CURRENT_USER && ['ADMIN', 'EXECUTIVE', 'PLANNER', 'PROD_MGR'].includes(String(CURRENT_USER.RoleCode || '').toUpperCase()) ? `<button type="button" class="btn ${isHero ? 'btn-primary px-3 py-2 fw-bold shadow-sm' : 'btn-outline-primary btn-sm fw-semibold'}" onclick="openCreateJobForSoItem('${esc(x.soItemId)}')"><i class="bi bi-plus-circle-fill me-1"></i>เปิด JOB</button>` : `<button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" onclick="openReadySoDetailModal('${esc(x.soItemId)}')"><i class="bi bi-eye me-1"></i>ดูสเปก</button>`}
       <button type="button" class="btn btn-link btn-sm p-0 text-muted text-decoration-none sq-hide-tv" style="font-size:.74rem;" onclick="openReadySoDetailModal('${esc(x.soItemId)}')">ดูรายละเอียด</button>
     </div>
   </div>`;

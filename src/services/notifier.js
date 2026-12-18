@@ -702,6 +702,30 @@ function sendIncomingReceiptAlert(info = {}) {
   return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
 }
 
+async function sendShiftClosingAlert(info) {
+  if (!info) return { ok: false, skipped: true };
+  const shiftLbl = String(info.shiftCode || '') === 'SHIFT-B' ? 'กะดึก (SHIFT-B)' : 'กะเช้า (SHIFT-A)';
+  const dispMap = { REGRIND: 'รอส่งบดเป็นเม็ดบด (Regrind)', SELL_SCRAP: 'แยกขายเศษ Scrap', DOWNGRADE_SALE: 'ขายม้วนตกเกรดราคาพิเศษ' };
+  const dispTxt = dispMap[String(info.disposition || 'REGRIND')] || String(info.disposition || 'REGRIND');
+  const tgText = [
+    `🌙 <b>ปิดกะ &amp; สรุปผลผลิตประจำกะ</b>`,
+    `━━━━━━━━━━━━━━━━━━`,
+    `📅 <b>วันที่:</b> ${escHtml(info.recordDate || '-')} · <b>${escHtml(shiftLbl)}</b>`,
+    `🌀 <b>เป่าจัมโบ้:</b> ${fmtNum(info.jumboRolls)} ม้วน (${fmtNum(info.jumboKg)} กก.)`,
+    `🎞️ <b>กรอ/เป่าจบ FG:</b> ${fmtNum(info.fgGoodRolls)} ม้วน (${fmtNum(info.fgWeightKg)} กก.)`,
+    `♻️ <b>Scrap ปิดกะ:</b> ${fmtNum(info.scrapKg)} กก. · <b>ตกเกรด:</b> ${fmtNum(info.offSpecRolls)} ม้วน (${fmtNum(info.offSpecKg)} กก.)`,
+    `🔄 <b>การจัดการเศษ:</b> ${escHtml(dispTxt)}`,
+    Number(info.pendingTransferLotsCount || 0) > 0
+      ? `🚚 <b>ค้างรอส่งคลัง WH-03:</b> ${fmtNum(info.pendingTransferLotsCount)} LOT (${fmtNum(info.pendingTransferRolls)} ม้วน)`
+      : `✅ <b>ส่งคลัง WH-03:</b> ไม่มี LOT ค้าง`,
+    info.remark ? `💬 <b>ส่งมอบกะถัดไป:</b> ${escHtml(info.remark)}` : '',
+    `👤 <b>ปิดกะโดย:</b> ${escHtml(info.closedBy || '-')}`,
+    `\n<i>${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  return postTelegram(process.env.TG_PROD_TOKEN, process.env.TG_PROD_CHAT_ID, tgText);
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -714,5 +738,6 @@ module.exports = {
   sendStockCountSubmitted,
   sendImsAnomalyAndReorderDigest,
   sendPurchaseRequisitionAlert,
-  sendIncomingReceiptAlert
+  sendIncomingReceiptAlert,
+  sendShiftClosingAlert
 };

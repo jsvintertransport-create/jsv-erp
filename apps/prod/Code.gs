@@ -478,7 +478,8 @@ function apiCall(action, payload, sessionToken) {
             jobs: getProductionQueue_(user, { pageSize: 100 }),
             jumbos: getJumboRuns_({ pageSize: 100 }),
             rewind: getRewindAndLots_(payload || { page: 1, pageSize: 60 }),
-            mixings: mixRuns
+            mixings: mixRuns,
+            todayShiftStatuses: getTodayShiftClosingStatuses_()
           };
         });
         break;
@@ -493,6 +494,7 @@ function apiCall(action, payload, sessionToken) {
         break;
       case 'createJobFromSO':
         requirePermission_(user, 'PRODUCTION_JOB', 'CREATE');
+        requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PLANNER', 'PROD_MGR']);
         data = createJobFromSO_(user, payload || {}, requestId);
         break;
       case 'updateJobPlan':
@@ -566,6 +568,20 @@ function apiCall(action, payload, sessionToken) {
       case 'createTransfer':
         requirePermission_(user, 'TRANSFER', 'CREATE');
         data = createTransfer_(user, payload || {}, requestId);
+        if (payload && payload.autoConfirm === true && data && data.transferId) {
+          const canAutoSend = ['ADMIN', 'EXECUTIVE', 'PROD_SUP', 'PROD_MGR', 'OPERATOR'].includes(String((user && user.RoleCode) || '').toUpperCase());
+          if (canAutoSend) {
+            try {
+              const ap = approveAndQueueTransfer_(user, { transferId: data.transferId }, requestId);
+              data.autoConfirmed = true;
+              data.dispatchResult = ap && ap.dispatchResult;
+              data.status = (ap && ap.dispatchResult && ap.dispatchResult.status === 'SENT') ? 'Pending Receipt' : 'Queued';
+            } catch (autoErr) {
+              data.autoConfirmed = false;
+              data.autoConfirmError = autoErr && autoErr.message ? autoErr.message : String(autoErr);
+            }
+          }
+        }
         break;
       case 'approveTransfer':
         requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PROD_SUP', 'PROD_MGR']);
@@ -789,6 +805,10 @@ function apiCall(action, payload, sessionToken) {
       case 'issueJobPalletTags':
         requireRole_(user, ['ADMIN', 'EXECUTIVE', 'PLANNER', 'PROD_MGR', 'PROD_SUP', 'OPERATOR']);
         data = issueJobPalletTags_(user, payload || {}, requestId);
+        break;
+      case 'getShiftClosingSummary':
+        requirePermission_(user, 'REWIND', 'VIEW');
+        data = getShiftClosingSummary_(payload || {});
         break;
       case 'saveResinOpeningStock':
         requirePermission_(user, 'RESIN_MIXING', 'EDIT');
@@ -13429,15 +13449,103 @@ function recordRegrindReceipt_(user, payload, requestId) {
   }
 }
 
+function getTodayShiftClosingStatuses_(targetDate) {
+  const recDate = String(targetDate || todayStr_()).slice(0, 10);
+  const out = {
+    date: recDate,
+    'SHIFT-A': { closed: false, closedBy: '', closedAt: '', scrapKg: 0, offSpecRolls: 0 },
+    'SHIFT-B': { closed: false, closedBy: '', closedAt: '', scrapKg: 0, offSpecRolls: 0 }
+  };
+  try {
+    const rows = readSheetObjects_('QualityRecords');
+    rows.forEach(r => {
+      const d = String(r.RecordDate || '').slice(0, 10);
+      const rt = String(r.RecordType || '').toUpperCase();
+      if (d !== recDate) return;
+      if (rt !== 'SHIFT_CLOSING' && rt !== 'SHIFT_SCRAP_SUMMARY') return;
+      const sh = String(r.ShiftCode || 'SHIFT-A').toUpperCase();
+      if (!out[sh]) return;
+      out[sh] = {
+        closed: true,
+        closedBy: String(r.RecordedBy || ''),
+        closedAt: String(r.CreatedAt || ''),
+        scrapKg: Number((Number(out[sh].scrapKg || 0) + Number(r.ScrapKg || 0)).toFixed(2)),
+        offSpecRolls: Number(out[sh].offSpecRolls || 0) + Number(r.RollsQty || 0)
+      };
+    });
+  } catch (e) {}
+  return out;
+}
+
+function getShiftClosingSummary_(payload) {
+  const recDate = String((payload && payload.recordDate) || todayStr_()).slice(0, 10);
+  const shiftCode = String((payload && payload.shiftCode) || 'SHIFT-A').trim().toUpperCase();
+  const isSameShift_ = (val) => {
+    const s = String(val || '').trim().toUpperCase();
+    if (!s) return shiftCode === 'SHIFT-A';
+    if (s === shiftCode) return true;
+    if (shiftCode === 'SHIFT-A' && (s.indexOf('เช้า') >= 0 || s === 'A' || s === 'DAY')) return true;
+    if (shiftCode === 'SHIFT-B' && (s.indexOf('ดึก') >= 0 || s === 'B' || s === 'NIGHT')) return true;
+    return false;
+  };
+  let jumboRolls = 0, jumboKg = 0;
+  try {
+    readSheetObjects_('JumboProduction').forEach(j => {
+      if (String(j.Status || '').toUpperCase() === 'CANCELLED') return;
+      const d = String(j.ProductionDate || j.CreatedAt || '').slice(0, 10);
+      if (d === recDate && isSameShift_(j.Shift || j.ShiftCode)) {
+        jumboRolls += Math.max(1, Number(j.RollCount || 1));
+        jumboKg += Number(j.ActualWeightKg || j.WeightKG || j.InitialWeightKg || 0);
+      }
+    });
+  } catch (e) {}
+
+  let fgGoodRolls = 0, fgWeightKg = 0, fgInlineScrapKg = 0, fgInlineOffRolls = 0;
+  let pendingTransferLotsCount = 0, pendingTransferRolls = 0;
+  try {
+    readSheetObjects_('FinishedLots').forEach(l => {
+      const st = String(l.Status || '').toUpperCase();
+      if (['CANCELLED', 'CANCELED', 'REJECTED', 'VOID'].indexOf(st) >= 0) return;
+      const avail = Number(l.AvailableForTransferQty || 0);
+      if (avail > 0 && st === 'READY_FOR_TRANSFER') {
+        pendingTransferLotsCount++;
+        pendingTransferRolls += avail;
+      }
+      const d = String(l.ProductionDate || l.CreatedAt || '').slice(0, 10);
+      if (d === recDate && isSameShift_(l.Shift || l.ShiftCode)) {
+        fgGoodRolls += Number(l.GoodRolls || 0);
+        fgWeightKg += Number(l.WeightKG || 0);
+        fgInlineScrapKg += Number(l.ScrapWeightKg || 0);
+        fgInlineOffRolls += Number(l.OffGradeRolls || 0);
+      }
+    });
+  } catch (e) {}
+
+  return {
+    recordDate: recDate,
+    shiftCode: shiftCode,
+    jumboRolls: jumboRolls,
+    jumboKg: Number(jumboKg.toFixed(2)),
+    fgGoodRolls: fgGoodRolls,
+    fgWeightKg: Number(fgWeightKg.toFixed(2)),
+    fgInlineScrapKg: Number(fgInlineScrapKg.toFixed(2)),
+    fgInlineOffRolls: fgInlineOffRolls,
+    pendingTransferLotsCount: pendingTransferLotsCount,
+    pendingTransferRolls: pendingTransferRolls,
+    todayShiftStatuses: getTodayShiftClosingStatuses_(recDate)
+  };
+}
+
 function recordShiftScrapSummary_(user, payload, requestId) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    const isShiftClose = payload.isShiftClose === true;
     const scrapKg = Math.max(0, Number(payload.scrapKg || 0));
     const offSpecRolls = Math.max(0, Math.round(Number(payload.offSpecRolls || 0)));
     const offSpecKg = Math.max(0, Number(payload.offSpecKg || 0));
     const totalWeightKg = Number((scrapKg + offSpecKg).toFixed(2));
-    if (totalWeightKg <= 0 && offSpecRolls <= 0) {
+    if (!isShiftClose && totalWeightKg <= 0 && offSpecRolls <= 0) {
       throwAppError_('INVALID_INPUT', 'กรุณาระบุน้ำหนักเศษ Scrap หรือจำนวน/น้ำหนักม้วนตกเกรดอย่างน้อย 1 รายการ');
     }
     const ss = getDb_();
@@ -13453,7 +13561,9 @@ function recordShiftScrapSummary_(user, payload, requestId) {
     const machineCode = String(payload.machineCode || 'ALL').trim();
     const jobNo = String(payload.jobNo || '').trim();
     const disp = String(payload.disposition || 'REGRIND').trim();
-    const remark = String(payload.remark || '').trim() || ('สรุปยอดประจำกะ ' + shiftCode + ': เศษ Scrap ' + scrapKg.toFixed(2) + ' กก. / ม้วนตกเกรด ' + offSpecRolls + ' ม้วน (' + offSpecKg.toFixed(2) + ' กก.)');
+    const userRemark = String(payload.remark || '').trim();
+    const remark = userRemark || ((isShiftClose ? 'ปิดกะ ' : 'สรุปยอดประจำกะ ') + shiftCode + ': เศษ Scrap ' + scrapKg.toFixed(2) + ' กก. / ม้วนตกเกรด ' + offSpecRolls + ' ม้วน (' + offSpecKg.toFixed(2) + ' กก.)');
+    const closedByName = user.FullName || user.Username;
     appendRowObject_('QualityRecords', {
       QualityID: qId,
       RecordDate: recDate,
@@ -13462,21 +13572,60 @@ function recordShiftScrapSummary_(user, payload, requestId) {
       JobID: String(payload.jobId || '').trim(),
       JobNo: jobNo,
       LOTNo: '',
-      RecordType: 'SHIFT_SCRAP_SUMMARY',
-      DefectCategory: String(payload.defectCategory || 'สรุปเศษ/ตกเกรดประจำกะ').trim(),
+      RecordType: isShiftClose ? 'SHIFT_CLOSING' : 'SHIFT_SCRAP_SUMMARY',
+      DefectCategory: String(payload.defectCategory || (isShiftClose ? 'ปิดกะ & สรุปเศษ/ตกเกรดประจำกะ' : 'สรุปเศษ/ตกเกรดประจำกะ')).trim(),
       RollsQty: offSpecRolls,
       WeightKg: totalWeightKg,
       ScrapKg: Number(scrapKg.toFixed(2)),
       OffSpecKg: Number(offSpecKg.toFixed(2)),
       Disposition: disp,
       Remark: remark,
-      RecordedBy: user.FullName || user.Username,
+      RecordedBy: closedByName,
       CreatedAt: now
     });
     invalidateSheetCache_('QualityRecords');
     invalidateProdCacheVersion_();
-    writeAudit_(user.Username, user.RoleCode, 'QUALITY', 'SHIFT_SCRAP_SUMMARY', 'QualityRecords', qId, '', remark);
-    return { qualityId: qId, totalWeightKg: totalWeightKg, scrapKg: scrapKg, offSpecRolls: offSpecRolls, offSpecKg: offSpecKg };
+    writeAudit_(user.Username, user.RoleCode, 'QUALITY', isShiftClose ? 'SHIFT_CLOSING' : 'SHIFT_SCRAP_SUMMARY', 'QualityRecords', qId, '', remark);
+
+    const summary = getShiftClosingSummary_({ recordDate: recDate, shiftCode: shiftCode });
+    let telegramSent = false;
+    if (isShiftClose && typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendShiftClosingAlert === 'function') {
+      try {
+        JSV_NOTIFY.sendShiftClosingAlert({
+          recordDate: recDate,
+          shiftCode: shiftCode,
+          jumboRolls: summary.jumboRolls,
+          jumboKg: summary.jumboKg,
+          fgGoodRolls: summary.fgGoodRolls,
+          fgWeightKg: summary.fgWeightKg,
+          scrapKg: Number((scrapKg + summary.fgInlineScrapKg).toFixed(2)),
+          offSpecRolls: offSpecRolls + summary.fgInlineOffRolls,
+          offSpecKg: Number(offSpecKg.toFixed(2)),
+          disposition: disp,
+          pendingTransferLotsCount: summary.pendingTransferLotsCount,
+          pendingTransferRolls: summary.pendingTransferRolls,
+          remark: userRemark,
+          closedBy: closedByName
+        });
+        telegramSent = true;
+      } catch (tgErr) {}
+    }
+
+    return {
+      qualityId: qId,
+      isShiftClose: isShiftClose,
+      recordDate: recDate,
+      shiftCode: shiftCode,
+      totalWeightKg: totalWeightKg,
+      scrapKg: scrapKg,
+      offSpecRolls: offSpecRolls,
+      offSpecKg: offSpecKg,
+      disposition: disp,
+      closedBy: closedByName,
+      closedAt: now,
+      telegramSent: telegramSent,
+      shiftSummary: summary
+    };
   } finally {
     lock.releaseLock();
   }
@@ -15286,6 +15435,20 @@ function computeArCashflowCore_(user, params) {
   let dueNext7DaysAmount = 0;
   let dueNext30DaysAmount = 0;
   let openInvoiceCount = 0;
+  let excludedBadCreditAmount = 0;
+  let excludedBadCreditInvoiceCount = 0;
+
+  const isBadCreditCustomer_ = function(c) {
+    if (!c) return false;
+    const ct = String(c.CustomerType || '');
+    const st = String(c.Status || '');
+    const cs = String(c.CreditStatus || '');
+    const nt = String(c.Notes || c.BillingPaymentNote || '');
+    if (/ประวัติเสีย|ไม่ชำระ|เครดิตเสีย|หนี้สูญ|หนี้เสีย|งดขาย|BAD_DEBT|BLACKLIST|BLOCKED/i.test(ct + ' ' + st + ' ' + cs)) return true;
+    if (/เครดิตเสีย|หนี้สูญ|หนี้เสีย|ฟ้องร้อง/i.test(nt)) return true;
+    if (c.IsInactive === true || String(c.IsInactive || '').toLowerCase() === 'true') return true;
+    return false;
+  };
 
   const custAgg = {};
 
@@ -15329,32 +15492,38 @@ function computeArCashflowCore_(user, params) {
     if (daysOverdue > 0) overdueAmount += bal;
     if (daysOverdue > 15) overdueOver15Amount += bal;
 
-    // Cashflow forecast: overdue invoices that haven't been paid yet are expected in Week 0 if expectedPay <= today+6
-    const effectiveDays = Math.max(0, daysUntilExpectedPay);
-    if (effectiveDays <= 6) dueNext7DaysAmount += bal;
-    if (effectiveDays <= 29) dueNext30DaysAmount += bal;
-    const wkIdx = Math.floor(effectiveDays / 7);
-    if (wkIdx >= 0 && wkIdx < 6) {
-      const refSoRaw = String(inv.ReferenceSO || inv.SONumber || '').trim();
-      const matchedPo = refSoRaw ? (soPoByNum[refSoRaw.toUpperCase()] || '') : '';
-      const refPo = matchedPo || String(inv.CustomerPO || '').trim() || refSoRaw;
-      weeks[wkIdx].invoiceCount++;
-      weeks[wkIdx].expectedAmount += bal;
-      weeks[wkIdx].invoices.push({
-        invoiceNo: String(inv.InvoiceNo || '').trim(),
-        customerId: cust ? cust.CustomerID : '',
-        expressCode: (cust && (cust.ExpressCode || cust.CustomerCode)) || ec || '-',
-        customerName: (cust && cust.CustomerName) || inv.CustomerName || '-',
-        salesOwner: (cust && (cust.AssignedSalesUsername || cust.SalesOwner || cust.SalesCode)) || '-',
-        invoiceDate: String(inv.InvoiceDate || '').slice(0, 10),
-        dueDate: fmtIsoDateLocal_(rawDue),
-        expectedPayDate: expectedPayIso,
-        paySource: resolvedPay.source || 'DUE_DATE',
-        referencePO: refPo,
-        balanceAmount: Number(bal.toFixed(2)),
-        daysOverdue: Math.max(0, daysOverdue),
-        hasPendingClaim: Boolean(invClaim)
-      });
+    // Cashflow forecast: exclude bad-credit / severely overdue (>180d unconfirmed) invoices from 6-week expected cashflow
+    const isBadCreditInv = (isBadCreditCustomer_(cust) || (daysOverdue > 180 && resolvedPay.source !== 'CONFIRMED'));
+    if (isBadCreditInv) {
+      excludedBadCreditAmount += bal;
+      excludedBadCreditInvoiceCount++;
+    } else {
+      const effectiveDays = Math.max(0, daysUntilExpectedPay);
+      if (effectiveDays <= 6) dueNext7DaysAmount += bal;
+      if (effectiveDays <= 29) dueNext30DaysAmount += bal;
+      const wkIdx = Math.floor(effectiveDays / 7);
+      if (wkIdx >= 0 && wkIdx < 6) {
+        const refSoRaw = String(inv.ReferenceSO || inv.SONumber || '').trim();
+        const matchedPo = refSoRaw ? (soPoByNum[refSoRaw.toUpperCase()] || '') : '';
+        const refPo = matchedPo || String(inv.CustomerPO || '').trim() || refSoRaw;
+        weeks[wkIdx].invoiceCount++;
+        weeks[wkIdx].expectedAmount += bal;
+        weeks[wkIdx].invoices.push({
+          invoiceNo: String(inv.InvoiceNo || '').trim(),
+          customerId: cust ? cust.CustomerID : '',
+          expressCode: (cust && (cust.ExpressCode || cust.CustomerCode)) || ec || '-',
+          customerName: (cust && cust.CustomerName) || inv.CustomerName || '-',
+          salesOwner: (cust && (cust.AssignedSalesUsername || cust.SalesOwner || cust.SalesCode)) || '-',
+          invoiceDate: String(inv.InvoiceDate || '').slice(0, 10),
+          dueDate: fmtIsoDateLocal_(rawDue),
+          expectedPayDate: expectedPayIso,
+          paySource: resolvedPay.source || 'DUE_DATE',
+          referencePO: refPo,
+          balanceAmount: Number(bal.toFixed(2)),
+          daysOverdue: Math.max(0, daysOverdue),
+          hasPendingClaim: Boolean(invClaim)
+        });
+      }
     }
 
     if (!custAgg[cid]) {
