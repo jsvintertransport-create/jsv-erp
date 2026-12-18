@@ -8876,7 +8876,7 @@ return `<tr class="clickable-row" data-status="${esc(j.JobStatus || 'Planned')}"
 <td class="text-nowrap">
 ${j.JobStatus !== 'Closed' && ['ADMIN','EXECUTIVE','PROD_MGR','PROD_SUP','OPERATOR'].includes(String((CURRENT_USER && CURRENT_USER.RoleCode) || '').toUpperCase()) ? `<button class="btn btn-primary btn-sm py-0 fw-semibold" onclick="event.stopPropagation();jumpToRewindForJob('${esc(j.JobID)}','${esc(j.JOBNumber)}')"><i class="bi bi-play-fill"></i>ลงยอด/LOT</button>` : ''}
 <button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation();printJobDoc('${esc(j.JobID)}','JOB')">พิมพ์ JOB</button>
-<button class="btn btn-outline-primary btn-sm py-0" onclick="event.stopPropagation();printJobDoc('${esc(j.JobID)}','LABEL')">LABEL</button>
+<button class="btn btn-outline-primary btn-sm py-0" onclick="event.stopPropagation();printJobDoc('${esc(j.JobID)}','PALLET')">ใบพาเลท</button>
 ${j.JobStatus !== 'Closed' ? `<button class="btn btn-outline-warning btn-sm py-0" onclick="event.stopPropagation();editJobPlan('${esc(j.JobID)}','${esc(j.JOBNumber)}')">ปรับแผน</button>` : ''}
 ${j.JobStatus !== 'Closed' && ['ADMIN','PROD_SUP','PROD_MGR'].includes(CURRENT_USER.RoleCode) ? `<button class="btn btn-outline-danger btn-sm py-0" onclick="event.stopPropagation();doCloseJob('${esc(j.JobID)}','${esc(j.JOBNumber)}')">ปิด JOB</button>` : ''}
 ${j.JobStatus === 'Closed' && ['ADMIN','PROD_SUP','PROD_MGR'].includes(CURRENT_USER.RoleCode) ? `<button class="btn btn-outline-info btn-sm py-0" onclick="event.stopPropagation();doReopenJob('${esc(j.JobID)}','${esc(j.JOBNumber)}')">ขอเปิดใหม่</button>` : ''}
@@ -11623,11 +11623,15 @@ ${pTrf ? `<div style="font-family:monospace;font-weight:800;font-size:11.5px;col
 <div style="flex:1;min-width:0;">
 ${tpl.showCustomer !== false ? `<div style="background:#EFF6FF;border:1.5px solid #2563EB;border-radius:6px;padding:6px 10px;margin-bottom:6px;"><div style="font-size:10px;font-weight:700;color:#1E40AF;">ชื่อลูกค้า (CUSTOMER)</div><div style="font-size:${isA5 ? '18px' : '22px'};font-weight:900;color:#0F172A;line-height:1.15;">${esc(j.CustomerName || '-')}</div></div>` : ''}
 <div style="padding:2px 2px;">
-<div style="font-size:${isA5 ? '17px' : '20px'};font-weight:900;color:#1D4ED8;line-height:1.2;">${esc(formatSkuItemUI(j.Barcode, j.ItemCode))} — ${esc(j.ItemName || j.Specification || '-')}</div>
-<div style="font-size:11.5px;color:#334155;margin-top:3px;"><strong>วันที่ผลิต:</strong> ${esc(formatThaiDateBE_(todayStr()))}${shTxt ? (' &nbsp;|&nbsp; <strong>กะ:</strong> ' + esc(shTxt)) : ''} &nbsp;|&nbsp; <strong>กำหนดส่ง:</strong> <strong style="color:#B91C1C;">${esc(formatThaiDateBE_(j.DueDate))}</strong></div>
+<div style="font-size:${isA5 ? '17px' : '20px'};font-weight:900;color:#1D4ED8;line-height:1.25;">${esc(formatSkuItemUI(j.Barcode, j.ItemCode))} — ${esc(j.ItemName || j.Specification || '-')}</div>
 </div>
 </div>
 ${qrHtml ? `<div style="text-align:center;flex-shrink:0;">${qrHtml}<div style="font-family:monospace;font-size:10px;font-weight:700;margin-top:2px;">PLT-${String(pNo).padStart(2, '0')}/${String(pTot).padStart(2, '0')}</div></div>` : ''}
+</div>
+<div style="display:grid;grid-template-columns:1.25fr 1.15fr 0.9fr;gap:8px;margin-bottom:8px;font-size:12px;">
+<div style="border:1.5px dashed #64748B;border-radius:6px;padding:6px 10px;background:#FFFFFF;"><strong>วันที่ผลิต:</strong> <span style="color:#64748B;">______ / ______ / ________</span></div>
+<div style="border:1.5px dashed #64748B;border-radius:6px;padding:6px 10px;background:#FFFFFF;text-align:center;"><strong>กะที่ผลิต:</strong> &nbsp; <span style="font-weight:700;">&#9744; กะเช้า</span> &nbsp;&nbsp; <span style="font-weight:700;">&#9744; กะดึก</span></div>
+<div style="border:1.5px solid #FCA5A5;border-radius:6px;padding:6px 10px;background:#FEF2F2;text-align:center;"><strong>กำหนดส่ง:</strong> <strong style="color:#B91C1C;font-size:13px;">${esc(formatThaiDateBE_(j.DueDate))}</strong></div>
 </div>
 ${tpl.showRollBreakdown !== false ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center;background:#F8FAFC;border:1.5px solid #64748B;border-radius:6px;padding:8px 6px;margin-bottom:8px;">
 <div><div style="font-size:10px;color:#475569;font-weight:700;">นน.สุทธิ / ม้วน</div><div style="font-size:${isA5 ? '18px' : '21px'};font-weight:900;color:#0F172A;">${displayUnitNet.toFixed(3)} กก.</div></div>
@@ -11640,9 +11644,9 @@ ${spNoteHtml}${remBadge}
 </div>
 ${footHtml}
 </div>
-${tpl.showSignatures !== false ? `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;text-align:center;font-size:11px;">
-<div style="border:1px solid #94A3B8;border-radius:4px;padding:6px 8px;"><strong>ผู้ส่งมอบ (ฝ่ายผลิต / QC):</strong> __________________ &nbsp; วันที่ ___/___/___</div>
-<div style="border:1px solid #94A3B8;border-radius:4px;padding:6px 8px;"><strong>ผู้ตรวจรับ (คลัง WH-03):</strong> __________________ &nbsp; วันที่ ___/___/___</div>
+${tpl.showSignatures !== false ? `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;text-align:center;font-size:11.5px;">
+<div style="border:1px solid #94A3B8;border-radius:6px;padding:6px 10px;line-height:1.7;"><div><strong>ผู้ส่งมอบ (ฝ่ายผลิต / QC):</strong> __________________________</div><div style="color:#475569;">วันที่ _______ / _______ / _________</div></div>
+<div style="border:1px solid #94A3B8;border-radius:6px;padding:6px 10px;line-height:1.7;"><div><strong>ผู้ตรวจรับ (คลัง WH-03):</strong> __________________________</div><div style="color:#475569;">วันที่ _______ / _______ / _________</div></div>
 </div>` : ''}
 </div></div>`;
 }).join('');
@@ -16385,7 +16389,8 @@ rightEl.innerHTML = openJobs.slice(0, 12).map((j, idx) => {
     <div class="progress mt-1 rounded-pill" style="height:7px;background:#e2e8f0;"><div class="progress-bar rounded-pill ${isReadyClose ? 'bg-success' : 'bg-primary'}" style="width:${pct}%"></div></div>
     <div class="d-flex flex-wrap justify-content-end gap-1 mt-2 pt-2 border-top sq-hide-tv" onclick="event.stopPropagation()">
       ${canJumpRewind ? `<button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-semibold" style="font-size:.72rem;" onclick="jumpToRewindForJob('${esc(j.JobID)}','${esc(jobDispNo)}')"><i class="bi bi-play-fill"></i>ลงยอด/LOT</button>` : ''}
-      <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:.72rem;" onclick="printJobDoc('${esc(j.JobID)}','JOB')"><i class="bi bi-printer me-1"></i>พิมพ์</button>
+      <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:.72rem;" onclick="printJobDoc('${esc(j.JobID)}','JOB')"><i class="bi bi-printer me-1"></i>JOB</button>
+      <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:.72rem;" onclick="printJobDoc('${esc(j.JobID)}','PALLET')"><i class="bi bi-printer me-1"></i>ใบพาเลท</button>
       <button type="button" class="btn btn-outline-warning text-dark btn-sm py-0 px-2" style="font-size:.72rem;" onclick="editJobPlan('${esc(j.JobID)}','${esc(jobDispNo)}')">ปรับแผน</button>
       ${canCloseJob ? `<button type="button" class="btn ${isReadyClose ? 'btn-success fw-bold' : 'btn-outline-danger'} btn-sm py-0 px-2" style="font-size:.72rem;" onclick="doCloseJob('${esc(j.JobID)}','${esc(jobDispNo)}')"><i class="bi bi-check2-circle me-1"></i>ปิด JOB</button>` : ''}
     </div>
