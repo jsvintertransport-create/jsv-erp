@@ -10925,9 +10925,10 @@ async function doRetryTrf(transferId) {
 const res = await callApi('retryTransfer', { transferId });
 invalidateClientViewsOnSave_('transfer');
 const ok = res && (res.status === 'SENT' || res.status === 'ALREADY_CONFIRMED');
+const errDetail = (res && (res.message || res.error)) ? (' — ' + (res.message || res.error)) : '';
 const msg = res && res.status === 'ALREADY_CONFIRMED'
 ? ('IMS ยืนยันรับใบเดิมแล้ว (' + transferStatusLabelUI(res.transferStatus) + ')')
-: (ok ? 'ส่งซ้ำถึงคลัง WH-03 สำเร็จ (รอคลัง WH-03 ตรวจรับ)' : ('สถานะ: ' + (res && res.status || 'ERROR')));
+: (ok ? 'ส่งซ้ำถึงคลัง WH-03 สำเร็จ (รอคลัง WH-03 ตรวจรับ)' : ('สถานะ: ' + (res && res.status || 'ERROR') + errDetail));
 Swal.fire('ผลการส่งซ้ำ', msg, ok ? 'success' : 'warning');
 await loadTransferViewBundle(1);
 }
