@@ -707,6 +707,13 @@ async function sendShiftClosingAlert(info) {
   const shiftLbl = String(info.shiftCode || '') === 'SHIFT-B' ? 'กะดึก (SHIFT-B)' : 'กะเช้า (SHIFT-A)';
   const dispMap = { REGRIND: 'รอส่งบดเป็นเม็ดบด (Regrind)', SELL_SCRAP: 'แยกขายเศษ Scrap', DOWNGRADE_SALE: 'ขายม้วนตกเกรดราคาพิเศษ' };
   const dispTxt = dispMap[String(info.disposition || 'REGRIND')] || String(info.disposition || 'REGRIND');
+  const pendJobs = Array.isArray(info.pendingJobs) ? info.pendingJobs : [];
+  const pendJobsBlock = pendJobs.length > 0
+    ? `\n📌 <b>งานค้างส่งต่อกะถัดไป (${pendJobs.length} JOB):</b>\n` + pendJobs.slice(0, 8).map(j =>
+        `  • <code>${escHtml(j.jobNo)}</code> ${escHtml(j.customerName || '')} — ${fmtNum(j.producedQty)}/${fmtNum(j.targetQty)} ม้วน (<b>เหลือ ${fmtNum(j.remainingQty)}</b>)`
+      ).join('\n')
+    : `\n📌 <b>งานค้างส่งต่อกะถัดไป:</b> ไม่มี JOB ค้าง`;
+
   const tgText = [
     `🌙 <b>ปิดกะ &amp; สรุปผลผลิตประจำกะ</b>`,
     `━━━━━━━━━━━━━━━━━━`,
@@ -716,14 +723,18 @@ async function sendShiftClosingAlert(info) {
     `♻️ <b>Scrap ปิดกะ:</b> ${fmtNum(info.scrapKg)} กก. · <b>ตกเกรด:</b> ${fmtNum(info.offSpecRolls)} ม้วน (${fmtNum(info.offSpecKg)} กก.)`,
     `🔄 <b>การจัดการเศษ:</b> ${escHtml(dispTxt)}`,
     Number(info.pendingTransferLotsCount || 0) > 0
-      ? `🚚 <b>ค้างรอส่งคลัง WH-03:</b> ${fmtNum(info.pendingTransferLotsCount)} LOT (${fmtNum(info.pendingTransferRolls)} ม้วน)`
+      ? `🚚 <b>ค้างรอส่งคลัง WH-03:</b> ${fmtNum(info.pendingTransferLotsCount)} LOT (${fmtNum(info.pendingTransferRolls)} ม้วน) <i>(ส่งเฉพาะพาเลทที่เต็มเลทแล้วได้)</i>`
       : `✅ <b>ส่งคลัง WH-03:</b> ไม่มี LOT ค้าง`,
-    info.remark ? `💬 <b>ส่งมอบกะถัดไป:</b> ${escHtml(info.remark)}` : '',
+    pendJobsBlock,
+    info.remark ? `\n💬 <b>หมายเหตุส่งมอบ:</b> ${escHtml(info.remark)}` : '',
     `👤 <b>ปิดกะโดย:</b> ${escHtml(info.closedBy || '-')}`,
     `\n<i>${nowBangkokStr()}</i>`
   ].filter(Boolean).join('\n');
 
-  return postTelegram(process.env.TG_PROD_TOKEN, process.env.TG_PROD_CHAT_ID, tgText);
+  const token = String(process.env.TG_SHIFT_TOKEN || '').trim();
+  const chatId = String(process.env.TG_SHIFT_CHAT_ID || '').trim();
+  if (!token || !chatId) return { ok: false, skipped: true, reason: 'TG_SHIFT_NOT_CONFIGURED' };
+  return postTelegram(token, chatId, tgText);
 }
 
 module.exports = {

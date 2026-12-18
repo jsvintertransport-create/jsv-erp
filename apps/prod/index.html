@@ -2400,7 +2400,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
 <div class="d-flex flex-wrap align-items-center gap-2">
 <h6 class="fw-bold mb-0 text-dark"><i class="bi bi-lightning-charge-fill text-primary me-1"></i>คิว JOB กำลังผลิต <span class="badge bg-primary ms-1" id="rwActiveQueueCnt">0</span></h6>
-<span id="rwShiftStatusBadges" class="d-inline-flex flex-wrap align-items-center gap-1"></span>
+<span class="small text-muted d-none d-xl-inline">แตะการ์ดเพื่อเปิดหน้าต่างบันทึกกรอ / ออก FG LOT</span>
 </div>
 <div class="d-flex flex-wrap align-items-center gap-2">
 <select id="rwQueueSortMode" class="form-select form-select-sm w-auto fw-semibold" onchange="setRewindQueueSortMode_(this.value)" title="รูปแบบการจัดเรียงการ์ดคิว">
@@ -2411,7 +2411,6 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
 <input type="text" id="rwQueueSearch" class="form-control" placeholder="ค้นหา JOB / ลูกค้า / สเปก..." oninput="renderRewindActiveQueueStrip_()" onkeydown="if(event.key==='Enter'){event.preventDefault();const v=this.value.trim();if(v){openRewindWorkModalByBarcode_(v);}}">
 </div>
-<button type="button" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onclick="openShiftScrapSummaryModal()"><i class="bi bi-moon-stars-fill me-1"></i>ปิดกะ &amp; สรุป Scrap</button>
 <button type="button" class="btn btn-outline-primary btn-sm" onclick="loadRewindViewBundle(1)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรชคิว</button>
 </div>
 </div>
@@ -2634,13 +2633,19 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 </div>
 </div>
-<div class="jsv-step-tabs" role="tablist">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+<div class="jsv-step-tabs mb-0" role="tablist">
 <button type="button" class="jsv-step-tab active" id="trfTabBtnCreate" onclick="switchTransferTab('create')">
 <i class="bi bi-plus-circle"></i> 1. เลือก LOT สร้างใบส่งมอบ <span class="badge bg-primary" id="trfTabAvailBadge">0</span>
 </button>
 <button type="button" class="jsv-step-tab" id="trfTabBtnHistory" onclick="switchTransferTab('history')">
 <i class="bi bi-clock-history"></i> 2. ประวัติใบส่งมอบเข้าคลัง WH-03 <span class="badge bg-secondary" id="trfTabHistBadge">0</span>
 </button>
+</div>
+<div class="d-flex flex-wrap align-items-center gap-2">
+<span id="rwShiftStatusBadges" class="d-inline-flex flex-wrap align-items-center gap-1"></span>
+<button type="button" id="btnShiftCloseTransferBar" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP" onclick="openShiftScrapSummaryModal()"><i class="bi bi-moon-stars-fill me-1"></i>ปิดกะ &amp; สรุป Scrap</button>
+</div>
 </div>
 <div id="trfTabPaneCreate" class="card-jsv p-3 mb-3">
 <h6 class="fw-bold mb-3"><i class="bi bi-truck me-1 text-success"></i> สร้างใบส่งมอบสินค้าเข้าคลัง (Production → JSV IMS WH-03)</h6>
@@ -4856,6 +4861,7 @@ const res = await callApi('getTransferViewBundle', { page: page || 1 });
 if (mySeq !== _TRF_BUNDLE_SEQ || myViewSeq !== _VIEW_SWITCH_SEQ || CURRENT_VIEW !== 'transfer') return;
 if (res && res.availableLots) applyAvailableLotsResponse_(res.availableLots);
 if (res && res.transfers) applyTransfersResponse_(res.transfers);
+if (res && res.todayShiftStatuses && typeof renderTodayShiftStatusBadges_ === 'function') renderTodayShiftStatusBadges_(res.todayShiftStatuses);
 markViewLoaded_('transfer');
 _VIEW_DATA_CACHE['transfer'] = { ver: _LAST_DATA_VERSION || 'init', at: Date.now() };
 } catch (err) {
@@ -9543,38 +9549,9 @@ const specExtra = (res.so && res.so.ProductionNote) ? (' | หมายเหต
 document.getElementById('rwDetSpec').textContent = `${formatCleanItemSpec_(res.item, j)}${specExtra}`;
 const tgtQ = Number(res.progress.targetQuantity || 0);
 const prdQ = Number(res.progress.producedGoodRolls || 0);
-const remQ = Number(res.progress.remainingRolls || 0);
-const pctQ = tgtQ > 0 ? Math.min(100, Math.round((prdQ / tgtQ) * 100)) : 0;
 const unitLbl = esc(res.item.PackagingUnit || 'ม้วน');
-const overRolls = Number(res.progress.overProducedRolls || 0);
-const overTxt = overRolls > 0 ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:.7rem;">+${overRolls.toLocaleString('th-TH')} เกินแผน</span>` : '';
-document.getElementById('rwDetQty').innerHTML = `
-<div class="row g-2">
-  <div class="col-6 col-md-3">
-    <div class="rounded-3 border bg-light px-3 py-2 h-100 text-center">
-      <div class="text-muted fw-semibold" style="font-size:.75rem;"><i class="bi bi-clipboard-check me-1 text-primary"></i>สั่งผลิต (เป้า)</div>
-      <div class="fw-bold text-dark lh-sm mt-1 d-flex justify-content-center align-items-baseline gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;"><span>${tgtQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-muted">${unitLbl}</span></div>
-    </div>
-  </div>
-  <div class="col-6 col-md-3">
-    <div class="rounded-3 border border-success-subtle bg-success bg-opacity-10 px-3 py-2 h-100 text-center">
-      <div class="text-success-emphasis fw-semibold" style="font-size:.75rem;"><i class="bi bi-check-circle-fill me-1 text-success"></i>ผลิตแล้ว</div>
-      <div class="fw-bold text-success lh-sm mt-1 d-flex justify-content-center align-items-baseline flex-wrap gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;"><span>${prdQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-success-emphasis">${unitLbl}</span>${overTxt}</div>
-    </div>
-  </div>
-  <div class="col-6 col-md-3">
-    <div class="rounded-3 border ${remQ > 0 ? 'border-danger-subtle bg-danger bg-opacity-10' : 'border-success-subtle bg-success bg-opacity-10'} px-3 py-2 h-100 text-center">
-      <div class="${remQ > 0 ? 'text-danger-emphasis' : 'text-success-emphasis'} fw-semibold" style="font-size:.75rem;"><i class="bi ${remQ > 0 ? 'bi-fire text-danger' : 'bi-patch-check-fill text-success'} me-1"></i>${remQ > 0 ? 'เหลือต้องผลิต' : 'สถานะเป้า'}</div>
-      <div class="fw-bold ${remQ > 0 ? 'text-danger' : 'text-success'} lh-sm mt-1 d-flex justify-content-center align-items-baseline gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;">${remQ > 0 ? `<span>${remQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-danger-emphasis">${unitLbl}</span>` : '<span class="fs-5">ครบเป้าแล้ว</span>'}</div>
-    </div>
-  </div>
-  <div class="col-6 col-md-3">
-    <div class="rounded-3 border border-primary-subtle bg-primary bg-opacity-10 px-3 py-2 h-100 d-flex flex-column justify-content-between text-center">
-      <div class="text-primary-emphasis fw-semibold" style="font-size:.75rem;"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>ความคืบหน้า <span class="fw-bold ${pctQ >= 100 ? 'text-success' : 'text-primary'} ms-1" style="font-size:1.1rem;font-variant-numeric:tabular-nums;">${pctQ}%</span></div>
-      <div class="progress rounded-pill mt-2" style="height:10px;background:rgba(15,23,42,.1);"><div class="progress-bar rounded-pill ${pctQ >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pctQ}%"></div></div>
-    </div>
-  </div>
-</div>`;
+window._RW_MODAL_KPI_BASE = { tgtQ, prdQ, unitLbl };
+renderRwDetQtyBoxes_(tgtQ, prdQ, unitLbl, Math.max(0, Number((document.getElementById('rwGoodRolls') || {}).value || 0)));
 document.getElementById('rwDetPkg').textContent = `${res.item.BoxCode || '-'} / ${res.item.CoreCode || '-'} / ${res.item.CapCode || '-'}`;
 document.getElementById('rwJobDetailCard').classList.remove('d-none');
 if (pill) { pill.className = 'p-2 rounded bg-success bg-opacity-25 border text-center small fw-bold text-success'; pill.textContent = 'ดึงข้อมูล ' + j.JOBNumber + ' สำเร็จ'; }
@@ -10097,10 +10074,52 @@ else window._rwSelectedWorkers.add(id);
 renderRewindWorkerChips_();
 }
 
+function renderRwDetQtyBoxes_(tgtQ, basePrdQ, unitLbl, typingGood) {
+const el = document.getElementById('rwDetQty');
+if (!el) return;
+const addG = Math.max(0, Number(typingGood || 0));
+const livePrd = basePrdQ + addG;
+const liveRem = Math.max(0, tgtQ - livePrd);
+const liveOver = Math.max(0, livePrd - tgtQ);
+const pctQ = tgtQ > 0 ? Math.min(100, Math.round((livePrd / tgtQ) * 100)) : 0;
+const addBadge = addG > 0 ? `<span class="badge bg-primary text-white ms-1" style="font-size:.68rem;">+${addG.toLocaleString('th-TH')} รอบนี้</span>` : '';
+const overTxt = liveOver > 0 ? `<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:.68rem;">+${liveOver.toLocaleString('th-TH')} เกินแผน</span>` : '';
+el.innerHTML = `
+<div class="row g-2">
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border bg-light px-3 py-2 h-100 text-center">
+      <div class="text-muted fw-semibold" style="font-size:.75rem;"><i class="bi bi-clipboard-check me-1 text-primary"></i>สั่งผลิต (เป้า)</div>
+      <div class="fw-bold text-dark lh-sm mt-1 d-flex justify-content-center align-items-baseline gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;"><span>${tgtQ.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-muted">${unitLbl}</span></div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border border-success-subtle bg-success bg-opacity-10 px-3 py-2 h-100 text-center">
+      <div class="text-success-emphasis fw-semibold" style="font-size:.75rem;"><i class="bi bi-check-circle-fill me-1 text-success"></i>ผลิตแล้ว${addG > 0 ? ' (หลังบันทึก)' : ''}</div>
+      <div class="fw-bold text-success lh-sm mt-1 d-flex justify-content-center align-items-baseline flex-wrap gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;"><span>${livePrd.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-success-emphasis">${unitLbl}</span>${addBadge}${overTxt}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border ${liveRem > 0 ? 'border-danger-subtle bg-danger bg-opacity-10' : 'border-success-subtle bg-success bg-opacity-10'} px-3 py-2 h-100 text-center">
+      <div class="${liveRem > 0 ? 'text-danger-emphasis' : 'text-success-emphasis'} fw-semibold" style="font-size:.75rem;"><i class="bi ${liveRem > 0 ? 'bi-fire text-danger' : 'bi-patch-check-fill text-success'} me-1"></i>${liveRem > 0 ? 'เหลือต้องผลิต' : 'สถานะเป้า'}</div>
+      <div class="fw-bold ${liveRem > 0 ? 'text-danger' : 'text-success'} lh-sm mt-1 d-flex justify-content-center align-items-baseline gap-1" style="font-size:1.55rem;font-variant-numeric:tabular-nums;">${liveRem > 0 ? `<span>${liveRem.toLocaleString('th-TH')}</span><span class="fs-6 fw-semibold text-danger-emphasis">${unitLbl}</span>` : '<span class="fs-5">ครบเป้าแล้ว</span>'}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="rounded-3 border border-primary-subtle bg-primary bg-opacity-10 px-3 py-2 h-100 d-flex flex-column justify-content-between text-center">
+      <div class="text-primary-emphasis fw-semibold" style="font-size:.75rem;"><i class="bi bi-bar-chart-fill me-1 text-primary"></i>ความคืบหน้า <span class="fw-bold ${pctQ >= 100 ? 'text-success' : 'text-primary'} ms-1" style="font-size:1.1rem;font-variant-numeric:tabular-nums;">${pctQ}%</span></div>
+      <div class="progress rounded-pill mt-2" style="height:10px;background:rgba(15,23,42,.1);"><div class="progress-bar rounded-pill ${pctQ >= 100 ? 'bg-success' : 'bg-primary'}" style="width:${pctQ}%;transition:width .2s ease;"></div></div>
+    </div>
+  </div>
+</div>`;
+}
+
 function updateRewindLiveCalc_() {
 const box = document.getElementById('rwLiveCalcSummary');
 if (!box) return;
 const good = Math.max(0, Number((document.getElementById('rwGoodRolls') || {}).value || 0));
+if (window._RW_MODAL_KPI_BASE) {
+  renderRwDetQtyBoxes_(window._RW_MODAL_KPI_BASE.tgtQ, window._RW_MODAL_KPI_BASE.prdQ, window._RW_MODAL_KPI_BASE.unitLbl, good);
+}
 const off = Math.max(0, Number((document.getElementById('rwOffRolls') || {}).value || 0));
 const avgWt = Math.max(0, Number((document.getElementById('rwAvgWt') || {}).value || 0));
 const scrap = Math.max(0, Number((document.getElementById('rwScrap') || {}).value || 0));
@@ -10243,8 +10262,12 @@ window._loadShiftClosingPreview_ = async () => {
     const shState = (s && s.todayShiftStatuses && s.todayShiftStatuses[sh]) || {};
     const closedTag = shState.closed ? `<span class="badge bg-success ms-1">เคยปิดกะนี้แล้วโดย ${esc(shState.closedBy || '-')}</span>` : '<span class="badge bg-warning text-dark ms-1">ยังไม่ปิดกะนี้</span>';
     const pendHtml = Number(s.pendingTransferLotsCount || 0) > 0
-      ? `<div class="mt-1 text-danger fw-semibold"><i class="bi bi-truck me-1"></i>ค้างรอส่งมอบคลัง WH-03: ${Number(s.pendingTransferLotsCount).toLocaleString('th-TH')} LOT (${Number(s.pendingTransferRolls || 0).toLocaleString('th-TH')} ม้วน)</div>`
+      ? `<div class="mt-1 text-danger fw-semibold"><i class="bi bi-truck me-1"></i>ค้างรอส่งมอบคลัง WH-03: ${Number(s.pendingTransferLotsCount).toLocaleString('th-TH')} LOT (${Number(s.pendingTransferRolls || 0).toLocaleString('th-TH')} ม้วน) <span class="text-muted fw-normal">— ส่งเฉพาะพาเลทที่เต็มเลทแล้วได้</span></div>`
       : `<div class="mt-1 text-success fw-semibold"><i class="bi bi-check2-circle me-1"></i>ไม่มี FG LOT ค้างรอส่งคลัง WH-03</div>`;
+    const pJobs = Array.isArray(s.pendingJobs) ? s.pendingJobs : [];
+    const pJobsHtml = pJobs.length > 0
+      ? `<div class="mt-2 pt-2 border-top"><div class="fw-bold text-dark mb-1" style="font-size:11.5px;">📌 งานค้างส่งต่อกะถัดไป (${pJobs.length} JOB — ม้วนยังไม่เต็มเลทปล่อยให้กะถัดไปทำต่อได้):</div><div style="max-height:92px;overflow:auto;">${pJobs.map(pj => `<div class="d-flex justify-content-between py-0 border-bottom" style="font-size:11px;"><span><strong class="font-monospace text-primary">${esc(pj.jobNo)}</strong> · ${esc(pj.customerName || '-')}</span><span class="tabular-nums fw-semibold">${Number(pj.producedQty || 0)}/${Number(pj.targetQty || 0)} <span class="text-danger">(เหลือ ${Number(pj.remainingQty || 0)})</span></span></div>`).join('')}</div></div>`
+      : '';
     box.innerHTML = `
       <div class="d-flex justify-content-between align-items-center mb-1"><strong class="text-primary">สรุปยอดผลิตในกะ (${sh === 'SHIFT-B' ? 'กะดึก' : 'กะเช้า'})</strong>${closedTag}</div>
       <div class="row g-1 text-center">
@@ -10252,7 +10275,7 @@ window._loadShiftClosingPreview_ = async () => {
         <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">กรอ/เป่าจบ FG</div><div class="fw-bold text-success">${Number(s.fgGoodRolls || 0)} ม้วน · ${Number(s.fgWeightKg || 0).toFixed(1)} กก.</div></div></div>
         <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">Scrap หน้าเครื่อง</div><div class="fw-bold text-danger">${Number(s.fgInlineScrapKg || 0).toFixed(2)} กก. · ตกเกรด ${Number(s.fgInlineOffRolls || 0)}</div></div></div>
       </div>
-      ${pendHtml}`;
+      ${pendHtml}${pJobsHtml}`;
   } catch (err) {
     box.innerHTML = `<div class="text-danger small">ไม่สามารถดึงสรุปกะได้: ${esc((err && err.message) || '')}</div>`;
   }
@@ -10302,10 +10325,14 @@ if (sum.todayShiftStatuses) renderTodayShiftStatusBadges_(sum.todayShiftStatuses
 const shLbl = r.value.shiftCode === 'SHIFT-B' ? 'กะดึก (SHIFT-B)' : 'กะเช้า (SHIFT-A)';
 const pendLots = Number(sum.pendingTransferLotsCount || 0);
 const pendRolls = Number(sum.pendingTransferRolls || 0);
+const donePJobs = Array.isArray(sum.pendingJobs) ? sum.pendingJobs : [];
+const donePJobsHtml = donePJobs.length > 0
+  ? `<div class="p-2 rounded bg-light border mb-2"><div class="fw-bold text-dark mb-1">📌 งานค้างส่งต่อกะถัดไป (${donePJobs.length} JOB):</div>${donePJobs.slice(0, 6).map(pj => `<div class="d-flex justify-content-between" style="font-size:11.5px;"><span><strong class="font-monospace text-primary">${esc(pj.jobNo)}</strong> ${esc(pj.customerName || '')}</span><span class="tabular-nums">${Number(pj.producedQty || 0)}/${Number(pj.targetQty || 0)} ม้วน (เหลือ ${Number(pj.remainingQty || 0)})</span></div>`).join('')}</div>`
+  : '';
 const doneAsk = await Swal.fire({
 icon: 'success',
 title: '✅ ปิดกะเรียบร้อยแล้ว',
-width: 560,
+width: 580,
 html: `<div class="text-start small">
 <div class="p-2 rounded bg-success bg-opacity-10 border border-success-subtle mb-2">
   <div class="fw-bold text-success">${esc(shLbl)} · วันที่ ${esc(r.value.recordDate)}</div>
@@ -10315,18 +10342,15 @@ html: `<div class="text-start small">
   <div>🌀 <strong>เป่าจัมโบ้ในกะ:</strong> ${Number(sum.jumboRolls || 0)} ม้วน (${Number(sum.jumboKg || 0).toFixed(1)} กก.)</div>
   <div>🎞️ <strong>กรอ/เป่าจบ FG ในกะ:</strong> ${Number(sum.fgGoodRolls || 0)} ม้วน (${Number(sum.fgWeightKg || 0).toFixed(1)} กก.)</div>
   <div>♻️ <strong>Scrap / ตกเกรดที่บันทึกปิดกะ:</strong> ${Number(d.scrapKg || 0).toFixed(2)} กก. · ตกเกรด ${Number(d.offSpecRolls || 0)} ม้วน (${Number(d.offSpecKg || 0).toFixed(2)} กก.)</div>
-  <div>${d && d.telegramSent ? '📩 <strong class="text-primary">ส่งรายงานสรุปเข้า Telegram กลุ่มผลิตแล้ว</strong>' : '📋 <strong>บันทึกเข้าสมดุลมวลสารและระบบต้นทุนเรียบร้อย</strong>'}</div>
+  <div>${d && d.telegramSent ? '📩 <strong class="text-primary">ส่งรายงานสรุปเข้ากลุ่ม Telegram ปิดกะแล้ว</strong>' : '📋 <strong>บันทึกเข้าสมดุลมวลสารและระบบต้นทุนเรียบร้อย</strong>'}</div>
 </div>
-${pendLots > 0 ? `<div class="alert alert-warning py-2 px-3 mb-0 small fw-semibold"><i class="bi bi-truck me-1"></i>ยังมี FG LOT ค้างรอส่งมอบเข้าคลัง WH-03 อยู่ <strong>${pendLots} LOT (${pendRolls.toLocaleString('th-TH')} ม้วน)</strong></div>` : '<div class="alert alert-success py-2 px-3 mb-0 small"><i class="bi bi-check2-circle me-1"></i>ไม่มี FG LOT ค้างรอส่งคลัง WH-03</div>'}
+${donePJobsHtml}
+${pendLots > 0 ? `<div class="alert alert-warning py-2 px-3 mb-0 small"><i class="bi bi-truck me-1"></i>ยังมี FG LOT ค้างรอส่งคลัง WH-03 อยู่ <strong>${pendLots} LOT (${pendRolls.toLocaleString('th-TH')} ม้วน)</strong><div class="text-muted" style="font-size:11.5px;">ส่งเข้าคลังเฉพาะพาเลทที่เต็มเลทแล้วได้เลย ส่วนม้วนค้างปล่อยให้กะถัดไปทำต่อ</div></div>` : '<div class="alert alert-success py-2 px-3 mb-0 small"><i class="bi bi-check2-circle me-1"></i>ไม่มี FG LOT ค้างรอส่งคลัง WH-03</div>'}
 </div>`,
-showCancelButton: pendLots > 0,
-confirmButtonText: pendLots > 0 ? `<i class="bi bi-truck me-1"></i>ไปส่งมอบเข้าคลัง WH-03 (${pendLots} LOT)` : 'เรียบร้อย / ปิดหน้าต่าง',
-confirmButtonColor: pendLots > 0 ? '#059669' : '#2563EB',
-cancelButtonText: 'ปิดหน้าต่าง'
+showCancelButton: false,
+confirmButtonText: 'เรียบร้อย / ปิดหน้าต่าง',
+confirmButtonColor: '#2563EB'
 });
-if (pendLots > 0 && doneAsk.isConfirmed) {
-  switchView('transfer');
-}
 } catch (err) {
 Swal.fire('ไม่สามารถปิดกะได้', (err && err.message) || String(err), 'error');
 }

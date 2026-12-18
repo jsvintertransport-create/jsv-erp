@@ -488,7 +488,8 @@ function apiCall(action, payload, sessionToken) {
         data = readOrComputeViewCache_('TRF_BND', user, payload || {}, 120, function() {
           return {
             availableLots: getAvailableFinishedLots_(),
-            transfers: getTransfers_(payload || { page: 1 })
+            transfers: getTransfers_(payload || { page: 1 }),
+            todayShiftStatuses: getTodayShiftClosingStatuses_()
           };
         });
         break;
@@ -13521,6 +13522,37 @@ function getShiftClosingSummary_(payload) {
     });
   } catch (e) {}
 
+  const pendingJobs = [];
+  try {
+    const prodByJob = {};
+    readSheetObjects_('FinishedLots').forEach(l => {
+      const st = String(l.Status || '').toUpperCase();
+      if (['CANCELLED', 'CANCELED', 'REJECTED', 'VOID'].indexOf(st) >= 0) return;
+      const jid = String(l.JobID || '').trim();
+      if (jid) prodByJob[jid] = (prodByJob[jid] || 0) + Number(l.GoodRolls || 0);
+    });
+    readSheetObjects_('ProductionJobs').forEach(j => {
+      const st = String(j.JobStatus || '').toUpperCase();
+      if (st === 'CLOSED' || st === 'CANCELLED') return;
+      const targetQ = Math.max(0, Number(j.TargetQuantity || 0));
+      const prodQ = Number(prodByJob[String(j.JobID || '').trim()] || j.ProducedQty || 0);
+      const remQ = Math.max(0, targetQ - prodQ);
+      if (remQ > 0) {
+        pendingJobs.push({
+          jobId: j.JobID,
+          jobNo: j.JOBNumber || j.JobID,
+          customerName: j.CustomerName || '-',
+          itemCode: j.ItemCode || '',
+          dueDate: String(j.DueDate || '').slice(0, 10),
+          producedQty: prodQ,
+          targetQty: targetQ,
+          remainingQty: remQ
+        });
+      }
+    });
+    pendingJobs.sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')) || String(a.jobNo || '').localeCompare(String(b.jobNo || '')));
+  } catch (e) {}
+
   return {
     recordDate: recDate,
     shiftCode: shiftCode,
@@ -13532,6 +13564,7 @@ function getShiftClosingSummary_(payload) {
     fgInlineOffRolls: fgInlineOffRolls,
     pendingTransferLotsCount: pendingTransferLotsCount,
     pendingTransferRolls: pendingTransferRolls,
+    pendingJobs: pendingJobs.slice(0, 12),
     todayShiftStatuses: getTodayShiftClosingStatuses_(recDate)
   };
 }
@@ -13604,6 +13637,7 @@ function recordShiftScrapSummary_(user, payload, requestId) {
           disposition: disp,
           pendingTransferLotsCount: summary.pendingTransferLotsCount,
           pendingTransferRolls: summary.pendingTransferRolls,
+          pendingJobs: summary.pendingJobs || [],
           remark: userRemark,
           closedBy: closedByName
         });
