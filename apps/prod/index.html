@@ -10358,11 +10358,19 @@ remark: String((document.getElementById('ssRemark') || {}).value || '').trim()
 }
 });
 if (!r.isConfirmed || !r.value) return;
+const shLbl = r.value.shiftCode === 'SHIFT-B' ? 'กะดึก (SHIFT-B)' : 'กะเช้า (SHIFT-A)';
+Swal.fire({
+title: '⏳ กำลังปิดกะ & ส่งสรุป...',
+html: `<div class="small text-muted">กำลังบันทึกยอดปิดกะ <strong>${esc(shLbl)}</strong> วันที่ ${esc(r.value.recordDate)}<br>และส่งรายงานสรุปเข้ากลุ่ม Telegram กรุณารอสักครู่...</div>`,
+allowOutsideClick: false,
+allowEscapeKey: false,
+showConfirmButton: false,
+didOpen: () => { Swal.showLoading(); }
+});
 try {
 const d = await callApi('recordShiftScrapSummary', r.value);
 const sum = (d && d.shiftSummary) || {};
 if (sum.todayShiftStatuses) renderTodayShiftStatusBadges_(sum.todayShiftStatuses);
-const shLbl = r.value.shiftCode === 'SHIFT-B' ? 'กะดึก (SHIFT-B)' : 'กะเช้า (SHIFT-A)';
 const pendLots = Number(sum.pendingTransferLotsCount || 0);
 const pendRolls = Number(sum.pendingTransferRolls || 0);
 const donePJobs = Array.isArray(sum.pendingJobs) ? sum.pendingJobs : [];
