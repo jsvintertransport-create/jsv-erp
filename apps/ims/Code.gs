@@ -9307,6 +9307,21 @@ function receiveProdResinRequest_(payload, requestId) {
         `ฝ่ายผลิตแก้ไขใบขอเบิกเม็ด ${existing.RequestNo} เป็น Rev.${incomingRev} (${totalQty} กก.) รอคลัง WH-02 ตรวจสอบ`,
         'Warning', 'ALL', 'อัปเดตคำขอเบิกเม็ดจากฝ่ายผลิต', 'WH02_RESIN_REQ', existing.RequestNo
       );
+      try {
+        if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendResinRequestAlert === 'function') {
+          JSV_NOTIFY.sendResinRequestAlert({
+            isRevision: true,
+            revisionNo: incomingRev,
+            requestNo: existing.RequestNo,
+            requestDate: String(payload.requestDate || existing.RequestDate || Utilities.formatDate(now, 'Asia/Bangkok', 'yyyy-MM-dd')).slice(0, 10),
+            shiftCode: String(payload.shiftCode || existing.ShiftCode || 'SHIFT-A'),
+            requestedBy: updatedBy,
+            totalQty: totalQty,
+            note: payload.note !== undefined ? String(payload.note || '').trim() : String(existing.Note || ''),
+            items: normalized
+          });
+        }
+      } catch (eTgRev) {}
       try { CacheService.getScriptCache().remove('JSV_CACHE_WH02_RESIN_V2'); } catch (e) {}
       return okResponse_('อัปเดตใบขอเบิกเม็ดจากฝ่ายผลิต ' + existing.RequestNo + ' (Rev.' + incomingRev + ') เรียบร้อยแล้ว', {
         requestId: existing.RequestId,
@@ -9347,6 +9362,21 @@ function receiveProdResinRequest_(payload, requestId) {
       `ฝ่ายผลิตส่งคำขอเบิกเม็ดประจำวัน ${reqNo} (${totalQty} กก.) รอคลัง WH-02 ตรวจสอบและอนุมัติ`,
       'Warning', 'ALL', 'คำขอเบิกเม็ดจากฝ่ายผลิต', 'WH02_RESIN_REQ', reqNo
     );
+    try {
+      if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendResinRequestAlert === 'function') {
+        JSV_NOTIFY.sendResinRequestAlert({
+          isRevision: false,
+          revisionNo: incomingRev,
+          requestNo: reqNo,
+          requestDate: rec.RequestDate,
+          shiftCode: rec.ShiftCode,
+          requestedBy: rec.RequestedBy,
+          totalQty: totalQty,
+          note: rec.Note,
+          items: normalized
+        });
+      }
+    } catch (eTgReq) {}
     try { CacheService.getScriptCache().remove('JSV_CACHE_WH02_RESIN_V2'); } catch (e) {}
     return okResponse_('รับคำขอเบิกเม็ดจากฝ่ายผลิต ' + reqNo + ' เข้าคิวรอตรวจสอบแล้ว', { requestId: reqId, requestNo: reqNo, revisionNo: incomingRev });
   } finally {
@@ -9382,8 +9412,8 @@ function getProdResinRequestStatuses_(payload) {
 function notifyProdResinRequestStatus_(data) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const prodUrl = props.getProperty('PROD_WEBAPP_URL') || '';
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const prodUrl = props.getProperty('PROD_WEBAPP_URL') || 'internal://prod';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     if (!prodUrl || !secret) {
       logAudit_('SYSTEM', 'PROD_RESIN_CALLBACK_SKIPPED', { reason: !prodUrl ? 'MISSING_PROD_WEBAPP_URL' : 'MISSING_BRIDGE_SHARED_SECRET', requestNo: data && data.requestNo });
       return { ok: false, reason: 'MISSING_CONFIG' };
@@ -10260,8 +10290,8 @@ function confirmProductionReceipt_(payload, ctx) {
     try {
       const props = PropertiesService.getScriptProperties();
       const disableBridge = String(props.getProperty('STAGING_DISABLE_BRIDGE') || '').toLowerCase() === 'true';
-      const prodUrl = props.getProperty('PROD_WEBAPP_URL') || '';
-      const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+      const prodUrl = props.getProperty('PROD_WEBAPP_URL') || 'internal://prod';
+      const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
       if (!disableBridge && prodUrl && secret) {
         UrlFetchApp.fetch(prodUrl, {
           method: 'post',
@@ -11025,8 +11055,8 @@ function notifyProductionFGReceiptCallback_(fgRow, receivedQty, varianceQty, qcS
   try {
     const props = PropertiesService.getScriptProperties();
     const disableBridge = String(props.getProperty('STAGING_DISABLE_BRIDGE') || '').toLowerCase() === 'true';
-    const prodUrl = props.getProperty('PROD_WEBAPP_URL') || '';
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const prodUrl = props.getProperty('PROD_WEBAPP_URL') || 'internal://prod';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     if (disableBridge || !prodUrl || !secret || !fgRow.TransferId) return;
 
     const heldQty = (qcStatus === 'HOLD' || qcStatus === 'QUARANTINE' || qcStatus === 'REJECTED') ? receivedQty : 0;

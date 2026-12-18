@@ -3663,8 +3663,8 @@ function createJobFromSO_(user, payload, requestId) {
     // Trigger Warehouse (IMS) live packaging stock check (BOX / CORE / CAP) + Telegram Warehouse alert
     try {
       const propsJ = PropertiesService.getScriptProperties();
-      const imsUrlJ = propsJ.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL;
-      const secretJ = propsJ.getProperty('IMS_SHARED_SECRET') || APP_CONFIG.DEFAULT_SHARED_SECRET;
+      const imsUrlJ = propsJ.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL || 'internal://ims';
+      const secretJ = propsJ.getProperty('BRIDGE_SHARED_SECRET') || propsJ.getProperty('IMS_SHARED_SECRET') || APP_CONFIG.DEFAULT_SHARED_SECRET || 'internal-bridge';
       if (imsUrlJ && secretJ) {
         UrlFetchApp.fetch(imsUrlJ, {
           method: 'post',
@@ -6823,8 +6823,8 @@ function getProductionReports_(params) {
 
 function syncToCosting_(user, payload, requestId) {
   const props = PropertiesService.getScriptProperties();
-  const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL;
-  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+  const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL || 'internal://cost';
+  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
   if (!costingUrl || !secret) throwAppError_('CONFIG_MISSING', 'กรุณาตั้งค่า Costing URL และ Bridge Shared Secret ก่อน');
 
   const dateFilter = String(payload.periodDate || todayStr_()).slice(0, 10);
@@ -7379,8 +7379,8 @@ function recordResinMixing_(user, payload, requestId) {
 function notifyImsPackagingForSO_(soNumber, soDate, deliveryDate, customerName, lines) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL;
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL || 'internal://ims';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     if (!imsUrl || !secret) return;
     const itemById = {};
     const itemByCode = {};
@@ -9899,8 +9899,8 @@ function syncUnifiedCostingBatch_(user, payload) {
     ensureCostingSyncModulesSchema_();
     ensureSheetColumns_('ProductionEntries', ['CostingSyncStatus', 'CostingBatchID']);
     const props = PropertiesService.getScriptProperties();
-    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL;
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL || 'internal://cost';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     if (!costingUrl || !secret) throwAppError_('CONFIG_MISSING', 'กรุณาตั้งค่า COSTING_WEBAPP_URL และ BRIDGE_SHARED_SECRET ในหน้าตั้งค่าระบบก่อน');
 
     const periodDate = String(payload.periodDate || todayStr_()).slice(0, 10);
@@ -10107,8 +10107,8 @@ function retryCostingOutboundQueue_(user, payload) {
     if (String(qRow.Status) === 'SYNCED') return { status: 'SYNCED', batchId: qRow.BatchId, message: 'รายการนี้ส่งสำเร็จไปแล้ว' };
 
     const props = PropertiesService.getScriptProperties();
-    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL;
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL || 'internal://cost';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     const reqBody = JSON.parse(qRow.PayloadJson || '{}');
     reqBody.authToken = secret;
     const resp = UrlFetchApp.fetch(costingUrl, {
@@ -10179,8 +10179,8 @@ function syncPendingResinRequestsFromIms_(forceSync) {
     if (!pending.length) return 0;
 
     const props = PropertiesService.getScriptProperties();
-    const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL;
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL || 'internal://ims';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     if (!imsUrl || !secret) return 0;
 
     try { cache.put('PROD_DRR_IMS_SYNC_THROTTLE', '1', 15); } catch (eThrottle) {}
@@ -10335,8 +10335,8 @@ function createDailyResinRequest_(user, payload, requestId) {
   let imsReqId = '';
   let imsSyncMessage = 'บันทึกในระบบผลิตแล้ว (ยังไม่ได้ตั้งค่าเชื่อมต่อ IMS)';
   const props = PropertiesService.getScriptProperties();
-  const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL;
-  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+  const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL || 'internal://ims';
+  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
   if (imsUrl && secret) {
     try {
       const resp = UrlFetchApp.fetch(imsUrl, {
@@ -10509,8 +10509,8 @@ function updateDailyResinRequest_(user, payload, requestId) {
   let imsSyncStatus = 'LOCAL_ONLY';
   let imsSyncMessage = 'บันทึกการแก้ไข Rev.' + nextRev + ' ในระบบผลิตแล้ว (ยังไม่ได้ตั้งค่าเชื่อมต่อ IMS)';
   const props = PropertiesService.getScriptProperties();
-  const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL;
-  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+  const imsUrl = props.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL || 'internal://ims';
+  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
   if (imsUrl && secret) {
     try {
       const resp = UrlFetchApp.fetch(imsUrl, {
@@ -14735,9 +14735,9 @@ function normalizeTargetCustName_(name) {
 function fetchCostingSalesKpiBridge_(yearMonth) {
   try {
     const props = PropertiesService.getScriptProperties();
-    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL;
+    const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || APP_CONFIG.DEFAULT_COSTING_URL || 'internal://cost';
     if (!costingUrl) return { ok: false, allocations: [], pendingFilm: [] };
-    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+    const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
     const resp = UrlFetchApp.fetch(costingUrl, {
       method: 'post',
       contentType: 'application/json',

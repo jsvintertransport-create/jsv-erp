@@ -773,6 +773,37 @@ async function sendJobPackagingCheckAlert(info) {
   return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
 }
 
+/**
+ * 13) แจ้งเตือนฝ่ายคลัง (IMS) เมื่อฝ่ายผลิตส่งคำขอเบิกเม็ดพลาสติกเข้าผลิต (WH-02)
+ */
+async function sendResinRequestAlert(info) {
+  if (!info) return { ok: false, skipped: true };
+  const items = Array.isArray(info.items) ? info.items : [];
+  const isRev = Boolean(info.isRevision);
+  const titleLine = isRev
+    ? `✏️ <b>ฝ่ายผลิตแก้ไขใบขอเบิกเม็ดพลาสติก (Rev.${fmtNum(info.revisionNo || 1)})</b>`
+    : `🧪 <b>ฝ่ายผลิตแจ้งขอเบิกเม็ดพลาสติก (WH-02)</b>`;
+  const linesTxt = items.map(it => {
+    const skuTxt = it.sku ? `<code>${escHtml(it.sku)}</code> ` : '';
+    const lotTxt = it.lotNo ? ` · LOT: ${escHtml(it.lotNo)}` : '';
+    return `• ${skuTxt}${escHtml(it.name || it.materialName || '-')} : <b>${fmtNum(it.qtyKg)} กก.</b>${lotTxt}`;
+  }).join('\n');
+
+  const tgText = [
+    titleLine,
+    `━━━━━━━━━━━━━━━━━━`,
+    `🧾 <b>เลขที่ใบขอเบิก:</b> <code>${escHtml(info.requestNo || '-')}</code>`,
+    `📅 <b>วันที่/กะ:</b> ${escHtml(info.requestDate || '-')} · ${escHtml(info.shiftCode || '-')}`,
+    `👤 <b>ผู้ขอเบิก:</b> ${escHtml(info.requestedBy || 'ฝ่ายผลิต')}`,
+    `⚖️ <b>น้ำหนักรวม:</b> <b>${fmtNum(info.totalQty)} กก.</b> (${items.length} รายการ)`,
+    linesTxt,
+    info.note ? `📝 <b>หมายเหตุ:</b> ${escHtml(info.note)}` : '',
+    `\n<i>กรุณาเข้าเมนู “เบิกเม็ดเข้าผลิต (WH-02)” เพื่อตรวจสอบและอนุมัติจ่ายเม็ด · ${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -787,5 +818,6 @@ module.exports = {
   sendPurchaseRequisitionAlert,
   sendIncomingReceiptAlert,
   sendShiftClosingAlert,
-  sendJobPackagingCheckAlert
+  sendJobPackagingCheckAlert,
+  sendResinRequestAlert
 };
