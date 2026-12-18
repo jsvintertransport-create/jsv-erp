@@ -2674,7 +2674,7 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <h6 class="fw-bold mb-3"><i class="bi bi-truck me-1 text-success"></i> สร้างใบส่งมอบสินค้าเข้าคลัง (Production → JSV IMS WH-03)</h6>
 <div class="table-responsive mb-2" style="max-height:320px;overflow:auto;">
 <table class="table table-sm table-bordered mb-0 align-middle">
-<thead><tr><th style="width:40px;" class="text-center">เลือก</th><th>วันที่ผลิต</th><th>JOB</th><th>ลูกค้า</th><th>SKU / ITEM</th><th>FG LOT</th><th class="text-end">ผลิตจริง (ม้วน)</th><th class="text-end">น้ำหนักผลิต (กก.)</th><th class="text-end">พร้อมส่ง (ม้วน)</th><th style="width:120px;">จำนวนส่ง (ม้วน)</th></tr></thead>
+<thead><tr><th style="width:40px;" class="text-center">เลือก</th><th>วันที่ผลิต</th><th>JOB</th><th>ลูกค้า</th><th>SKU / ITEM</th><th>FG LOT</th><th class="text-end">ผลิตจริง (ม้วน)</th><th class="text-end">น้ำหนักผลิต (กก.)</th><th class="text-end">จำนวนส่ง (ม้วน)</th><th class="text-center" style="width:155px;">สถานะพาเลท / JOB</th></tr></thead>
 <tbody id="availLotsBody"></tbody>
 </table>
 </div>
@@ -10330,8 +10330,9 @@ html: `<div class="text-start small row g-2">
 <div class="col-6"><label class="form-label fw-bold mb-1">วันที่ผลิต *</label><input type="date" id="ssDate" class="form-control form-control-sm" value="${todayStr()}" onchange="window._loadShiftClosingPreview_()"></div>
 <div class="col-6"><label class="form-label fw-bold mb-1">กะที่ปิด *</label><select id="ssShift" class="form-select form-select-sm" onchange="window._loadShiftClosingPreview_()"><option value="SHIFT-A" ${initShift === 'SHIFT-A' ? 'selected' : ''}>กะเช้า (SHIFT-A)</option><option value="SHIFT-B" ${initShift === 'SHIFT-B' ? 'selected' : ''}>กะดึก (SHIFT-B)</option></select></div>
 <div class="col-12"><div id="ssLiveSummaryBox" class="p-2 rounded bg-light border"></div></div>
-<div class="col-12 col-md-5"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap ชั่งรวมเพิ่ม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
-<div class="col-12 col-md-7"><label class="form-label fw-bold mb-1">หมายเหตุส่งมอบให้กะถัดไป</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น ฝากต่อ JOB / ถุงเศษวางหน้าเครื่องบด"></div>
+<div class="col-6 col-md-4"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap ชั่งรวมเพิ่ม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-6 col-md-4"><label class="form-label fw-bold text-warning-emphasis mb-1">นน.ม้วนตกเกรด (กก.)</label><input type="number" step="0.01" min="0" id="ssOffKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-12 col-md-4"><label class="form-label fw-bold mb-1">หมายเหตุส่งมอบให้กะถัดไป</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น ฝากต่อ JOB / ถุงเศษหน้าเครื่องบด"></div>
 </div>`,
 didOpen: () => { window._loadShiftClosingPreview_(); },
 showCancelButton: true,
@@ -10340,13 +10341,14 @@ confirmButtonColor: '#D97706',
 cancelButtonText: 'ยกเลิก',
 preConfirm: () => {
 const scrapKg = Math.max(0, Number((document.getElementById('ssScrapKg') || {}).value || 0));
+const offSpecKg = Math.max(0, Number((document.getElementById('ssOffKg') || {}).value || 0));
 return {
 isShiftClose: true,
 recordDate: (document.getElementById('ssDate') || {}).value || todayStr(),
 shiftCode: (document.getElementById('ssShift') || {}).value || 'SHIFT-A',
 machineCode: 'ALL',
 jobNo: '',
-scrapKg, offSpecRolls: 0, offSpecKg: 0,
+scrapKg, offSpecRolls: 0, offSpecKg,
 disposition: 'REGRIND',
 remark: String((document.getElementById('ssRemark') || {}).value || '').trim()
 };
@@ -10803,6 +10805,15 @@ const skuItem = l.SkuItemDisplay || formatSkuItemUI(l.SKU, l.ItemCode);
 const prodRolls = Number(l.GoodRolls || l.AvailableForTransferQty || 0);
 const availRolls = Number(l.AvailableForTransferQty || 0);
 const weightKg = Number(l.WeightKG || 0);
+const knownJobs = (window._RW_JOBS_LIST || []).concat(window.LAST_JOB_LIST || []);
+const jobRef = knownJobs.find(jj => String(jj.JobID) === String(l.JobID) || (l.JobNo && String(jj.JOBNumber) === String(l.JobNo)));
+const isJobDone = (l.JobStatus && String(l.JobStatus).toUpperCase() === 'COMPLETED') || (jobRef && Number(jobRef.TargetQuantity || 0) > 0 && Number(jobRef.ProducedQty || 0) >= Number(jobRef.TargetQuantity || 0));
+const pltCnt = Math.floor(availRolls / 120);
+const statusPill = isJobDone
+  ? '<span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>จบ JOB แล้ว</span>'
+  : (pltCnt >= 1
+      ? `<span class="badge bg-primary"><i class="bi bi-box-seam-fill me-1"></i>ครบ ${pltCnt > 1 ? (pltCnt + ' พาเลท') : 'พาเลท'}</span>`
+      : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">⏳ กำลังสะสม</span>');
 return `<tr>
 <td class="text-center"><input type="checkbox" class="form-check-input trf-chk" data-id="${esc(l.FinishedLotID)}"></td>
 <td class="text-nowrap">${esc(l.ProductionDate || String(l.CreatedAt || '').slice(0, 10) || '-')}</td>
@@ -10813,7 +10824,7 @@ return `<tr>
 <td class="text-end tabular-nums">${prodRolls.toLocaleString('th-TH')}</td>
 <td class="text-end tabular-nums">${weightKg.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
 <td class="text-end fw-bold text-primary tabular-nums">${availRolls.toLocaleString('th-TH')}</td>
-<td><input type="number" class="form-control form-control-sm trf-qty" data-id="${esc(l.FinishedLotID)}" min="1" max="${availRolls}" value="${availRolls}"></td>
+<td class="text-center text-nowrap"><input type="hidden" class="trf-qty" data-id="${esc(l.FinishedLotID)}" value="${availRolls}">${statusPill}</td>
 </tr>`;
 }).join('') || '<tr><td colspan="10" class="text-center text-muted py-3">ไม่มี LOT พร้อมส่งมอบ</td></tr>';
 }
