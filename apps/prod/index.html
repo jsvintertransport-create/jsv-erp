@@ -2595,7 +2595,36 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 <!-- [VIEW: WAREHOUSE TRANSFER TO IMS] -->
 <section id="view-transfer" class="view-section d-none">
-<div class="row g-3 mb-3">
+<div id="trfShiftActionCards" class="row g-3 mb-3">
+<div class="col-12 col-md-4">
+<div class="kpi-card border-left-primary kpi-clickable h-100" id="trfShiftCardA" onclick="openShiftScrapSummaryModal('SHIFT-A')">
+<div class="d-flex justify-content-between align-items-center">
+<div><div class="small text-muted fw-semibold">สถานะกะเช้า (SHIFT-A)</div><div class="fs-5 fw-bold text-secondary mt-1" id="trfShiftCardAVal">⏳ กะเช้ายังไม่ปิด</div></div>
+<div class="jsv-kpi-icon kpi-icon-amber" id="trfShiftCardAIcon"><i class="bi bi-sun-fill"></i></div>
+</div>
+<div class="small text-muted mt-1" id="trfShiftCardASub">แตะเพื่อสรุป Scrap &amp; ปิดกะเช้า</div>
+</div>
+</div>
+<div class="col-12 col-md-4">
+<div class="kpi-card border-left-primary kpi-clickable h-100" id="trfShiftCardB" onclick="openShiftScrapSummaryModal('SHIFT-B')">
+<div class="d-flex justify-content-between align-items-center">
+<div><div class="small text-muted fw-semibold">สถานะกะดึก (SHIFT-B)</div><div class="fs-5 fw-bold text-secondary mt-1" id="trfShiftCardBVal">⏳ กะดึกยังไม่ปิด</div></div>
+<div class="jsv-kpi-icon kpi-icon-slate" id="trfShiftCardBIcon"><i class="bi bi-moon-fill"></i></div>
+</div>
+<div class="small text-muted mt-1" id="trfShiftCardBSub">แตะเพื่อสรุป Scrap &amp; ปิดกะดึก</div>
+</div>
+</div>
+<div class="col-12 col-md-4">
+<div class="kpi-card border-left-warning kpi-clickable h-100" id="btnShiftCloseTransferBar" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-color:#f59e0b;" onclick="openShiftScrapSummaryModal()">
+<div class="d-flex justify-content-between align-items-center">
+<div><div class="small text-warning-emphasis fw-bold">สรุปผลผลิต &amp; ส่งรายงาน</div><div class="fs-5 fw-bold text-dark mt-1"><i class="bi bi-moon-stars-fill text-warning me-1"></i>ปิดกะ &amp; สรุป Scrap</div></div>
+<div class="jsv-kpi-icon kpi-icon-amber"><i class="bi bi-clipboard2-check-fill"></i></div>
+</div>
+<div class="small text-warning-emphasis mt-1">กรอก Scrap ชั่งรวม &amp; ส่งเข้ากลุ่ม Telegram</div>
+</div>
+</div>
+</div>
+<div id="trfKpiCardsWrap" class="row g-3 mb-3 d-none">
 <div class="col-6 col-lg-3">
 <div class="kpi-card border-left-warning kpi-clickable" id="trfCardPendingSup" onclick="filterTransferByStatus('Pending Supervisor Approval')">
 <div class="d-flex justify-content-between align-items-center">
@@ -2633,19 +2662,13 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 </div>
 </div>
 </div>
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-<div class="jsv-step-tabs mb-0" role="tablist">
+<div class="jsv-step-tabs mb-3" role="tablist">
 <button type="button" class="jsv-step-tab active" id="trfTabBtnCreate" onclick="switchTransferTab('create')">
 <i class="bi bi-plus-circle"></i> 1. เลือก LOT สร้างใบส่งมอบ <span class="badge bg-primary" id="trfTabAvailBadge">0</span>
 </button>
 <button type="button" class="jsv-step-tab" id="trfTabBtnHistory" onclick="switchTransferTab('history')">
 <i class="bi bi-clock-history"></i> 2. ประวัติใบส่งมอบเข้าคลัง WH-03 <span class="badge bg-secondary" id="trfTabHistBadge">0</span>
 </button>
-</div>
-<div class="d-flex flex-wrap align-items-center gap-2">
-<span id="rwShiftStatusBadges" class="d-inline-flex flex-wrap align-items-center gap-1"></span>
-<button type="button" id="btnShiftCloseTransferBar" class="btn btn-warning btn-sm fw-bold text-dark shadow-sm" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP" onclick="openShiftScrapSummaryModal()"><i class="bi bi-moon-stars-fill me-1"></i>ปิดกะ &amp; สรุป Scrap</button>
-</div>
 </div>
 <div id="trfTabPaneCreate" class="card-jsv p-3 mb-3">
 <h6 class="fw-bold mb-3"><i class="bi bi-truck me-1 text-success"></i> สร้างใบส่งมอบสินค้าเข้าคลัง (Production → JSV IMS WH-03)</h6>
@@ -9219,7 +9242,13 @@ if (!window._RW_QUEUE_SORT_MODE) {
 const sortSel = document.getElementById('rwQueueSortMode');
 if (sortSel && sortSel.value !== window._RW_QUEUE_SORT_MODE) sortSel.value = window._RW_QUEUE_SORT_MODE;
 
-const allOpen = (window._RW_JOBS_LIST || []).filter(j => j.JobStatus !== 'Closed');
+const allOpen = (window._RW_JOBS_LIST || []).filter(j => {
+  if (j.JobStatus === 'Closed') return false;
+  const tQ = Math.max(1, Number(j.TargetQuantity || 0));
+  const pQ = Number(j.ProducedQty || 0);
+  if (pQ >= tQ) return false; // Hide 100%-completed JOBs from operator queue immediately
+  return true;
+});
 // Build machine filter pill counts
 const counts = {};
 allOpen.forEach(j => {
@@ -10231,8 +10260,7 @@ Swal.fire('ไม่สามารถเปิดหน้าต่างรั
 }
 
 function renderTodayShiftStatusBadges_(stObj) {
-const el = document.getElementById('rwShiftStatusBadges');
-if (!el || !stObj) return;
+if (!stObj) return;
 const fmtT = (iso) => {
   const s = String(iso || '');
   const m = s.match(/T(\d{2}:\d{2})/);
@@ -10240,13 +10268,27 @@ const fmtT = (iso) => {
 };
 const a = stObj['SHIFT-A'] || {};
 const b = stObj['SHIFT-B'] || {};
-const pillA = a.closed
-  ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-A')" title="ปิดโดย ${esc(a.closedBy || '-')}">✅ กะเช้าปิดแล้ว${fmtT(a.closedAt) ? (' (' + fmtT(a.closedAt) + ')') : ''}</span>`
-  : `<span class="badge bg-light text-secondary border" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-A')">⏳ กะเช้ายังไม่ปิด</span>`;
-const pillB = b.closed
-  ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-B')" title="ปิดโดย ${esc(b.closedBy || '-')}">✅ กะดึกปิดแล้ว${fmtT(b.closedAt) ? (' (' + fmtT(b.closedAt) + ')') : ''}</span>`
-  : `<span class="badge bg-light text-secondary border" style="cursor:pointer;font-size:.7rem;" onclick="openShiftScrapSummaryModal('SHIFT-B')">⏳ กะดึกยังไม่ปิด</span>`;
-el.innerHTML = pillA + pillB;
+const setCard = (prefix, shObj, lbl) => {
+  const card = document.getElementById(prefix);
+  const valEl = document.getElementById(prefix + 'Val');
+  const subEl = document.getElementById(prefix + 'Sub');
+  const icoEl = document.getElementById(prefix + 'Icon');
+  if (!valEl) return;
+  if (shObj.closed) {
+    if (card) { card.classList.remove('border-left-primary'); card.classList.add('border-left-success'); }
+    valEl.className = 'fs-5 fw-bold text-success mt-1';
+    valEl.textContent = `✅ ${lbl}ปิดแล้ว${fmtT(shObj.closedAt) ? (' (' + fmtT(shObj.closedAt) + ')') : ''}`;
+    if (subEl) subEl.textContent = `ปิดโดย ${shObj.closedBy || '-'} · Scrap ${Number(shObj.scrapKg || 0).toFixed(1)} กก.`;
+    if (icoEl) icoEl.className = 'jsv-kpi-icon kpi-icon-green';
+  } else {
+    if (card) { card.classList.remove('border-left-success'); card.classList.add('border-left-primary'); }
+    valEl.className = 'fs-5 fw-bold text-secondary mt-1';
+    valEl.textContent = `⏳ ${lbl}ยังไม่ปิด`;
+    if (subEl) subEl.textContent = `แตะเพื่อสรุป Scrap & ปิด${lbl}`;
+  }
+};
+setCard('trfShiftCardA', a, 'กะเช้า');
+setCard('trfShiftCardB', b, 'กะดึก');
 }
 
 async function openShiftScrapSummaryModal(defaultShift) {
@@ -10260,20 +10302,20 @@ window._loadShiftClosingPreview_ = async () => {
   try {
     const s = await callApi('getShiftClosingSummary', { recordDate: dt, shiftCode: sh });
     const shState = (s && s.todayShiftStatuses && s.todayShiftStatuses[sh]) || {};
-    const closedTag = shState.closed ? `<span class="badge bg-success ms-1">เคยปิดกะนี้แล้วโดย ${esc(shState.closedBy || '-')}</span>` : '<span class="badge bg-warning text-dark ms-1">ยังไม่ปิดกะนี้</span>';
+    const closedTag = shState.closed ? `<span class="badge bg-success ms-1">ปิดกะแล้วโดย ${esc(shState.closedBy || '-')}</span>` : '<span class="badge bg-warning text-dark ms-1">ยังไม่ปิดกะนี้</span>';
     const pendHtml = Number(s.pendingTransferLotsCount || 0) > 0
-      ? `<div class="mt-1 text-danger fw-semibold"><i class="bi bi-truck me-1"></i>ค้างรอส่งมอบคลัง WH-03: ${Number(s.pendingTransferLotsCount).toLocaleString('th-TH')} LOT (${Number(s.pendingTransferRolls || 0).toLocaleString('th-TH')} ม้วน) <span class="text-muted fw-normal">— ส่งเฉพาะพาเลทที่เต็มเลทแล้วได้</span></div>`
+      ? `<div class="mt-1 text-danger fw-semibold"><i class="bi bi-truck me-1"></i>ค้างรอส่งคลังรวมทุกกะ: ${Number(s.pendingTransferLotsCount).toLocaleString('th-TH')} LOT (${Number(s.pendingTransferRolls || 0).toLocaleString('th-TH')} ม้วน) <span class="text-muted fw-normal">— ส่งเฉพาะพาเลทที่เต็มเลทแล้ว</span></div>`
       : `<div class="mt-1 text-success fw-semibold"><i class="bi bi-check2-circle me-1"></i>ไม่มี FG LOT ค้างรอส่งคลัง WH-03</div>`;
     const pJobs = Array.isArray(s.pendingJobs) ? s.pendingJobs : [];
     const pJobsHtml = pJobs.length > 0
-      ? `<div class="mt-2 pt-2 border-top"><div class="fw-bold text-dark mb-1" style="font-size:11.5px;">📌 งานค้างส่งต่อกะถัดไป (${pJobs.length} JOB — ม้วนยังไม่เต็มเลทปล่อยให้กะถัดไปทำต่อได้):</div><div style="max-height:92px;overflow:auto;">${pJobs.map(pj => `<div class="d-flex justify-content-between py-0 border-bottom" style="font-size:11px;"><span><strong class="font-monospace text-primary">${esc(pj.jobNo)}</strong> · ${esc(pj.customerName || '-')}</span><span class="tabular-nums fw-semibold">${Number(pj.producedQty || 0)}/${Number(pj.targetQty || 0)} <span class="text-danger">(เหลือ ${Number(pj.remainingQty || 0)})</span></span></div>`).join('')}</div></div>`
+      ? `<div class="mt-2 pt-2 border-top"><div class="fw-bold text-dark mb-1" style="font-size:11.5px;">📌 งานค้างส่งต่อกะถัดไป (${pJobs.length} JOB):</div><div style="max-height:92px;overflow:auto;">${pJobs.map(pj => `<div class="d-flex justify-content-between py-0 border-bottom" style="font-size:11px;"><span><strong class="font-monospace text-primary">${esc(pj.jobNo)}</strong> · ${esc(pj.customerName || '-')}</span><span class="tabular-nums fw-semibold">${Number(pj.producedQty || 0)}/${Number(pj.targetQty || 0)} <span class="text-danger">(เหลือ ${Number(pj.remainingQty || 0)})</span></span></div>`).join('')}</div></div>`
       : '';
     box.innerHTML = `
       <div class="d-flex justify-content-between align-items-center mb-1"><strong class="text-primary">สรุปยอดผลิตในกะ (${sh === 'SHIFT-B' ? 'กะดึก' : 'กะเช้า'})</strong>${closedTag}</div>
       <div class="row g-1 text-center">
         <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">เป่าจัมโบ้</div><div class="fw-bold text-dark">${Number(s.jumboRolls || 0)} ม้วน · ${Number(s.jumboKg || 0).toFixed(1)} กก.</div></div></div>
         <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">กรอ/เป่าจบ FG</div><div class="fw-bold text-success">${Number(s.fgGoodRolls || 0)} ม้วน · ${Number(s.fgWeightKg || 0).toFixed(1)} กก.</div></div></div>
-        <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">Scrap หน้าเครื่อง</div><div class="fw-bold text-danger">${Number(s.fgInlineScrapKg || 0).toFixed(2)} กก. · ตกเกรด ${Number(s.fgInlineOffRolls || 0)}</div></div></div>
+        <div class="col-4"><div class="p-1 rounded bg-white border"><div class="text-muted" style="font-size:10.5px;">Scrap หน้าเครื่อง</div><div class="fw-bold text-danger">${Number(s.fgInlineScrapKg || 0).toFixed(2)} กก.</div></div></div>
       </div>
       ${pendHtml}${pJobsHtml}`;
   } catch (err) {
@@ -10283,18 +10325,13 @@ window._loadShiftClosingPreview_ = async () => {
 
 const r = await Swal.fire({
 title: '<i class="bi bi-moon-stars-fill text-warning me-1"></i> ปิดกะ & สรุปยอด Scrap ประจำกะ',
-width: 650,
+width: 600,
 html: `<div class="text-start small row g-2">
-<div class="col-12 p-2 rounded bg-info bg-opacity-10 border border-info-subtle text-dark" style="font-size:12px;"><i class="bi bi-info-circle-fill text-info me-1"></i><strong>ปิดกะแบบไม่หยุดไลน์:</strong> กะถัดไปเดินเครื่องและลงยอดต่อได้ทันที — ระบบจะส่งรายงานสรุปเข้า Telegram กลุ่มผลิตอัตโนมัติ (ส่วนเม็ดบดค่อยไปรับเข้าเมื่อบดเศษเสร็จตามเดิม)</div>
 <div class="col-6"><label class="form-label fw-bold mb-1">วันที่ผลิต *</label><input type="date" id="ssDate" class="form-control form-control-sm" value="${todayStr()}" onchange="window._loadShiftClosingPreview_()"></div>
 <div class="col-6"><label class="form-label fw-bold mb-1">กะที่ปิด *</label><select id="ssShift" class="form-select form-select-sm" onchange="window._loadShiftClosingPreview_()"><option value="SHIFT-A" ${initShift === 'SHIFT-A' ? 'selected' : ''}>กะเช้า (SHIFT-A)</option><option value="SHIFT-B" ${initShift === 'SHIFT-B' ? 'selected' : ''}>กะดึก (SHIFT-B)</option></select></div>
 <div class="col-12"><div id="ssLiveSummaryBox" class="p-2 rounded bg-light border"></div></div>
-<div class="col-4"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap ชั่งรวมเพิ่ม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
-<div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">ม้วนตกเกรดเพิ่ม (ม้วน)</label><input type="number" min="0" id="ssOffRolls" class="form-control form-control-sm text-end fw-bold" value="0"></div>
-<div class="col-4"><label class="form-label fw-bold text-warning-emphasis mb-1">นน.ม้วนตกเกรด (กก.)</label><input type="number" step="0.01" min="0" id="ssOffKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">การจัดการเศษ (Disposition)</label><select id="ssDisp" class="form-select form-select-sm"><option value="REGRIND">รอส่งบดเป็นเม็ดบด (Regrind)</option><option value="SELL_SCRAP">แยกขายเศษ Scrap</option><option value="DOWNGRADE_SALE">ขายม้วนตกเกรดราคาพิเศษ</option></select></div>
-<div class="col-6"><label class="form-label fw-bold mb-1">เครื่องจักร / อ้างอิง (ถ้ามี)</label><input type="text" id="ssMachine" class="form-control form-control-sm" value="ALL" placeholder="เช่น ALL หรือ SLIT-1"></div>
-<div class="col-12"><label class="form-label fw-bold mb-1">หมายเหตุส่งมอบให้กะถัดไป</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น ฝากต่อ JOB-xxxx / เปลี่ยนมีดสลิตแล้ว / ถุงเศษวางหน้าเครื่องบด"></div>
+<div class="col-12 col-md-5"><label class="form-label fw-bold text-danger mb-1">เศษ Scrap ชั่งรวมเพิ่ม (กก.)</label><input type="number" step="0.01" min="0" id="ssScrapKg" class="form-control form-control-sm text-end fw-bold" value="0"></div>
+<div class="col-12 col-md-7"><label class="form-label fw-bold mb-1">หมายเหตุส่งมอบให้กะถัดไป</label><input type="text" id="ssRemark" class="form-control form-control-sm" placeholder="เช่น ฝากต่อ JOB / ถุงเศษวางหน้าเครื่องบด"></div>
 </div>`,
 didOpen: () => { window._loadShiftClosingPreview_(); },
 showCancelButton: true,
@@ -10303,16 +10340,14 @@ confirmButtonColor: '#D97706',
 cancelButtonText: 'ยกเลิก',
 preConfirm: () => {
 const scrapKg = Math.max(0, Number((document.getElementById('ssScrapKg') || {}).value || 0));
-const offSpecRolls = Math.max(0, Number((document.getElementById('ssOffRolls') || {}).value || 0));
-const offSpecKg = Math.max(0, Number((document.getElementById('ssOffKg') || {}).value || 0));
 return {
 isShiftClose: true,
 recordDate: (document.getElementById('ssDate') || {}).value || todayStr(),
 shiftCode: (document.getElementById('ssShift') || {}).value || 'SHIFT-A',
-machineCode: String((document.getElementById('ssMachine') || {}).value || 'ALL').trim(),
+machineCode: 'ALL',
 jobNo: '',
-scrapKg, offSpecRolls, offSpecKg,
-disposition: (document.getElementById('ssDisp') || {}).value || 'REGRIND',
+scrapKg, offSpecRolls: 0, offSpecKg: 0,
+disposition: 'REGRIND',
 remark: String((document.getElementById('ssRemark') || {}).value || '').trim()
 };
 }
@@ -10515,7 +10550,6 @@ successTitle: isDirect ? 'บันทึกเป่าจบหน้าเค
 successText: (res) => `FG LOT: ${res.fgLot} (${res.status === 'CONFIRMED' ? 'พร้อมส่งคลัง WH-03' : 'รออนุมัติย้อนหลัง'})`,
 onSuccess: (res, { sameView }) => {
 if (sameView) {
-// Keep #rwWorkModal open on the same JOB so operator can enter next round or print sticker immediately
 ['rwGoodRolls', 'rwLot'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
 ['rwOffRolls', 'rwScrap'].forEach(id => { const el = document.getElementById(id); if (el) el.value = '0'; });
 window._rwExtraJumbos = [];
@@ -10525,25 +10559,13 @@ const ovBox = document.getElementById('rwMicronOverrideBox');
 if (ovBox) { ovBox.classList.add('d-none'); ovBox.innerHTML = ''; }
 const saveBtn = document.getElementById('btnSaveRewind');
 if (saveBtn) saveBtn.disabled = false;
-const lastBar = document.getElementById('rwModalLastSavedBar');
-const lastTxt = document.getElementById('rwModalLastSavedText');
-const printBtn = document.getElementById('btnRwPrintLastLot');
-if (lastBar && lastTxt && res && res.fgLot) {
-  lastTxt.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i>บันทึกล่าสุดสำเร็จ: <span class="font-monospace fw-bold">${esc(res.fgLot)}</span> (${Number(rwGoodChk || 0).toLocaleString('th-TH')} ม้วน)${res.micronOverrideNote ? ' · <span class="text-warning-emphasis">ใช้ไมครอนทดแทนแล้ว</span>' : ''}`;
-  if (printBtn) printBtn.onclick = () => printJobDoc(rwJobVal, 'LABEL');
-  lastBar.classList.remove('d-none');
-}
+closeRewindWorkModal_();
 updateRewindLiveCalc_();
-setTimeout(() => { const g = document.getElementById('rwGoodRolls'); if (g) g.focus(); }, 180);
 }
 },
 refresh: async () => {
 try { delete _VIEW_LOADED_VER['planning']; delete _VIEW_LOADED_VER['transfer']; delete _VIEW_LOADED_VER['reports']; delete _VIEW_LOADED_VER['jumbo_daily']; } catch (e) {}
 await loadRewindViewBundle(1);
-const modalEl = document.getElementById('rwWorkModal');
-if (rwJobVal && modalEl && modalEl.classList.contains('show')) {
-  await scanOrLookupRewindJob(rwJobVal);
-}
 }
 });
 }
@@ -10618,6 +10640,16 @@ const routeHtml = isDirect
 const mcTxt = [l.MachineCode, l.Shift].filter(Boolean).join(' / ');
 const offTxt = Number(l.OffGradeRolls || 0) > 0 ? ` · <span class="text-danger">ตกเกรด ${Number(l.OffGradeRolls)}</span>` : '';
 const availQty = Number(l.AvailableForTransferQty || 0);
+const jobRef = (window._RW_JOBS_LIST || []).find(jj => String(jj.JobID) === String(l.JobID));
+const isJobDone = jobRef && Number(jobRef.TargetQuantity || 0) > 0 && Number(jobRef.ProducedQty || 0) >= Number(jobRef.TargetQuantity || 0);
+const isFullPallet = !isCancelled && !isPending && Number(l.GoodRolls || 0) >= 120;
+const smartStatusBadge = (!isCancelled && !isPending && availQty > 0)
+  ? (isJobDone
+      ? '<span class="badge bg-success me-1"><i class="bi bi-check-circle-fill me-1"></i>จบ JOB แล้ว</span>'
+      : (isFullPallet
+          ? '<span class="badge bg-primary me-1"><i class="bi bi-box-seam-fill me-1"></i>ครบพาเลท</span>'
+          : `<span class="badge ${stInfo.badgeCls} me-1">${esc(stInfo.label)}</span>`))
+  : `<span class="badge ${stInfo.badgeCls} me-1">${esc(stInfo.label)}</span>`;
 
 return `<tr class="clickable-row ${stInfo.accentCls}" data-status="${esc(l.Status || '')}" onclick="openEntityDetailModal('FGLOT', '${esc(l.LOTNo)}', event)">
 <td>
@@ -10645,7 +10677,7 @@ ${l.Workers && l.Workers.length ? `<div class="text-muted" style="font-size:11px
 <span class="fw-bold ${availQty > 0 ? 'text-success fs-6' : 'text-muted'}">${availQty.toLocaleString('th-TH')}</span>
 </td>
 <td class="text-end text-nowrap" onclick="event.stopPropagation()">
-<span class="badge ${stInfo.badgeCls} me-1">${esc(stInfo.label)}</span>
+${smartStatusBadge}
 ${isPending && ['ADMIN','PROD_SUP','PROD_MGR'].includes(CURRENT_USER.RoleCode) ? `<button class="btn btn-success btn-sm py-0 px-2 me-1" onclick="doApproveBackdated('${esc(l.FinishedLotID)}')">อนุมัติ</button>` : ''}
 ${!isCancelled && l.JobID ? `<button class="btn btn-outline-primary btn-sm py-0 px-2" onclick="openLabelPrintStudio('${esc(l.JobID)}','PALLET')" title="พิมพ์ใบชี้บ่งพาเลท A5"><i class="bi bi-printer me-1"></i>ใบพาเลท</button>` : ''}
 <div class="btn-group ms-1">
@@ -16406,10 +16438,14 @@ const pC = document.getElementById('trfTabPaneCreate');
 const pH = document.getElementById('trfTabPaneHistory');
 const bC = document.getElementById('trfTabBtnCreate');
 const bH = document.getElementById('trfTabBtnHistory');
+const kpiWrap = document.getElementById('trfKpiCardsWrap');
+const shiftCards = document.getElementById('trfShiftActionCards');
 if (pC) pC.classList.toggle('d-none', isHist);
 if (pH) pH.classList.toggle('d-none', !isHist);
 if (bC) bC.classList.toggle('active', !isHist);
 if (bH) bH.classList.toggle('active', isHist);
+if (kpiWrap) kpiWrap.classList.toggle('d-none', !isHist);
+if (shiftCards) shiftCards.classList.toggle('d-none', isHist);
 }
 function updateTransferKpiCards(summaryCounts) {
 const list = window.LAST_TRF_LIST || [];
