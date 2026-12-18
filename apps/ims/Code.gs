@@ -7780,10 +7780,11 @@ function handleWarehouseBridgeWebhook_(body) {
   if (!body) return null;
   const action = String(body.action || body.event || '').trim();
   const isSoPkg = ['notifyPackagingForSO', 'PACKAGING_PREP_ALERT'].includes(action);
+  const isJobPkgCheck = action === 'checkJobPackagingAndAlert';
   const isProdFg = ['receiveProductionTransfer', 'PROD_TRANSFER_CONFIRM'].includes(action);
   const isProdResinReq = ['receiveProdResinRequest', 'PROD_DAILY_RESIN_REQUEST'].includes(action);
   const isProdResinStatus = action === 'getProdResinRequestStatuses';
-  if (!isSoPkg && !isProdFg && !isProdResinReq && !isProdResinStatus) return null;
+  if (!isSoPkg && !isJobPkgCheck && !isProdFg && !isProdResinReq && !isProdResinStatus) return null;
 
   const props = PropertiesService.getScriptProperties();
   const expectedSecret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
@@ -7797,6 +7798,9 @@ function handleWarehouseBridgeWebhook_(body) {
   const dataPayload = body.payload || body.data || {};
   if (isSoPkg) {
     return receiveSOPackagingAlert_(dataPayload, String(body.requestId || ''));
+  }
+  if (isJobPkgCheck) {
+    return checkJobPackagingAndAlert_(dataPayload, String(body.requestId || ''));
   }
   if (isProdFg) {
     return receiveProductionFGTransfer_(dataPayload, String(body.requestId || ''));
@@ -7995,6 +7999,84 @@ function receiveSOPackagingAlert_(payload, requestId) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function checkJobPackagingAndAlert_(payload, requestId) {
+  const products = getCachedProductCatalog_();
+  const balances = getSheetData_('StockBalances');
+  const warehouses = getCachedWarehouses_();
+
+  // Compute open incoming PO qty by ProductId
+  const poQtyByProd = {};
+  try {
+    const hdrMap = {};
+    getSheetData_('IncomingHeaders').forEach(h => {
+      const st = String(h.Status || '').toUpperCase();
+      if (!['COMPLETED', 'CANCELLED', 'CLOSED', 'REJECTED'].includes(st)) hdrMap[String(h.IncomingId)] = true;
+    });
+    getSheetData_('IncomingItems').forEach(it => {
+      if (!hdrMap[String(it.IncomingId)]) return;
+      const rem = Math.max(0, Number(it.ExpectedQty || it.OrderedQty || 0) - Number(it.ReceivedQty || 0));
+      if (rem > 0) poQtyByProd[String(it.ProductId)] = (poQtyByProd[String(it.ProductId)] || 0) + rem;
+    });
+  } catch (ePo) {}
+
+  const targetQty = Math.max(0, Number(payload.targetQty || 0));
+  const cartonsQty = Math.max(0, Number(payload.cartonsQty || 0));
+  const boxCode = String(payload.boxCode || '').replace(/^ิ/, '').trim();
+  const coreCode = String(payload.coreCode || '').trim();
+  const capCode = String(payload.capCode || '').trim();
+  const boxSku = String(payload.boxSku || '').trim();
+  const coreSku = String(payload.coreSku || '').trim();
+  const coreWt = Number(payload.coreWeightKg || 0);
+
+  const bRes = resolvePackagingItemInIms_('BOX', boxCode, boxSku, 0, products, balances, warehouses);
+  const cRes = resolvePackagingItemInIms_('CORE', coreCode, coreSku, coreWt, products, balances, warehouses);
+  const pRes = resolvePackagingItemInIms_('CAP', capCode, '', 0, products, balances, warehouses);
+
+  const items = [];
+  if (bRes.status === 'NO_BOX') {
+    items.push({ kind: 'BOX', label: 'กล่อง', status: 'NO_BOX', note: boxCode ? ('ไม่ใช้กล่อง (' + boxCode + ')') : 'ไม่ใช้กล่อง', reqQty: 0, onHandQty: 0, incomingPoQty: 0, shortageQty: 0 });
+  } else if (cartonsQty > 0 || boxCode || boxSku) {
+    const onH = Number(bRes.qty || 0);
+    const poIn = bRes.productId ? Number(poQtyByProd[String(bRes.productId)] || 0) : 0;
+    const req = cartonsQty > 0 ? cartonsQty : 0;
+    items.push({ kind: 'BOX', label: 'กล่อง', code: boxCode, sku: bRes.sku || boxSku, name: bRes.name || '', status: bRes.status, reqQty: req, onHandQty: onH, incomingPoQty: poIn, shortageQty: bRes.status === 'FOUND' ? Math.max(0, req - onH) : 0 });
+  }
+  if (coreCode || coreSku) {
+    const onH = Number(cRes.qty || 0);
+    const poIn = cRes.productId ? Number(poQtyByProd[String(cRes.productId)] || 0) : 0;
+    const req = targetQty;
+    items.push({ kind: 'CORE', label: 'แกน', code: coreCode, sku: cRes.sku || coreSku, name: cRes.name || '', status: cRes.status, reqQty: req, onHandQty: onH, incomingPoQty: poIn, shortageQty: cRes.status === 'FOUND' ? Math.max(0, req - onH) : 0 });
+  }
+  if (capCode && capCode !== '-') {
+    const onH = Number(pRes.qty || 0);
+    const poIn = pRes.productId ? Number(poQtyByProd[String(pRes.productId)] || 0) : 0;
+    const req = targetQty * 2;
+    items.push({ kind: 'CAP', label: 'จุก', code: capCode, sku: pRes.sku || '', name: pRes.name || '', status: pRes.status, reqQty: req, onHandQty: onH, incomingPoQty: poIn, shortageQty: pRes.status === 'FOUND' ? Math.max(0, req - onH) : 0 });
+  }
+
+  const hasShortage = items.some(it => Number(it.shortageQty || 0) > 0);
+  if (hasShortage) {
+    const shortTxt = items.filter(it => it.shortageQty > 0).map(it => it.label + ' ' + (it.code || it.sku) + ' ขาด ' + it.shortageQty).join(', ');
+    appendNotification_(
+      `JOB ใหม่ ${payload.jobNumber || '-'} (${payload.customerName || '-'}) พบสต็อกบรรจุภัณฑ์ไม่พอ: ${shortTxt}`,
+      'Warning', 'ALL', 'สต็อกแกน/กล่องไม่พอตาม JOB ใหม่', 'JOB_PKG', String(payload.jobNumber || '')
+    );
+  }
+  if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendJobPackagingCheckAlert === 'function') {
+    JSV_NOTIFY.sendJobPackagingCheckAlert({
+      jobNumber: payload.jobNumber || '',
+      soNumber: payload.soNumber || '',
+      customerName: payload.customerName || '',
+      itemCode: payload.itemCode || '',
+      itemName: payload.itemName || '',
+      targetQty: targetQty,
+      dueDate: payload.dueDate || '',
+      items: items
+    });
+  }
+  return okResponse_('ตรวจเช็คสต็อกแกน/กล่องตาม JOB เรียบร้อย', { jobNumber: payload.jobNumber, hasShortage: hasShortage, items: items });
 }
 
 function getSOPackagingQueue_(payload, ctx) {

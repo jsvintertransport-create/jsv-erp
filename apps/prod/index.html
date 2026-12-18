@@ -9581,7 +9581,10 @@ const prdQ = Number(res.progress.producedGoodRolls || 0);
 const unitLbl = esc(res.item.PackagingUnit || 'ม้วน');
 window._RW_MODAL_KPI_BASE = { tgtQ, prdQ, unitLbl };
 renderRwDetQtyBoxes_(tgtQ, prdQ, unitLbl, Math.max(0, Number((document.getElementById('rwGoodRolls') || {}).value || 0)));
-document.getElementById('rwDetPkg').textContent = `${res.item.BoxCode || '-'} / ${res.item.CoreCode || '-'} / ${res.item.CapCode || '-'}`;
+const effPkgCore = typeof resolveEffectiveCoreCode_ === 'function'
+  ? resolveEffectiveCoreCode_(res.item.CoreCode, res.item.CoreWeightKg, res.item.ProductType, res.item.ItemCode)
+  : (res.item.CoreCode || '-');
+document.getElementById('rwDetPkg').textContent = `${res.item.BoxCode || '-'} / ${effPkgCore || '-'} / ${res.item.CapCode || '-'}`;
 document.getElementById('rwJobDetailCard').classList.remove('d-none');
 if (pill) { pill.className = 'p-2 rounded bg-success bg-opacity-25 border text-center small fw-bold text-success'; pill.textContent = 'ดึงข้อมูล ' + j.JOBNumber + ' สำเร็จ'; }
 const goodEl = document.getElementById('rwGoodRolls');
@@ -11570,6 +11573,9 @@ const std = [
 ];
 const hit = std.find(s => Math.abs(wt - s.w) < 0.008);
 return hit ? hit.code : 'CORE-2IN-50CM';
+}
+if (!isMachine && up.indexOf('CORE-3IN-') === 0 && up !== 'CORE-3IN-50CM') {
+return up.replace(/^CORE-3IN-/, 'CORE-2IN-');
 }
 return raw;
 }

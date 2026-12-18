@@ -737,6 +737,42 @@ async function sendShiftClosingAlert(info) {
   return postTelegram(token, chatId, tgText);
 }
 
+async function sendJobPackagingCheckAlert(info) {
+  if (!info) return { ok: false, skipped: true };
+  const items = Array.isArray(info.items) ? info.items : [];
+  const hasShortage = items.some(it => Number(it.shortageQty || 0) > 0);
+  const titleLine = hasShortage
+    ? `🚨 <b>แจ้งเตือนสต็อกแกน/กล่องไม่พอ! (JOB ใหม่)</b>`
+    : `📦 <b>ตรวจเช็คสต็อกแกน/กล่องตาม JOB ใหม่</b>`;
+  const linesTxt = items.map(it => {
+    const label = escHtml(it.label || it.kind || '-');
+    if (it.status === 'NO_BOX' || it.status === 'NONE') {
+      return `• <b>${label}:</b> ${escHtml(it.note || 'ไม่ใช้')}`;
+    }
+    if (it.status === 'NOT_FOUND') {
+      return `• <b>${label} (${escHtml(it.code || '-')}):</b> ต้องใช้ ${fmtNum(it.reqQty)} · ⚠️ <i>ยังไม่ผุกรหัสในคลัง IMS</i>`;
+    }
+    const skuTxt = it.sku ? ` <code>${escHtml(it.sku)}</code>` : '';
+    const poTxt = Number(it.incomingPoQty || 0) > 0 ? ` · PO ค้างเข้า +${fmtNum(it.incomingPoQty)}` : '';
+    const stTxt = Number(it.shortageQty || 0) > 0
+      ? `→ 🚨 <b>ขาด ${fmtNum(it.shortageQty)}</b> (รีบเปิด PR/PO)`
+      : `→ ✅ <b>พอผลิต</b>`;
+    return `• <b>${label}</b>${skuTxt} (${escHtml(it.code || it.name || '-')}): ใช้ ${fmtNum(it.reqQty)} | คงเหลือ ${fmtNum(it.onHandQty)}${poTxt} ${stTxt}`;
+  }).join('\n');
+
+  const tgText = [
+    titleLine,
+    `━━━━━━━━━━━━━━━━━━`,
+    `🧾 <b>JOB:</b> <code>${escHtml(info.jobNumber || '-')}</code>${info.soNumber ? ` · <b>SO:</b> <code>${escHtml(info.soNumber)}</code>` : ''}`,
+    `🏢 <b>ลูกค้า:</b> ${escHtml(info.customerName || '-')}`,
+    `🎞️ <b>สินค้า:</b> ${escHtml(info.itemCode || '')} ${escHtml(info.itemName || '')} · <b>${fmtNum(info.targetQty)} ม้วน</b>${info.dueDate ? ` (ส่ง ${escHtml(info.dueDate)})` : ''}`,
+    linesTxt || '• ไม่มีรายการแกน/กล่องที่ต้องเตรียม',
+    `\n<i>ตรวจเช็คอัตโนมัติจากสต็อกคลัง IMS · ${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -750,5 +786,6 @@ module.exports = {
   sendImsAnomalyAndReorderDigest,
   sendPurchaseRequisitionAlert,
   sendIncomingReceiptAlert,
-  sendShiftClosingAlert
+  sendShiftClosingAlert,
+  sendJobPackagingCheckAlert
 };

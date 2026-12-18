@@ -3578,6 +3578,17 @@ function createJobFromSO_(user, payload, requestId) {
       : String(line.ProductionNote || line.LineNote || itemMaster.ProductionNote || itemMaster.ProductionRemark || so.Notes || so.Note || '').trim();
 
     ensureSheetColumns_('ProductionJobs', ['SOLineNo', 'ProductionNote', 'CustomerID', 'ItemID', 'CoreCode', 'Micron', 'WidthMm', 'LengthM', 'ActualMachineCode', 'ActualShiftCode', 'ProductionRoute', 'DirectBlowFormula', 'DirectBlowCoreInch']);
+    const canonicalCoreSpec = resolveCanonicalCoreSpec_(
+      line.CoreCode || itemMaster.CoreCode || '',
+      corePerRoll,
+      line.ProductType || itemMaster.ProductType,
+      line.ItemCode || itemMaster.ItemCode,
+      line.CoreSKU || itemMaster.CoreSKU
+    );
+    const jobBoxCode = line.BoxCode || itemMaster.BoxCode || '';
+    const jobCoreCode = canonicalCoreSpec.coreCode;
+    const jobCapCode = line.CapCode || itemMaster.CapCode || '';
+
     appendRowObject_('ProductionJobs', {
       JobID: jobId,
       JOBNumber: jobNumber,
@@ -3622,8 +3633,8 @@ function createJobFromSO_(user, payload, requestId) {
       GrossWeightKg: Number(grossPerRoll.toFixed(4)),
       RollsPerCarton: rollsPerCarton,
       PackagingUnit: line.PackagingUnit || itemMaster.PackagingUnit || 'ม้วน',
-      BoxCode: line.BoxCode || itemMaster.BoxCode || '',
-      CoreCode: resolveCanonicalCoreSpec_(line.CoreCode || itemMaster.CoreCode || '', corePerRoll, line.ProductType || itemMaster.ProductType, line.ItemCode || itemMaster.ItemCode, line.CoreSKU || itemMaster.CoreSKU).coreCode,
+      BoxCode: jobBoxCode,
+      CoreCode: jobCoreCode,
       Barcode: line.Barcode || itemMaster.Barcode || ''
     });
 
@@ -3645,6 +3656,39 @@ function createJobFromSO_(user, payload, requestId) {
           dueDate: line.DeliveryDate || so.DeliveryDate || '',
           productionNote: prodNote,
           createdBy: user.Username
+        });
+      }
+    } catch (_) {}
+
+    // Trigger Warehouse (IMS) live packaging stock check (BOX / CORE / CAP) + Telegram Warehouse alert
+    try {
+      const propsJ = PropertiesService.getScriptProperties();
+      const imsUrlJ = propsJ.getProperty('IMS_WEBAPP_URL') || APP_CONFIG.DEFAULT_IMS_URL;
+      const secretJ = propsJ.getProperty('IMS_SHARED_SECRET') || APP_CONFIG.DEFAULT_SHARED_SECRET;
+      if (imsUrlJ && secretJ) {
+        UrlFetchApp.fetch(imsUrlJ, {
+          method: 'post',
+          contentType: 'application/json',
+          muteHttpExceptions: true,
+          payload: JSON.stringify({
+            action: 'checkJobPackagingAndAlert',
+            secret: secretJ,
+            requestId: 'PKGCHK-' + jobNumber + '-' + Date.now(),
+            jobNumber: jobNumber,
+            soNumber: so.SONumber,
+            customerName: so.CustomerName,
+            itemCode: line.ItemCode,
+            itemName: line.ItemName,
+            targetQty: plannedQty,
+            cartonsQty: targetCartons,
+            boxCode: jobBoxCode,
+            coreCode: jobCoreCode,
+            capCode: jobCapCode,
+            boxSku: line.BoxSKU || itemMaster.BoxSKU || '',
+            coreSku: line.CoreSKU || itemMaster.CoreSKU || '',
+            coreWeightKg: Number(corePerRoll.toFixed(4)),
+            dueDate: line.DeliveryDate || so.DeliveryDate || ''
+          })
         });
       }
     } catch (_) {}
@@ -12942,6 +12986,11 @@ function resolveCanonicalCoreSpec_(coreCode, coreWeightKg, productType, itemCode
       outSku = std2InMatch.CoreSKU;
     }
     corrected = (outCode !== rawCode) || (outSku !== String(coreSku || '').trim());
+  } else if (!isMachineRoll && upCode.indexOf('CORE-3IN-') === 0 && upCode !== 'CORE-3IN-50CM') {
+    // Case 1B: Hand Roll with wider width (e.g. 100CM like HR-24) mislabeled as CORE-3IN-100CM -> CORE-2IN-100CM
+    outCode = upCode.replace(/^CORE-3IN-/, 'CORE-2IN-');
+    if (outSku === '00-0338') outSku = '';
+    corrected = true;
   } else if (upCode.indexOf('CORE-2IN-50CM') === 0 && std2InMatch) {
     // Already 2-inch 50cm: enrich missing CoreSKU from standard weight table
     if (!outSku) {
