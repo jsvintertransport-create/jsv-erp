@@ -2597,30 +2597,30 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <section id="view-transfer" class="view-section d-none">
 <div id="trfShiftActionCards" class="row g-3 mb-3">
 <div class="col-12 col-md-4">
-<div class="kpi-card border-left-primary kpi-clickable h-100" id="trfShiftCardA" onclick="openShiftScrapSummaryModal('SHIFT-A')">
+<div class="kpi-card kpi-clickable h-100 rounded-4 p-3" id="trfShiftCardA" style="background:linear-gradient(145deg,#ffffff 0%,#f0f9ff 100%);border:1.5px solid #bae6fd;border-bottom:4px solid #0284c7;box-shadow:0 10px 24px -8px rgba(2,132,199,.22),0 2px 6px rgba(15,23,42,.05);" onclick="openShiftScrapSummaryModal('SHIFT-A')">
 <div class="d-flex justify-content-between align-items-center">
-<div><div class="small text-muted fw-semibold">สถานะกะเช้า (SHIFT-A)</div><div class="fs-5 fw-bold text-secondary mt-1" id="trfShiftCardAVal">⏳ กะเช้ายังไม่ปิด</div></div>
-<div class="jsv-kpi-icon kpi-icon-amber" id="trfShiftCardAIcon"><i class="bi bi-sun-fill"></i></div>
+<div><div class="small fw-bold text-primary text-uppercase" style="letter-spacing:.4px;">กะเช้า · SHIFT-A</div><div class="fs-4 fw-bold text-dark mt-1" id="trfShiftCardAVal">⏳ กะเช้ายังไม่ปิด</div></div>
+<div class="rounded-3 d-flex align-items-center justify-content-center shadow-sm" id="trfShiftCardAIcon" style="width:48px;height:48px;background:linear-gradient(135deg,#fde047,#f59e0b);color:#fff;font-size:1.35rem;"><i class="bi bi-sun-fill"></i></div>
 </div>
-<div class="small text-muted mt-1" id="trfShiftCardASub">แตะเพื่อสรุป Scrap &amp; ปิดกะเช้า</div>
+<div class="small text-muted mt-2" id="trfShiftCardASub">แตะเพื่อสรุป Scrap &amp; ปิดกะเช้า</div>
 </div>
 </div>
 <div class="col-12 col-md-4">
-<div class="kpi-card border-left-primary kpi-clickable h-100" id="trfShiftCardB" onclick="openShiftScrapSummaryModal('SHIFT-B')">
+<div class="kpi-card kpi-clickable h-100 rounded-4 p-3" id="trfShiftCardB" style="background:linear-gradient(145deg,#ffffff 0%,#eef2ff 100%);border:1.5px solid #c7d2fe;border-bottom:4px solid #4f46e5;box-shadow:0 10px 24px -8px rgba(79,70,229,.22),0 2px 6px rgba(15,23,42,.05);" onclick="openShiftScrapSummaryModal('SHIFT-B')">
 <div class="d-flex justify-content-between align-items-center">
-<div><div class="small text-muted fw-semibold">สถานะกะดึก (SHIFT-B)</div><div class="fs-5 fw-bold text-secondary mt-1" id="trfShiftCardBVal">⏳ กะดึกยังไม่ปิด</div></div>
-<div class="jsv-kpi-icon kpi-icon-slate" id="trfShiftCardBIcon"><i class="bi bi-moon-fill"></i></div>
+<div><div class="small fw-bold text-indigo text-uppercase" style="letter-spacing:.4px;color:#4338ca;">กะดึก · SHIFT-B</div><div class="fs-4 fw-bold text-dark mt-1" id="trfShiftCardBVal">⏳ กะดึกยังไม่ปิด</div></div>
+<div class="rounded-3 d-flex align-items-center justify-content-center shadow-sm" id="trfShiftCardBIcon" style="width:48px;height:48px;background:linear-gradient(135deg,#6366f1,#312e81);color:#fff;font-size:1.35rem;"><i class="bi bi-moon-fill"></i></div>
 </div>
-<div class="small text-muted mt-1" id="trfShiftCardBSub">แตะเพื่อสรุป Scrap &amp; ปิดกะดึก</div>
+<div class="small text-muted mt-2" id="trfShiftCardBSub">แตะเพื่อสรุป Scrap &amp; ปิดกะดึก</div>
 </div>
 </div>
 <div class="col-12 col-md-4">
-<div class="kpi-card border-left-warning kpi-clickable h-100" id="btnShiftCloseTransferBar" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-color:#f59e0b;" onclick="openShiftScrapSummaryModal()">
+<div class="kpi-card kpi-clickable h-100 rounded-4 p-3" id="btnShiftCloseTransferBar" data-roles="ADMIN,EXECUTIVE,PROD_MGR,PROD_SUP" style="background:linear-gradient(145deg,#fffbeb 0%,#fef08a 100%);border:1.5px solid #f59e0b;border-bottom:4px solid #d97706;box-shadow:0 12px 26px -8px rgba(217,119,6,.32),0 2px 6px rgba(15,23,42,.06);" onclick="openShiftScrapSummaryModal()">
 <div class="d-flex justify-content-between align-items-center">
-<div><div class="small text-warning-emphasis fw-bold">สรุปผลผลิต &amp; ส่งรายงาน</div><div class="fs-5 fw-bold text-dark mt-1"><i class="bi bi-moon-stars-fill text-warning me-1"></i>ปิดกะ &amp; สรุป Scrap</div></div>
-<div class="jsv-kpi-icon kpi-icon-amber"><i class="bi bi-clipboard2-check-fill"></i></div>
+<div><div class="small fw-bold text-warning-emphasis text-uppercase" style="letter-spacing:.4px;">ปิดกะ &amp; ส่งรายงาน</div><div class="fs-4 fw-bold text-dark mt-1">🌙 ปิดกะ &amp; สรุป Scrap</div></div>
+<div class="rounded-3 d-flex align-items-center justify-content-center shadow-sm" style="width:48px;height:48px;background:linear-gradient(135deg,#f59e0b,#b45309);color:#fff;font-size:1.35rem;"><i class="bi bi-clipboard2-check-fill"></i></div>
 </div>
-<div class="small text-warning-emphasis mt-1">กรอก Scrap ชั่งรวม &amp; ส่งเข้ากลุ่ม Telegram</div>
+<div class="small text-warning-emphasis fw-semibold mt-2">กรอก Scrap ชั่งรวม &amp; ส่งเข้ากลุ่ม Telegram</div>
 </div>
 </div>
 </div>
@@ -10642,13 +10642,14 @@ const offTxt = Number(l.OffGradeRolls || 0) > 0 ? ` · <span class="text-danger"
 const availQty = Number(l.AvailableForTransferQty || 0);
 const jobRef = (window._RW_JOBS_LIST || []).find(jj => String(jj.JobID) === String(l.JobID));
 const isJobDone = jobRef && Number(jobRef.TargetQuantity || 0) > 0 && Number(jobRef.ProducedQty || 0) >= Number(jobRef.TargetQuantity || 0);
-const isFullPallet = !isCancelled && !isPending && Number(l.GoodRolls || 0) >= 120;
+const lotGood = Number(l.GoodRolls || 0);
+const palletCnt = Math.floor(lotGood / 120);
 const smartStatusBadge = (!isCancelled && !isPending && availQty > 0)
   ? (isJobDone
       ? '<span class="badge bg-success me-1"><i class="bi bi-check-circle-fill me-1"></i>จบ JOB แล้ว</span>'
-      : (isFullPallet
-          ? '<span class="badge bg-primary me-1"><i class="bi bi-box-seam-fill me-1"></i>ครบพาเลท</span>'
-          : `<span class="badge ${stInfo.badgeCls} me-1">${esc(stInfo.label)}</span>`))
+      : (palletCnt >= 1
+          ? `<span class="badge bg-primary me-1"><i class="bi bi-box-seam-fill me-1"></i>ครบ ${palletCnt > 1 ? (palletCnt + ' พาเลท') : 'พาเลท'}</span>`
+          : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1">⏳ กำลังสะสม (ยังไม่จบ JOB)</span>'))
   : `<span class="badge ${stInfo.badgeCls} me-1">${esc(stInfo.label)}</span>`;
 
 return `<tr class="clickable-row ${stInfo.accentCls}" data-status="${esc(l.Status || '')}" onclick="openEntityDetailModal('FGLOT', '${esc(l.LOTNo)}', event)">

@@ -50,7 +50,7 @@ function resolveBridgeTarget(sourceApp, url, payloadStr) {
   const act = String(p.action || p.event || p.eventType || p.sourceModule || '').toUpperCase();
 
   // Route based on known JSV Bridge contracts across PROD <-> IMS <-> COST
-  if (act.includes('PACKAGINGFORSO') || act.includes('RESINREQUEST') || act.includes('FGTRANSFER') || act.includes('PROD_TRANSFER')) {
+  if (act.includes('PACKAGINGFORSO') || act.includes('RESINREQUEST') || act.includes('FGTRANSFER') || act.includes('PROD_TRANSFER') || act.includes('PRODUCTIONTRANSFER')) {
     return 'ims';
   }
   if (act.includes('IMS_RESIN_REQUEST_STATUS') || act.includes('IMS_RECEIPT_CALLBACK')) {
