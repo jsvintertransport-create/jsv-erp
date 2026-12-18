@@ -11671,28 +11671,29 @@ const j = data && data.job;
 if (!j) return Swal.fire('ไม่พบข้อมูลใบสั่งผลิต', '', 'warning');
 const tpl = getPrintTpl_('PALLET');
 const targetQty = Math.max(1, Number(j.TargetQuantity || 1));
+const producedQty = Math.max(0, Number(j.ProducedQty || 0));
+const maxAllowedRolls = Math.max(targetQty, producedQty);
 const rpc = Math.max(1, Number(j.RollsPerCarton || (j.TargetCartons > 0 ? Math.round(targetQty / j.TargetCartons) : 6) || 6));
 const wtPerRoll = Number(j.GrossWeightKg || 0) || (Number(j.NetFilmWeightKg || 0) + Number(j.CoreWeightKg || 0));
 const existingTags = (tagState && Array.isArray(tagState.tags)) ? tagState.tags : [];
 const issuedCount = Number((tagState && tagState.issuedCount) || existingTags.length || 0);
 const nextPalletNo = Math.max(1, Number((tagState && tagState.nextPalletNo) || (issuedCount + 1)));
 const taggedRolls = Number((tagState && tagState.taggedRolls) || 0);
-const readyRollsTotal = Number((tagState && tagState.readyRollsTotal) || 0);
-const remainJobRolls = Math.max(0, targetQty - taggedRolls);
+const remainJobRolls = Math.max(0, maxAllowedRolls - taggedRolls);
+const isExhausted = remainJobRolls <= 0;
 const rememberedPerPallet = existingTags.length > 0 ? Math.max(1, Number(existingTags[0].RollsQty || 0)) : 0;
 const defaultPerPallet = rememberedPerPallet > 0 ? rememberedPerPallet : (targetQty <= 120 ? targetQty : (rpc * 20));
 const specialNoteInit = String(j.ProductionNote || j.ProductionRemark || '').trim();
-const initRoundRolls = remainJobRolls > 0 ? Math.min(defaultPerPallet, remainJobRolls) : defaultPerPallet;
+const initMaxPallets = remainJobRolls > 0 ? Math.ceil(remainJobRolls / Math.max(1, defaultPerPallet)) : 0;
 
-const calcSequentialPallets = (roundRolls, perPallet) => {
-const t = Math.max(1, Math.round(Number(roundRolls || 1)));
+const calcSequentialPallets = (palletCount, perPallet) => {
 const p = Math.max(1, Math.round(Number(perPallet || 1)));
-const roundCnt = Math.ceil(t / p);
-const plannedTotalFromJob = Math.ceil(targetQty / p);
-const totalPlanned = Math.max(plannedTotalFromJob, nextPalletNo + roundCnt - 1);
+const maxP = remainJobRolls > 0 ? Math.ceil(remainJobRolls / p) : 0;
+const cnt = Math.min(Math.max(1, Math.round(Number(palletCount || 1))), Math.max(1, maxP));
+const totalPlanned = issuedCount + maxP;
 const list = [];
-let rem = t;
-for (let i = 0; i < roundCnt; i++) {
+let rem = remainJobRolls;
+for (let i = 0; i < cnt && rem > 0; i++) {
 const qty = Math.min(p, rem);
 rem -= qty;
 const cr = formatCartonRemainderText_(qty, rpc);
@@ -11701,18 +11702,18 @@ no: nextPalletNo + i, totalPallets: totalPlanned, rolls: qty, fullCartons: cr.fu
 cartonText: cr.text, weight: (qty * wtPerRoll).toFixed(2), isFull: qty === p
 });
 }
-return { list, totalPlanned };
+return { list, totalPlanned, maxP };
 };
 
 window._mpQuickSetPallets_ = (nPallets) => {
-const per = Math.max(1, Number((document.getElementById('mpPerPallet') || {}).value || defaultPerPallet));
-const inp = document.getElementById('mpTotalRolls');
+const per = Math.max(1, Math.round(Number((document.getElementById('mpPerPallet') || {}).value || defaultPerPallet)));
+const maxP = remainJobRolls > 0 ? Math.ceil(remainJobRolls / per) : 0;
+const inp = document.getElementById('mpPalletCount');
 if (!inp) return;
 if (nPallets === 'ALL_REM') {
-inp.value = Math.max(1, remainJobRolls > 0 ? remainJobRolls : targetQty);
+inp.value = Math.max(1, maxP);
 } else {
-const want = Number(nPallets) * per;
-inp.value = remainJobRolls > 0 ? Math.min(want, remainJobRolls) : want;
+inp.value = Math.min(Math.max(1, Number(nPallets)), Math.max(1, maxP));
 }
 window._updateMultiPalletPreviewText_();
 };
@@ -11730,51 +11731,67 @@ cartonText: found.CartonsText || cr.text,
 isFull: true,
 transferNo: found.TransferNo || '',
 specialNote: found.SpecialNote || ''
-}], found.SpecialNote || '', found.TransferNo || '', found.ShiftCode || '');
+}], found.SpecialNote || '', found.TransferNo || '', '');
 };
 
 window._updateMultiPalletPreviewText_ = () => {
-const tot = Number((document.getElementById('mpTotalRolls') || {}).value || initRoundRolls);
-const per = Number((document.getElementById('mpPerPallet') || {}).value || defaultPerPallet);
-const { list, totalPlanned } = calcSequentialPallets(tot, per);
+if (isExhausted) return;
+const perEl = document.getElementById('mpPerPallet');
+const cntEl = document.getElementById('mpPalletCount');
+const maxLbl = document.getElementById('mpMaxPalletsLbl');
+const qWrap = document.getElementById('mpQuickBtnsWrap');
+const per = Math.max(1, Math.round(Number((perEl && perEl.value) || defaultPerPallet)));
+const maxP = Math.max(1, Math.ceil(remainJobRolls / per));
+if (cntEl) {
+  cntEl.max = String(maxP);
+  if (Number(cntEl.value || 0) > maxP) cntEl.value = String(maxP);
+  if (Number(cntEl.value || 0) < 1) cntEl.value = '1';
+}
+if (maxLbl) maxLbl.textContent = `สูงสุด ${maxP} ใบ`;
+if (qWrap) {
+  const btns = [];
+  if (maxP >= 1) btns.push(`<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(1)">1 ใบ</button>`);
+  if (maxP >= 2) btns.push(`<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(2)">2 ใบ</button>`);
+  if (maxP >= 3) btns.push(`<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(3)">3 ใบ</button>`);
+  btns.push(`<button type="button" class="btn btn-outline-success btn-sm py-0 px-2 fw-semibold" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_('ALL_REM')">พิมพ์ทั้งหมด (${maxP} ใบ · ${remainJobRolls.toLocaleString('th-TH')} ม้วน)</button>`);
+  qWrap.innerHTML = `<span class="text-muted" style="font-size:11.5px;">เลือกด่วน:</span>` + btns.join('');
+}
+const cnt = Math.max(1, Math.round(Number((cntEl && cntEl.value) || 1)));
+const { list, totalPlanned } = calcSequentialPallets(cnt, per);
 const el = document.getElementById('mpLiveSummary');
 if (!el) return;
+const roundRollsSum = list.reduce((s, x) => s + Number(x.rolls || 0), 0);
 const fullCnt = list.filter(x => x.isFull).length;
 const partCnt = list.length - fullCnt;
 const lines = list.map(x => `<div class="d-flex justify-content-between py-1 border-bottom"><span><strong class="text-primary">PALLET ${x.no}/${x.totalPallets}</strong> ${x.isFull ? '<span class="badge bg-success-subtle text-success">เต็มเลท</span>' : '<span class="badge bg-warning text-dark">พาเลทเศษ</span>'}${x.remRolls > 0 ? ` <span class="badge bg-danger-subtle text-danger">เศษ ${x.remRolls} ม้วน</span>` : ''}</span><span class="tabular-nums"><strong>${x.rolls} ม้วน</strong> (${esc(x.cartonText)}) · ${x.weight} กก.</span></div>`).join('');
-const afterRemain = Math.max(0, totalPlanned - (nextPalletNo + list.length - 1));
-el.innerHTML = `<div class="fw-bold text-primary mb-1">รอบนี้ออก ${list.length} ใบ (รันเลข #${nextPalletNo}–#${nextPalletNo + list.length - 1} จากทั้งหมด ${totalPlanned} พาเลท · ${fullCnt} เต็มเลท${partCnt ? ' + ' + partCnt + ' พาเลทเศษ' : ''}${afterRemain > 0 ? ' · ค้างอีก ' + afterRemain + ' เลท' : ' · ครบเป้า JOB'})</div><div style="max-height:145px;overflow:auto;">${lines}</div>`;
+const afterRemainRolls = Math.max(0, remainJobRolls - roundRollsSum);
+el.innerHTML = `<div class="fw-bold text-primary mb-1">รอบนี้ออก ${list.length} ใบ · รวม ${roundRollsSum.toLocaleString('th-TH')} ม้วน (เลข #${nextPalletNo}–#${nextPalletNo + list.length - 1} จากทั้งหมด ${totalPlanned} พาเลท · ${fullCnt} เต็มเลท${partCnt ? ' + ' + partCnt + ' พาเลทเศษ' : ''}${afterRemainRolls > 0 ? ' · เหลือค้าง ' + afterRemainRolls.toLocaleString('th-TH') + ' ม้วน' : ' · ครบยอด JOB'})</div><div style="max-height:145px;overflow:auto;">${lines}</div>`;
 };
 
 const historyHtml = existingTags.length > 0
-  ? `<div class="col-12 mt-1"><div class="fw-bold text-secondary mb-1" style="font-size:11.5px;"><i class="bi bi-clock-history me-1"></i>ประวัติใบติดพาเลทที่ออกไปแล้ว (${existingTags.length} พาเลท · รวม ${taggedRolls.toLocaleString('th-TH')} ม้วน — กดพิมพ์ซ้ำไม่รันเลขใหม่)</div><div class="border rounded bg-light p-1" style="max-height:110px;overflow:auto;">${existingTags.map(t => `<div class="d-flex justify-content-between align-items-center py-1 px-2 border-bottom bg-white rounded mb-1" style="font-size:11.5px;"><span><strong>PALLET ${t.PalletNo}/${t.PlannedTotalPallets}</strong> · ${Number(t.RollsQty || 0)} ม้วน · ${esc(t.ShiftCode || '')} ${t.TransferNo ? `<span class="badge bg-success-subtle text-success font-monospace">${esc(t.TransferNo)}</span>` : '<span class="badge bg-secondary-subtle text-secondary">พิมพ์อย่างเดียว</span>'}</span><button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11px;" onclick="window._mpReprintExistingTag_('${esc(t.PalletTagID)}')"><i class="bi bi-printer me-1"></i>พิมพ์ซ้ำ</button></div>`).join('')}</div></div>`
+  ? `<div class="col-12 mt-1"><div class="fw-bold text-secondary mb-1" style="font-size:11.5px;"><i class="bi bi-clock-history me-1"></i>ประวัติใบติดพาเลทที่ออกไปแล้ว (${existingTags.length} พาเลท · รวม ${taggedRolls.toLocaleString('th-TH')} ม้วน — กดพิมพ์ซ้ำไม่รันเลขใหม่)</div><div class="border rounded bg-light p-1" style="max-height:130px;overflow:auto;">${existingTags.map(t => `<div class="d-flex justify-content-between align-items-center py-1 px-2 border-bottom bg-white rounded mb-1" style="font-size:11.5px;"><span><strong>PALLET ${t.PalletNo}/${t.PlannedTotalPallets}</strong> · ${Number(t.RollsQty || 0)} ม้วน</span><button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11px;" onclick="window._mpReprintExistingTag_('${esc(t.PalletTagID)}')"><i class="bi bi-printer me-1"></i>พิมพ์ซ้ำ</button></div>`).join('')}</div></div>`
   : '';
+
+const formInputsHtml = isExhausted
+  ? `<div class="col-12"><div class="alert alert-success py-2 px-3 mb-0 small"><i class="bi bi-check-circle-fill me-1"></i><strong>ออกใบติดพาเลทครบตามยอด JOB แล้ว</strong> (ออกแล้ว ${taggedRolls.toLocaleString('th-TH')} / ยอดงาน ${maxAllowedRolls.toLocaleString('th-TH')} ม้วน)<div class="text-muted mt-1">ระบบล็อกไม่ให้ออกเลขพาเลทเพิ่มเกินจำนวนงานจริง — หากต้องการพิมพ์เพิ่ม กรุณากดปุ่ม <strong>“พิมพ์ซ้ำ”</strong> จากประวัติด้านล่าง (ไม่รันเลขใหม่)</div></div></div>`
+  : `
+<div class="col-6"><label class="form-label fw-bold mb-1">ม้วนต่อ 1 พาเลท (เลทละกี่ม้วน) *</label><input type="number" id="mpPerPallet" class="form-control form-control-sm fw-bold" min="1" max="${remainJobRolls}" value="${Math.min(defaultPerPallet, remainJobRolls)}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
+<div class="col-6"><label class="form-label fw-bold mb-1">ต้องการพิมพ์กี่ใบ (พาเลท) * <span class="badge bg-primary-subtle text-primary ms-1" id="mpMaxPalletsLbl">สูงสุด ${initMaxPallets} ใบ</span></label><input type="number" id="mpPalletCount" class="form-control form-control-sm fw-bold" min="1" max="${initMaxPallets}" value="${initMaxPallets}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
+<div class="col-12 d-flex flex-wrap align-items-center gap-1" id="mpQuickBtnsWrap"></div>
+<div class="col-12"><label class="form-label fw-bold mb-1">ข้อกำหนดพิเศษการผลิต (แสดงบนทุกใบพาเลท)</label><input type="text" id="mpSpecialNote" class="form-control form-control-sm" value="${esc(specialNoteInit)}" placeholder="เช่น พันฟิล์มกันฝุ่น 2 ชั้น / ติดสติกเกอร์ลูกค้าทุกกล่อง"></div>
+<div class="col-12"><div id="mpLiveSummary" class="p-2 rounded border bg-white small"></div></div>`;
 
 const r = await Swal.fire({
 target: document.querySelector('.modal.show') || 'body',
 title: `ออกใบติดพาเลท A5 (${esc(j.JOBNumber)})`,
-width: 680,
+width: 660,
 html: `<div class="text-start small row g-2">
 <div class="col-12 p-2 rounded bg-light border"><strong>${esc(formatSkuItemUI(j.Barcode, j.ItemCode))}</strong> — ${esc(j.ItemName || j.Specification || '')} | ลูกค้า: <strong>${esc(j.CustomerName || '-')}</strong> | เป้า JOB <strong>${targetQty.toLocaleString('th-TH')} ม้วน</strong> (${rpc} ม้วน/ลัง)</div>
-<div class="col-12 p-2 rounded ${issuedCount > 0 ? 'bg-primary bg-opacity-10 border border-primary' : 'bg-light border'} d-flex flex-wrap justify-content-between align-items-center gap-2" style="font-size:12.5px;">
-<span class="fw-bold ${issuedCount > 0 ? 'text-primary' : 'text-dark'}">${issuedCount > 0 ? `<i class="bi bi-lock-fill me-1"></i>พิมพ์เลท #1${issuedCount > 1 ? '–#' + issuedCount : ''} แล้ว (ล็อกแล้ว) · รอบนี้กำลังพิมพ์ <span class="badge bg-primary fs-6 align-middle ms-1">PALLET #${nextPalletNo}</span>` : `<i class="bi bi-printer me-1"></i>รอบนี้เริ่มพิมพ์ <span class="badge bg-primary align-middle ms-1">PALLET #1</span>`}</span>
-<span class="badge bg-secondary-subtle text-dark border">พิมพ์ใบติดพาเลท A5 · ส่งคลังตอนปิดกะ</span>
+<div class="col-12 px-2 py-2 rounded ${isExhausted ? 'bg-success bg-opacity-10 border border-success' : 'bg-primary bg-opacity-10 border border-primary'} d-flex flex-wrap justify-content-between align-items-center gap-2" style="font-size:12px;">
+<span>ออกแล้ว <strong>${issuedCount}</strong> ใบ (${taggedRolls.toLocaleString('th-TH')} ม้วน) · คงเหลือออกได้อีก <strong class="${remainJobRolls > 0 ? 'text-primary' : 'text-success'}">${remainJobRolls.toLocaleString('th-TH')} ม้วน</strong></span>
+<span class="badge bg-white text-dark border">พิมพ์ใบติดพาเลท A5</span>
 </div>
-<div class="col-12 px-2 py-1 rounded bg-light border d-flex flex-wrap justify-content-between align-items-center gap-1" style="font-size:11.5px;">
-<span>ออกแล้ว <strong>${issuedCount}</strong> เลท (${taggedRolls.toLocaleString('th-TH')} ม้วน) · ค้าง <strong>${remainJobRolls.toLocaleString('th-TH')}</strong> ม้วน${rememberedPerPallet > 0 ? ` · จำค่ามาตรฐาน <strong>${rememberedPerPallet} ม้วน/เลท</strong>` : ''}</span>
-</div>
-<div class="col-5"><label class="form-label fw-bold mb-1">จำนวนม้วนที่จะออกรอบนี้ *</label><input type="number" id="mpTotalRolls" class="form-control form-control-sm fw-bold" min="1" value="${initRoundRolls}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
-<div class="col-4"><label class="form-label fw-bold mb-1">ม้วนต่อ 1 พาเลทมาตรฐาน *</label><input type="number" id="mpPerPallet" class="form-control form-control-sm fw-bold" min="1" value="${defaultPerPallet}" oninput="window._updateMultiPalletPreviewText_()" onchange="window._updateMultiPalletPreviewText_()"></div>
-<div class="col-3"><label class="form-label fw-bold mb-1">กะผลิต</label><select id="mpShift" class="form-select form-select-sm"><option value="SHIFT-A">กะเช้า</option><option value="SHIFT-B">กะดึก</option></select></div>
-<div class="col-12 d-flex flex-wrap align-items-center gap-1">
-<span class="text-muted" style="font-size:11.5px;">เลือกด่วนรอบนี้:</span>
-<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(1)">1 พาเลท</button>
-<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(2)">2 พาเลท</button>
-<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_(3)">3 พาเลท</button>
-<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:11.5px;" onclick="window._mpQuickSetPallets_('ALL_REM')">ทั้งหมดที่ค้าง (${remainJobRolls > 0 ? remainJobRolls : targetQty} ม้วน)</button>
-</div>
-<div class="col-12"><label class="form-label fw-bold mb-1">ข้อกำหนดพิเศษการผลิต (แสดงบนทุกใบพาเลท)</label><input type="text" id="mpSpecialNote" class="form-control form-control-sm" value="${esc(specialNoteInit)}" placeholder="เช่น พันฟิล์มกันฝุ่น 2 ชั้น / ติดสติกเกอร์ลูกค้าทุกกล่อง"></div>
-<div class="col-12"><div id="mpLiveSummary" class="p-2 rounded border bg-white small"></div></div>
+${formInputsHtml}
 ${historyHtml}
 </div>`,
 didOpen: () => {
@@ -11782,23 +11799,33 @@ const c = Swal.getContainer();
 if (c) c.style.zIndex = '2050';
 window._updateMultiPalletPreviewText_();
 },
+showConfirmButton: !isExhausted,
 showDenyButton: false,
 showCancelButton: true,
 confirmButtonText: '<i class="bi bi-printer-fill me-1"></i>พิมพ์ใบติดพาเลท A5',
 confirmButtonColor: '#2563EB',
 cancelButtonText: 'ปิด',
-preConfirm: () => ({
-sendToIms: false,
-totalRolls: Number(document.getElementById('mpTotalRolls').value || initRoundRolls),
-perPallet: Number(document.getElementById('mpPerPallet').value || defaultPerPallet),
-shiftCode: (document.getElementById('mpShift') || {}).value || 'SHIFT-A',
-specialNote: document.getElementById('mpSpecialNote').value.trim()
-})
+preConfirm: () => {
+const per = Math.max(1, Math.round(Number(document.getElementById('mpPerPallet').value || defaultPerPallet)));
+const maxP = Math.max(1, Math.ceil(remainJobRolls / per));
+const cnt = Math.round(Number(document.getElementById('mpPalletCount').value || 1));
+if (cnt < 1 || cnt > maxP) {
+  Swal.showValidationMessage(`จำนวนใบพาเลทต้องอยู่ระหว่าง 1 ถึง ${maxP} ใบ (ตามยอดงานคงเหลือ ${remainJobRolls} ม้วน)`);
+  return false;
+}
+return {
+  sendToIms: false,
+  palletCount: cnt,
+  perPallet: per,
+  shiftCode: '',
+  specialNote: (document.getElementById('mpSpecialNote') || {}).value ? document.getElementById('mpSpecialNote').value.trim() : ''
+};
+}
 });
 if (!r.isConfirmed || !r.value) return;
 
 const val = r.value;
-const { list: pallets, totalPlanned } = calcSequentialPallets(val.totalRolls, val.perPallet);
+const { list: pallets, totalPlanned } = calcSequentialPallets(val.palletCount, val.perPallet);
 try {
 const issued = await callApi('issueJobPalletTags', {
 jobId: jobId,

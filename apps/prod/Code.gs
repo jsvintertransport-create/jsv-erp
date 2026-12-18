@@ -13735,6 +13735,22 @@ function issueJobPalletTags_(user, payload, requestId) {
 
     const existing = readSheetObjects_('PalletTags')
       .filter(t => String(t.JobID || '').trim() === jobId && String(t.Status || 'PRINTED').toUpperCase() !== 'CANCELLED');
+    const alreadyTaggedRolls = existing.reduce((s, t) => s + Math.max(0, Number(t.RollsQty || 0)), 0);
+    let producedRolls = Math.max(0, Number(job.ProducedQty || 0));
+    try {
+      const lotSum = readSheetObjects_('FinishedLots')
+        .filter(l => String(l.JobID || '').trim() === jobId && isFinishedLotActiveStatus_(String(l.Status || '').trim().toUpperCase()))
+        .reduce((s, l) => s + Math.max(0, Number(l.GoodRolls || 0)), 0);
+      if (lotSum > producedRolls) producedRolls = lotSum;
+    } catch (eLot) {}
+    const maxAllowedRolls = Math.max(1, Math.max(Number(job.TargetQuantity || 0), producedRolls));
+    const reqTotalRolls = reqPallets.reduce((s, p) => s + Math.max(0, Math.round(Number(p.rolls || 0))), 0);
+    if (alreadyTaggedRolls + reqTotalRolls > maxAllowedRolls) {
+      throwAppError_(
+        'PALLET_OVER_JOB_QTY',
+        'ไม่สามารถออกใบติดพาเลทเกินจำนวนงานจริงได้ (ออกแล้ว ' + alreadyTaggedRolls + ' + รอบนี้ ' + reqTotalRolls + ' = ' + (alreadyTaggedRolls + reqTotalRolls) + ' ม้วน > สูงสุด ' + maxAllowedRolls + ' ม้วน) — หากต้องการพิมพ์ซ้ำกรุณากดปุ่ม "พิมพ์ซ้ำ" จากประวัติ'
+      );
+    }
     const maxNo = existing.reduce((mx, t) => Math.max(mx, Number(t.PalletNo || 0)), 0);
     const plannedTotal = Math.max(maxNo + reqPallets.length, Number(payload.plannedTotalPallets || 1));
     const shiftCode = String(payload.shiftCode || job.ShiftCode || 'SHIFT-A').trim();
