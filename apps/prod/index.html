@@ -10562,7 +10562,8 @@ ${canCancel ? `<li><hr class="dropdown-divider"></li><li><a class="dropdown-item
 </tr>`;
 }).join('') || `<tr><td colspan="8" class="text-center text-muted py-4">${mode === 'READY' ? 'ไม่มี Finished LOT ค้างรอส่งคลัง — กด “ประวัติทั้งหมด” เพื่อดูรายการที่ส่งคลังแล้ว' : 'ไม่พบรายการ Finished LOT'}</td></tr>`;
 if (typeof bootstrap !== 'undefined' && bootstrap.Dropdown) {
-  tbody.querySelectorAll('.fg-lot-dd-btn').forEach(btn => {
+  const fgTb = document.getElementById('fgLotsBody');
+  if (fgTb) fgTb.querySelectorAll('.fg-lot-dd-btn').forEach(btn => {
     try { bootstrap.Dropdown.getOrCreateInstance(btn, { popperConfig: { strategy: 'fixed' } }); } catch (e) {}
   });
 }
