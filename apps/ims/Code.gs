@@ -11423,8 +11423,8 @@ function dispatchCostingOutboundQueueItem_(queueId, optsOrUrl, legacySecret) {
   }
 
   // Phase 2: Perform external HTTP call STRICTLY OUTSIDE LockService
-  const costingUrl = opts.overrideUrl || props.getProperty('COSTING_WEBAPP_URL') || '';
-  const secret = opts.overrideSecret || props.getProperty('BRIDGE_SHARED_SECRET') || '';
+  const costingUrl = opts.overrideUrl || props.getProperty('COSTING_WEBAPP_URL') || 'internal://cost';
+  const secret = opts.overrideSecret || props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
   let outcome = {
     status: 'ERROR',
     httpCode: 0,
@@ -11436,10 +11436,11 @@ function dispatchCostingOutboundQueueItem_(queueId, optsOrUrl, legacySecret) {
     message: ''
   };
 
+  const urlLower = String(costingUrl || '').trim().toLowerCase();
   if (!costingUrl || !secret) {
     outcome.message = 'ยังไม่ได้ตั้งค่า COSTING_WEBAPP_URL หรือ BRIDGE_SHARED_SECRET ใน Script Properties';
-  } else if (costingUrl.toLowerCase().indexOf('https://') !== 0) {
-    outcome.message = 'COSTING_WEBAPP_URL ต้องใช้โปรโตคอล HTTPS เท่านั้น';
+  } else if (urlLower.indexOf('https://') !== 0 && urlLower.indexOf('internal://') !== 0) {
+    outcome.message = 'COSTING_WEBAPP_URL ต้องใช้โปรโตคอล HTTPS หรือ internal:// เท่านั้น';
   } else {
     try {
       const parsedBody = JSON.parse(row.PayloadJson || '{}');
@@ -11623,8 +11624,8 @@ function checkCostingEventStatus_(payload, ctx) {
   const props = PropertiesService.getScriptProperties();
   const disableBridge = String(props.getProperty('STAGING_DISABLE_BRIDGE') || '').toLowerCase() === 'true';
   if (disableBridge) return okResponse_('โหมด STAGING ไม่เชื่อมต่อปลายทาง', { queueId: queueId, status: 'STAGING_LOCAL' });
-  const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || '';
-  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || '';
+  const costingUrl = props.getProperty('COSTING_WEBAPP_URL') || 'internal://cost';
+  const secret = props.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
   if (!costingUrl || !secret) fail_('CONFIG_ERROR', 'ยังไม่ได้ตั้งค่า COSTING_WEBAPP_URL หรือ BRIDGE_SHARED_SECRET');
 
   const eventId = String(row.EventId || ('IMS-RESIN-' + row.IssueNo));
