@@ -13644,6 +13644,12 @@ function recordShiftScrapSummary_(user, payload, requestId) {
     const now = nowIso_();
     const recDate = String(payload.recordDate || todayStr_()).slice(0, 10);
     const shiftCode = String(payload.shiftCode || 'SHIFT-A').trim();
+    if (isShiftClose) {
+      const existingSt = getTodayShiftClosingStatuses_(recDate)[shiftCode.toUpperCase()];
+      if (existingSt && existingSt.closed) {
+        throwAppError_('SHIFT_ALREADY_CLOSED', 'กะ ' + shiftCode + ' วันที่ ' + recDate + ' ปิดกะเรียบร้อยแล้วโดย ' + (existingSt.closedBy || '-') + ' ไม่สามารถปิดซ้ำได้');
+      }
+    }
     const machineCode = String(payload.machineCode || 'ALL').trim();
     const jobNo = String(payload.jobNo || '').trim();
     const disp = String(payload.disposition || 'REGRIND').trim();
