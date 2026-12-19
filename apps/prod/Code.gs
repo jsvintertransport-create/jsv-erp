@@ -2591,7 +2591,8 @@ function updateSalesCustomer_(user, payload) {
     if (payload.creditTermDays !== undefined && payload.creditTermDays !== '') {
       upd.CreditTermDays = Math.max(0, Math.round(Number(payload.creditTermDays || 0)));
     }
-    if (payload.creditLimit !== undefined && payload.creditLimit !== '') {
+    const canEditCreditLimit = ['ADMIN', 'EXECUTIVE', 'ACCOUNTING', 'FINANCE'].indexOf(String(user.RoleCode || '').toUpperCase()) >= 0;
+    if (canEditCreditLimit && payload.creditLimit !== undefined && payload.creditLimit !== '') {
       upd.CreditLimit = Math.max(0, Number(payload.creditLimit || 0));
     }
     if (payload.paymentCondition !== undefined) {
