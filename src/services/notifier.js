@@ -804,6 +804,33 @@ async function sendResinRequestAlert(info) {
   return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
 }
 
+/**
+ * 14) แจ้งเตือนฝ่ายคลัง/จัดซื้อ เมื่อสินค้าซัพพลายมียอดสุทธิ (ATP) ไม่พอส่งตามรอบลูกค้า หรือ PO เข้าช้ากว่าวันส่ง
+ */
+async function sendSupplyShortageAlert(info) {
+  if (!info) return { ok: false, skipped: true };
+  const isLateOnly = info.riskStatus === 'LATE_PO';
+  const titleLine = isLateOnly
+    ? `⚠️ <b>เตือน PO ซื้อเข้าช้ากว่าวันส่งลูกค้า! (ATP)</b>`
+    : `🚨 <b>เตือนสินค้าไม่พอส่งตามรอบลูกค้า! (Supply ATP)</b>`;
+  const unit = escHtml(info.unit || '');
+  const tgText = [
+    titleLine,
+    `━━━━━━━━━━━━━━━━━━`,
+    `📦 <b>สินค้า:</b> <code>${escHtml(info.sku || '-')}</code> ${escHtml(info.name || '')}`,
+    `• <b>คงเหลือจริงในคลัง:</b> ${fmtNum(info.onHandQty)} ${unit}`,
+    `• <b>ยอดค้างส่งลูกค้า (${fmtNum(info.customerCount || 1)} เจ้า):</b> ${fmtNum(info.committedQty)} ${unit}`,
+    `• <b>PO ซื้อกำลังเข้า:</b> +${fmtNum(info.incomingPoQty)} ${unit}`,
+    `• <b>คงเหลือสุทธิ (Net):</b> <b>${fmtNum(info.netAvailable)} ${unit}</b>`,
+    info.firstShortageDate ? `📅 <b>เริ่มขาดวันส่ง:</b> <b>${escHtml(info.firstShortageDate)}</b> (${escHtml(info.firstShortageCustomer || '-')})` : '',
+    Number(info.suggestedBuyQty || 0) > 0 ? `🛒 <b>แนะนำเปิด PR สั่งซื้อเพิ่ม:</b> <b>${fmtNum(info.suggestedBuyQty)} ${unit}</b>` : '',
+    info.triggerNote ? `📝 <i>สาเหตุ: ${escHtml(info.triggerNote)}</i>` : '',
+    `\n<i>ระบบวิเคราะห์ Supply ATP อัตโนมัติ · ${nowBangkokStr()}</i>`
+  ].filter(Boolean).join('\n');
+
+  return postTelegram(process.env.TG_IMS_TOKEN, process.env.TG_IMS_CHAT_ID, tgText);
+}
+
 module.exports = {
   postTelegram,
   sendEmail,
@@ -819,5 +846,6 @@ module.exports = {
   sendIncomingReceiptAlert,
   sendShiftClosingAlert,
   sendJobPackagingCheckAlert,
-  sendResinRequestAlert
+  sendResinRequestAlert,
+  sendSupplyShortageAlert
 };

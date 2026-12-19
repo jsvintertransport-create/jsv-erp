@@ -1215,6 +1215,282 @@
                 </div>
             </div>
 
+            <!-- ================= VIEW: คิวส่งลูกค้า (Express) & วิเคราะห์ของขาด (Supply ATP) ================= -->
+            <div x-show="currentView === 'supply_atp'" x-cloak>
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                    <div>
+                        <h5 class="fw-bold text-navy mb-1"><i class="fas fa-truck-fast text-primary me-2"></i>คิวส่งลูกค้า (Express) &amp; วิเคราะห์ของขาด (Supply ATP)</h5>
+                        <small class="text-secondary">ดึงบิลขายรายวันจาก Express (ซัพพลาย + ฟิล์ม) ตรวจเทียบ PO ลูกค้า กดจ่ายของออก 1 คลิก และวิเคราะห์ของขาดตามรอบส่งอัตโนมัติ</small>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" @click="openAddCustomerOrderModal()" class="btn btn-sm btn-primary fw-semibold">
+                            <i class="fas fa-plus me-1"></i>บันทึก PO ลูกค้า (แบ่งรอบส่งได้)
+                        </button>
+                        <button type="button" @click="loadSupplyAtpDashboard(true)" :disabled="supplyAtpLoading" class="btn btn-sm btn-outline-secondary">
+                            <i class="fas fa-rotate me-1" :class="supplyAtpLoading ? 'fa-spin' : ''"></i>รีเฟรช
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Summary KPI Cards -->
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm h-100" style="border-left:4px solid #2563eb !important;cursor:pointer;" @click="supplyAtpTab='express_queue'">
+                            <div class="card-body py-2 px-3">
+                                <div class="small text-secondary fw-semibold">บิลขาย Express รอคลังจ่าย</div>
+                                <div class="fs-4 fw-bold text-primary" x-text="supplyAtpSummary.pendingExpressCount || 0"></div>
+                                <div class="small text-muted" x-show="(supplyAtpSummary.voidAlertCount || 0) > 0"><span class="text-danger fw-bold" x-text="'⚠️ บิลยกเลิกหลังจ่าย ' + supplyAtpSummary.voidAlertCount"></span></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm h-100" style="border-left:4px solid #dc2626 !important;cursor:pointer;" @click="supplyAtpTab='atp_analysis'">
+                            <div class="card-body py-2 px-3">
+                                <div class="small text-secondary fw-semibold">สินค้าเสี่ยงขาด / PO เข้าช้า</div>
+                                <div class="fs-4 fw-bold text-danger" x-text="supplyAtpSummary.shortageCount || 0"></div>
+                                <div class="small text-muted">คลิกเพื่อดูไทม์ไลน์ &amp; เปิด PR</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm h-100" style="border-left:4px solid #d97706 !important;cursor:pointer;" @click="supplyAtpTab='customer_orders'">
+                            <div class="card-body py-2 px-3">
+                                <div class="small text-secondary fw-semibold">รอบส่ง PO ลูกค้าค้างส่ง</div>
+                                <div class="fs-4 fw-bold text-warning-emphasis" x-text="supplyAtpSummary.openOrdersCount || 0"></div>
+                                <div class="small text-muted">ยอดจองรอส่งทุกเจ้า</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="card border-0 shadow-sm h-100" style="border-left:4px solid #059669 !important;cursor:pointer;" @click="supplyAtpTab='atp_analysis'">
+                            <div class="card-body py-2 px-3">
+                                <div class="small text-secondary fw-semibold">รายการสินค้าที่ติดตาม (ATP)</div>
+                                <div class="fs-4 fw-bold text-success" x-text="supplyAtpItems.length"></div>
+                                <div class="small text-muted">ชนยอด คลัง + PO เข้า − ลูกค้าจอง</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sub Tabs -->
+                <ul class="nav nav-tabs mb-3">
+                    <li class="nav-item">
+                        <button type="button" class="nav-link fw-semibold" :class="supplyAtpTab === 'express_queue' ? 'active text-primary' : 'text-secondary'" @click="supplyAtpTab = 'express_queue'">
+                            <i class="fas fa-truck me-1"></i>คิวรอจ่ายตามบิลขาย Express
+                            <span class="badge bg-primary ms-1" x-text="supplyAtpSummary.pendingExpressCount || 0"></span>
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" class="nav-link fw-semibold" :class="supplyAtpTab === 'atp_analysis' ? 'active text-danger' : 'text-secondary'" @click="supplyAtpTab = 'atp_analysis'">
+                            <i class="fas fa-chart-gantt me-1"></i>วิเคราะห์ของขาดตามรอบส่ง (ATP)
+                            <span class="badge ms-1" :class="(supplyAtpSummary.shortageCount || 0) > 0 ? 'bg-danger' : 'bg-secondary'" x-text="supplyAtpSummary.shortageCount || 0"></span>
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" class="nav-link fw-semibold" :class="supplyAtpTab === 'customer_orders' ? 'active text-dark' : 'text-secondary'" @click="supplyAtpTab = 'customer_orders'">
+                            <i class="fas fa-clipboard-check me-1"></i>แผนส่งลูกค้า (PO ลูกค้า)
+                            <span class="badge bg-warning text-dark ms-1" x-text="supplyAtpSummary.openOrdersCount || 0"></span>
+                        </button>
+                    </li>
+                </ul>
+
+                <!-- TAB 1: Express Sales Dispatch Queue -->
+                <div x-show="supplyAtpTab === 'express_queue'" class="card border-0 shadow-sm">
+                    <div class="card-body">
+                        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn" :class="supplyExpressCatFilter==='ALL'?'btn-primary':'btn-outline-secondary'" @click="supplyExpressCatFilter='ALL'">ทั้งหมด</button>
+                                <button type="button" class="btn" :class="supplyExpressCatFilter==='SUPPLY'?'btn-primary':'btn-outline-secondary'" @click="supplyExpressCatFilter='SUPPLY'">ซัพพลาย (WH-01)</button>
+                                <button type="button" class="btn" :class="supplyExpressCatFilter==='FILM'?'btn-primary':'btn-outline-secondary'" @click="supplyExpressCatFilter='FILM'">ฟิล์มยืด (WH-03)</button>
+                            </div>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn" :class="supplyExpressStatusFilter==='PENDING'?'btn-dark':'btn-outline-secondary'" @click="supplyExpressStatusFilter='PENDING'">รอจ่าย</button>
+                                <button type="button" class="btn" :class="supplyExpressStatusFilter==='ALL'?'btn-dark':'btn-outline-secondary'" @click="supplyExpressStatusFilter='ALL'">ทั้งหมด</button>
+                            </div>
+                            <input type="text" x-model="supplyExpressSearch" class="form-control form-control-sm ms-auto" style="max-width:260px;" placeholder="ค้นหาเลขบิล / ลูกค้า / PO / SKU...">
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>วันที่ / เลขบิล Express</th>
+                                        <th>ลูกค้า &amp; PO ลูกค้า</th>
+                                        <th>สินค้า (SKU)</th>
+                                        <th class="text-center">คลัง</th>
+                                        <th class="text-end">จำนวน</th>
+                                        <th class="text-center">ตรวจ PO / สถานะ</th>
+                                        <th class="text-end">จัดการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="q in filteredExpressDispatchQueue()" :key="q.QueueId">
+                                        <tr :class="q.DispatchStatus === 'VOID_ALERT' ? 'table-danger' : (q.DispatchStatus === 'DISPATCHED' ? 'table-success bg-opacity-10' : '')">
+                                            <td>
+                                                <div class="fw-bold font-monospace text-primary" x-text="q.DocNo"></div>
+                                                <small class="text-muted" x-text="formatDateThai(q.DocDate)"></small>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold" x-text="q.CustomerName || q.CustomerCode || '-'"></div>
+                                                <small class="text-muted">PO ลูกค้า: <strong class="text-dark" x-text="q.CustomerPONo || '-'"></strong></small>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold"><span class="font-monospace text-navy" x-text="q.SKU"></span> <span x-text="q.ProductName"></span></div>
+                                                <small x-show="!q.ProductId" class="text-danger"><i class="fas fa-triangle-exclamation me-1"></i>ยังไม่ผูกรหัสใน IMS</small>
+                                            </td>
+                                            <td class="text-center">
+                                                <span class="badge" :class="q.ItemCategory === 'FILM' ? 'bg-info text-dark' : 'bg-secondary'" x-text="q.WarehouseId || 'WH-01'"></span>
+                                            </td>
+                                            <td class="text-end fw-bold" x-text="Number(q.Qty || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 }) + ' ' + (q.Unit || '')"></td>
+                                            <td class="text-center">
+                                                <template x-if="q.DispatchStatus === 'VOID_ALERT'">
+                                                    <span class="badge bg-danger">⚠️ บิลยกเลิกหลังจ่าย!</span>
+                                                </template>
+                                                <template x-if="q.DispatchStatus === 'DISPATCHED'">
+                                                    <span class="badge bg-success" x-text="'✔ จ่ายแล้ว (' + (q.IssueDocNo || '') + ')'"></span>
+                                                </template>
+                                                <template x-if="q.DispatchStatus === 'CANCELLED'">
+                                                    <span class="badge bg-secondary">ยกเลิกแล้ว</span>
+                                                </template>
+                                                <template x-if="q.DispatchStatus === 'PENDING'">
+                                                    <div>
+                                                        <span class="badge" :class="q.MatchStatus === 'MATCHED_PO' ? 'bg-success' : (q.MatchStatus === 'OVER_PO' ? 'bg-warning text-dark' : 'bg-light text-dark border')" x-text="q.MatchStatus === 'MATCHED_PO' ? '✅ ตรง PO ลูกค้า' : (q.MatchStatus === 'OVER_PO' ? '⚠️ เกินยอด PO' : '— ไม่ผูก PO')"></span>
+                                                    </div>
+                                                </template>
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                <template x-if="q.DispatchStatus === 'PENDING' && hasPermission('STOCK_ISSUE')">
+                                                    <div class="d-inline-flex gap-1">
+                                                        <button type="button" @click="confirmExpressDispatchItem(q)" class="btn btn-sm btn-success py-0 px-2 fw-semibold">
+                                                            <i class="fas fa-check me-1"></i>ยืนยันจ่ายออก
+                                                        </button>
+                                                        <button type="button" @click="dismissExpressDispatchItem(q)" class="btn btn-sm btn-outline-secondary py-0 px-2" title="ปิดคิวโดยไม่ตัดสต็อกซ้ำ">
+                                                            <i class="fas fa-times"></i>
+                                                        </button>
+                                                    </div>
+                                                </template>
+                                                <template x-if="q.DispatchStatus === 'VOID_ALERT' && hasPermission('STOCK_ISSUE')">
+                                                    <button type="button" @click="dismissExpressDispatchItem(q)" class="btn btn-sm btn-outline-danger py-0 px-2">รับทราบ/ปิดเตือน</button>
+                                                </template>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                    <tr x-show="filteredExpressDispatchQueue().length === 0">
+                                        <td colspan="7" class="text-center text-muted py-4">ยังไม่มีรายการบิลขาย Express รอจ่ายสินค้า</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB 2: Supply ATP Analysis -->
+                <div x-show="supplyAtpTab === 'atp_analysis'" class="card border-0 shadow-sm">
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>สินค้า (SKU)</th>
+                                        <th class="text-end">คงเหลือคลัง</th>
+                                        <th class="text-end">ค้างส่งลูกค้า</th>
+                                        <th class="text-end">PO กำลังเข้า</th>
+                                        <th class="text-end">คงเหลือสุทธิ (Net)</th>
+                                        <th class="text-center">สถานะความเสี่ยง</th>
+                                        <th class="text-end">จัดการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="it in supplyAtpItems" :key="it.productId">
+                                        <tr :class="it.riskStatus === 'SHORTAGE' ? 'table-danger' : (it.riskStatus === 'LATE_PO' ? 'table-warning' : '')">
+                                            <td>
+                                                <div class="fw-bold"><span class="font-monospace text-primary" x-text="it.sku"></span> · <span x-text="it.name"></span></div>
+                                                <small class="text-muted" x-text="it.customerCount + ' เจ้า · ' + it.openRoundCount + ' รอบส่ง' + (it.firstShortageDate ? (' · เริ่มขาด ' + formatDateThai(it.firstShortageDate) + ' (' + it.firstShortageCustomer + ')') : '')"></small>
+                                            </td>
+                                            <td class="text-end fw-semibold" x-text="Number(it.onHandQty || 0).toLocaleString('th-TH') + ' ' + (it.unit || '')"></td>
+                                            <td class="text-end fw-bold text-warning-emphasis" x-text="Number(it.committedQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-end text-primary fw-semibold" x-text="'+' + Number(it.incomingPoQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-end fw-bold" :class="it.netAvailable < 0 ? 'text-danger' : 'text-success'" x-text="Number(it.netAvailable || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-center">
+                                                <span class="badge" :class="it.riskStatus === 'SHORTAGE' ? 'bg-danger' : (it.riskStatus === 'LATE_PO' ? 'bg-warning text-dark' : (it.riskStatus === 'BELOW_MIN' ? 'bg-info text-dark' : 'bg-success'))" x-text="it.riskStatus === 'SHORTAGE' ? '🚨 ขาดส่งตามรอบ' : (it.riskStatus === 'LATE_PO' ? '⚠️ PO เข้าช้ากว่าวันส่ง' : (it.riskStatus === 'BELOW_MIN' ? 'ต่ำกว่าขั้นต่ำ' : '✅ พอส่งทุกรอบ'))"></span>
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                <div class="d-inline-flex gap-1">
+                                                    <button type="button" @click="openAtpTimelineModal(it)" class="btn btn-sm btn-outline-primary py-0 px-2">
+                                                        <i class="fas fa-calendar-days me-1"></i>ดูไทม์ไลน์
+                                                    </button>
+                                                    <button type="button" x-show="it.suggestedBuyQty > 0" @click="openPrFromAtpShortage(it)" class="btn btn-sm btn-danger py-0 px-2 fw-semibold">
+                                                        <i class="fas fa-cart-plus me-1"></i>เปิด PR (<span x-text="it.suggestedBuyQty"></span>)
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                    <tr x-show="supplyAtpItems.length === 0">
+                                        <td colspan="7" class="text-center text-muted py-4">ยังไม่มีรายการจองส่งลูกค้า — กดปุ่ม “บันทึก PO ลูกค้า” ด้านบนเพื่อเริ่มติดตามความเสี่ยงของขาด</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB 3: Customer Supply Orders (PO ลูกค้า) -->
+                <div x-show="supplyAtpTab === 'customer_orders'" class="card border-0 shadow-sm">
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>กำหนดส่ง / รอบ</th>
+                                        <th>เลข PO ลูกค้า &amp; ชื่อลูกค้า</th>
+                                        <th>สินค้า (SKU)</th>
+                                        <th class="text-end">สั่งซื้อ</th>
+                                        <th class="text-end">ส่งแล้ว</th>
+                                        <th class="text-end">ค้างส่ง</th>
+                                        <th class="text-center">สถานะ</th>
+                                        <th class="text-end">จัดการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template x-for="ord in supplyCustomerOrders" :key="ord.OrderId">
+                                        <tr :class="ord.Status === 'COMPLETED' ? 'text-muted' : ''">
+                                            <td>
+                                                <div class="fw-bold" x-text="formatDateThai(ord.DeliveryDate)"></div>
+                                                <small class="badge bg-light text-dark border" x-text="ord.RoundLabel || 'รอบ 1'"></small>
+                                            </td>
+                                            <td>
+                                                <div class="fw-bold font-monospace text-primary" x-text="ord.CustomerPONo"></div>
+                                                <small class="text-dark" x-text="ord.CustomerName"></small>
+                                            </td>
+                                            <td>
+                                                <span class="font-monospace fw-semibold" x-text="ord.SKU"></span> · <span x-text="ord.ProductName"></span>
+                                            </td>
+                                            <td class="text-end" x-text="Number(ord.OrderedQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-end text-success" x-text="Number(ord.DeliveredQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-end fw-bold text-danger" x-text="Number(ord.RemainingQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-center">
+                                                <span class="badge" :class="ord.Status === 'COMPLETED' ? 'bg-success' : (ord.Status === 'CANCELLED' ? 'bg-secondary' : (ord.Status === 'PARTIAL' ? 'bg-info text-dark' : 'bg-warning text-dark'))" x-text="ord.Status === 'COMPLETED' ? 'ส่งครบแล้ว' : (ord.Status === 'CANCELLED' ? 'ยกเลิก' : (ord.Status === 'PARTIAL' ? 'ส่งบางส่วน' : 'รอส่ง'))"></span>
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                <template x-if="ord.Status !== 'COMPLETED' && ord.Status !== 'CANCELLED'">
+                                                    <div class="d-inline-flex gap-1">
+                                                        <button type="button" @click="deliverCustomerOrderManual(ord)" class="btn btn-sm btn-outline-success py-0 px-2" title="บันทึกยอดส่งแล้วด้วยมือ">ส่งแล้ว</button>
+                                                        <button type="button" @click="cancelCustomerOrderRound(ord)" class="btn btn-sm btn-outline-danger py-0 px-2" title="ยกเลิกรอบส่ง"><i class="fas fa-times"></i></button>
+                                                    </div>
+                                                </template>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                    <tr x-show="supplyCustomerOrders.length === 0">
+                                        <td colspan="8" class="text-center text-muted py-4">ยังไม่มีรายการแผนส่ง PO ลูกค้า</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- ================= VIEW: เบิกเม็ดเข้าผลิต (WH-02 -> 2 TABS: RESIN APPROVAL & COSTING QUEUE) ================= -->
             <div x-show="currentView === 'issue_to_prod'" x-cloak>
                 <template x-if="wh02State.error">
@@ -8245,11 +8521,21 @@
                 _badgeRefreshTimer: null,
                 wh02DailyPrintDate: getTodayThai(),
                 prodReceiptPrintDate: getTodayThai(),
+                supplyAtpTab: 'express_queue',
+                supplyAtpLoading: false,
+                supplyExpressQueue: [],
+                supplyAtpItems: [],
+                supplyCustomerOrders: [],
+                supplyAtpSummary: { pendingExpressCount: 0, voidAlertCount: 0, shortageCount: 0, openOrdersCount: 0 },
+                supplyExpressCatFilter: 'ALL',
+                supplyExpressStatusFilter: 'PENDING',
+                supplyExpressSearch: '',
 
                 menus: [
                     { id: 'dashboard', label: 'Dashboard & KPI', icon: 'fas fa-chart-line', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
                     { id: 'pr', label: 'ใบขอซื้อสินค้า (PR)', icon: 'fas fa-cart-plus', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
                     { id: 'incoming', label: 'ติดตาม PO & แผนสินค้าเข้า', icon: 'fas fa-calendar-check', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
+                    { id: 'supply_atp', label: 'คิวส่งลูกค้า & วิเคราะห์ของขาด (ATP)', icon: 'fas fa-truck-fast', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
                     { id: 'prod_receipts', label: 'รับสินค้าจากผลิต (WH-03)', icon: 'fas fa-industry', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'issue_to_prod', label: 'เบิกเม็ดเข้าผลิต (WH-02)', icon: 'fas fa-cubes', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'packaging_prep', label: 'เตรียมบรรจุภัณฑ์ (SO)', icon: 'fas fa-box-open', roles: ['Admin', 'Manager', 'Warehouse'] },
@@ -9415,6 +9701,7 @@
                         if (this.wh02Tab === 'costing_queue') this.loadCostingOutboundQueue(false);
                     }
                     if (viewId === 'packaging_prep') { this.loadPackagingAlerts(false); this.loadPackagingMrp(false); }
+                    if (viewId === 'supply_atp') { this.loadSupplyAtpDashboard(false); }
                     if (viewId === 'dashboard') {
                         setTimeout(() => this.renderKPIChart(), 100);
                     }
@@ -15730,6 +16017,239 @@
                         Swal.fire('ผิดพลาด', e.message, 'error');
                     } finally {
                         this.wh02Loading = false;
+                    }
+                },
+
+                async loadSupplyAtpDashboard(showLoader = false) {
+                    this.supplyAtpLoading = true;
+                    try {
+                        const res = await apiClient.request('getSupplyAtpDashboard', {}, showLoader);
+                        const d = (res && res.data) || {};
+                        this.supplyExpressQueue = d.expressQueue || [];
+                        this.supplyAtpItems = d.atpItems || [];
+                        this.supplyCustomerOrders = d.customerOrders || [];
+                        this.supplyAtpSummary = d.summary || { pendingExpressCount: 0, voidAlertCount: 0, shortageCount: 0, openOrdersCount: 0 };
+                    } catch (e) {
+                        console.error('loadSupplyAtpDashboard error:', e);
+                        if (showLoader) Swal.fire('ผิดพลาด', e.message || 'ไม่สามารถโหลดข้อมูล Supply ATP ได้', 'error');
+                    } finally {
+                        this.supplyAtpLoading = false;
+                    }
+                },
+
+                filteredExpressDispatchQueue() {
+                    const cat = this.supplyExpressCatFilter;
+                    const st = this.supplyExpressStatusFilter;
+                    const q = String(this.supplyExpressSearch || '').trim().toLowerCase();
+                    return (this.supplyExpressQueue || []).filter(r => {
+                        if (cat !== 'ALL' && String(r.ItemCategory || 'SUPPLY').toUpperCase() !== cat) return false;
+                        if (st === 'PENDING' && !['PENDING', 'VOID_ALERT'].includes(String(r.DispatchStatus || '').toUpperCase())) return false;
+                        if (q) {
+                            const hay = [r.DocNo, r.CustomerName, r.CustomerCode, r.CustomerPONo, r.SKU, r.ProductName].join(' ').toLowerCase();
+                            if (!hay.includes(q)) return false;
+                        }
+                        return true;
+                    });
+                },
+
+                async openAddCustomerOrderModal() {
+                    const prods = (this.products || []).filter(p => String(p.Status || 'Active') === 'Active');
+                    const prodOpts = prods.map(p => `<option value="${this.escapeHtml(p.ProductId)}">${this.escapeHtml((p.SKU || '') + ' - ' + (p.Name || '') + ' (' + (p.Unit || '') + ')')}</option>`).join('');
+                    const today = getTodayThai();
+                    const res = await Swal.fire({
+                        title: '<i class="fas fa-clipboard-check text-primary me-1"></i> บันทึก PO ลูกค้า (แบ่งรอบส่งได้)',
+                        width: 640,
+                        html: `<div class="text-start small row g-2">
+                            <div class="col-6"><label class="form-label fw-bold mb-1">เลขที่ PO ลูกค้า *</label><input type="text" id="csoPoNo" class="form-control form-control-sm" placeholder="เช่น PO-2026-001"></div>
+                            <div class="col-6"><label class="form-label fw-bold mb-1">ชื่อลูกค้า *</label><input type="text" id="csoCustName" class="form-control form-control-sm" placeholder="ระบุชื่อบริษัทลูกค้า"></div>
+                            <div class="col-12"><label class="form-label fw-bold mb-1">สินค้า (SKU) *</label><select id="csoProdId" class="form-select form-select-sm"><option value="">-- เลือกสินค้า --</option>${prodOpts}</select></div>
+                            <div class="col-12">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-bold mb-0">รอบการส่งมอบสินค้า *</label>
+                                    <button type="button" id="csoAddRoundBtn" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;">+ เพิ่มรอบส่ง</button>
+                                </div>
+                                <div id="csoRoundsBox" class="vstack gap-1">
+                                    <div class="row g-1 cso-round-row">
+                                        <div class="col-4"><input type="text" class="form-control form-control-sm cso-rd-lbl" value="รอบ 1" placeholder="ชื่อรอบ"></div>
+                                        <div class="col-4"><input type="date" class="form-control form-control-sm cso-rd-date" value="${today}"></div>
+                                        <div class="col-4"><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end cso-rd-qty" placeholder="จำนวน"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12"><label class="form-label fw-bold mb-1">หมายเหตุ</label><input type="text" id="csoNote" class="form-control form-control-sm" placeholder="หมายเหตุเพิ่มเติม (ถ้ามี)"></div>
+                        </div>`,
+                        didOpen: () => {
+                            const btn = document.getElementById('csoAddRoundBtn');
+                            const box = document.getElementById('csoRoundsBox');
+                            if (btn && box) {
+                                btn.addEventListener('click', () => {
+                                    const n = box.querySelectorAll('.cso-round-row').length + 1;
+                                    const div = document.createElement('div');
+                                    div.className = 'row g-1 cso-round-row';
+                                    div.innerHTML = `<div class="col-4"><input type="text" class="form-control form-control-sm cso-rd-lbl" value="รอบ ${n}"></div><div class="col-4"><input type="date" class="form-control form-control-sm cso-rd-date" value="${today}"></div><div class="col-4"><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end cso-rd-qty" placeholder="จำนวน"></div>`;
+                                    box.appendChild(div);
+                                });
+                            }
+                        },
+                        showCancelButton: true,
+                        confirmButtonText: 'บันทึกแผนส่งลูกค้า',
+                        cancelButtonText: 'ยกเลิก',
+                        preConfirm: () => {
+                            const customerPoNo = String((document.getElementById('csoPoNo') || {}).value || '').trim();
+                            const customerName = String((document.getElementById('csoCustName') || {}).value || '').trim();
+                            const productId = String((document.getElementById('csoProdId') || {}).value || '').trim();
+                            const note = String((document.getElementById('csoNote') || {}).value || '').trim();
+                            const rounds = [];
+                            document.querySelectorAll('#csoRoundsBox .cso-round-row').forEach((row, idx) => {
+                                const lbl = String((row.querySelector('.cso-rd-lbl') || {}).value || ('รอบ ' + (idx + 1))).trim();
+                                const dt = String((row.querySelector('.cso-rd-date') || {}).value || '').trim();
+                                const qty = Number((row.querySelector('.cso-rd-qty') || {}).value || 0);
+                                if (dt && qty > 0) rounds.push({ roundLabel: lbl, deliveryDate: dt, qty });
+                            });
+                            if (!customerPoNo || !customerName || !productId || !rounds.length) {
+                                Swal.showValidationMessage('กรุณากรอกเลข PO ลูกค้า, ชื่อลูกค้า, สินค้า และอย่างน้อย 1 รอบส่ง');
+                                return false;
+                            }
+                            return { customerPoNo, customerName, productId, note, rounds };
+                        }
+                    });
+                    if (!res.isConfirmed || !res.value) return;
+                    try {
+                        const r = await apiClient.request('saveCustomerSupplyOrder', res.value, true);
+                        await this.loadSupplyAtpDashboard(false);
+                        Swal.fire('บันทึกสำเร็จ', (r && r.message) || 'บันทึกแผนส่งลูกค้าเรียบร้อยแล้ว', 'success');
+                    } catch (e) {
+                        Swal.fire('ผิดพลาด', e.message, 'error');
+                    }
+                },
+
+                async confirmExpressDispatchItem(q) {
+                    if (!q) return;
+                    const ask = await Swal.fire({
+                        title: 'ยืนยันจ่ายสินค้าตามบิล Express?',
+                        html: `<div class="text-start small">
+                            <div><strong>เลขบิล Express:</strong> ${this.escapeHtml(q.DocNo)} (${this.formatDateThai(q.DocDate)})</div>
+                            <div><strong>ลูกค้า:</strong> ${this.escapeHtml(q.CustomerName || '-')} · <strong>PO:</strong> ${this.escapeHtml(q.CustomerPONo || '-')}</div>
+                            <div><strong>สินค้า:</strong> ${this.escapeHtml(q.SKU)} · ${this.escapeHtml(q.ProductName)}</div>
+                            <div class="mt-1 fs-6 fw-bold text-primary">จำนวนจ่ายออก: ${Number(q.Qty || 0).toLocaleString('th-TH')} ${this.escapeHtml(q.Unit || '')} (คลัง ${this.escapeHtml(q.WarehouseId || 'WH-01')})</div>
+                            <div class="text-muted mt-1">ระบบจะตัดสต็อก Auto-FIFO, หักยอดค้างส่ง PO ลูกค้า, ส่งข้อมูลไปฝ่ายต้นทุน และตรวจเช็คของขาดให้อัตโนมัติ</div>
+                        </div>`,
+                        icon: 'question',
+                        showCancelButton: true,
+                        confirmButtonText: '✅ ยืนยันจ่ายสินค้าออก',
+                        confirmButtonColor: '#16a34a',
+                        cancelButtonText: 'ยกเลิก'
+                    });
+                    if (!ask.isConfirmed) return;
+                    try {
+                        const res = await apiClient.request('confirmExpressSalesDispatch', { queueId: q.QueueId }, true);
+                        await this.loadSupplyAtpDashboard(false);
+                        this.clearClientViewCaches();
+                        Swal.fire('จ่ายสินค้าสำเร็จ', (res && res.message) || 'ตัดสต็อกและส่งข้อมูลต้นทุนเรียบร้อยแล้ว', 'success');
+                    } catch (e) {
+                        Swal.fire('ไม่สามารถจ่ายสินค้าได้', e.message, 'error');
+                    }
+                },
+
+                async dismissExpressDispatchItem(q) {
+                    if (!q) return;
+                    const ask = await Swal.fire({
+                        title: 'ปิดรายการคิวนี้?',
+                        text: `บิล ${q.DocNo} (${q.SKU} จำนวน ${q.Qty}) จะถูกปิดออกจากคิวรอจ่ายโดยไม่ตัดสต็อกซ้ำ`,
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: 'ยืนยันปิดคิว',
+                        cancelButtonText: 'ยกเลิก'
+                    });
+                    if (!ask.isConfirmed) return;
+                    try {
+                        await apiClient.request('dismissExpressSalesDispatch', { queueId: q.QueueId }, true);
+                        await this.loadSupplyAtpDashboard(false);
+                    } catch (e) {
+                        Swal.fire('ผิดพลาด', e.message, 'error');
+                    }
+                },
+
+                openAtpTimelineModal(it) {
+                    if (!it) return;
+                    const rows = (it.timeline || []).map(ev => {
+                        const isOut = ev.kind === 'OUT';
+                        const cls = ev.runningBalance < 0 ? 'table-danger fw-bold' : '';
+                        return `<tr class="${cls}">
+                            <td>${this.formatDateThai(ev.date)}</td>
+                            <td>${isOut ? '📤 รอส่งลูกค้า' : '📥 PO ซื้อเข้า'}</td>
+                            <td><strong>${this.escapeHtml(ev.docNo || '-')}</strong> · ${this.escapeHtml(ev.party || '-')}${ev.roundLabel ? (' (' + this.escapeHtml(ev.roundLabel) + ')') : ''}</td>
+                            <td class="text-end ${isOut ? 'text-danger' : 'text-success'} fw-bold">${ev.delta > 0 ? ('+' + ev.delta.toLocaleString('th-TH')) : ev.delta.toLocaleString('th-TH')}</td>
+                            <td class="text-end fw-bold ${ev.runningBalance < 0 ? 'text-danger' : ''}">${ev.runningBalance.toLocaleString('th-TH')}</td>
+                        </tr>`;
+                    }).join('') || '<tr><td colspan="5" class="text-center text-muted py-3">ไม่มีกำหนดเข้า–ออก</td></tr>';
+
+                    Swal.fire({
+                        title: `📅 ไทม์ไลน์เข้า–ออก: ${this.escapeHtml(it.sku)}`,
+                        width: 760,
+                        html: `<div class="text-start small">
+                            <div class="mb-2"><strong>${this.escapeHtml(it.name)}</strong> · สต็อกตั้งต้นในคลัง: <strong class="text-primary">${Number(it.onHandQty || 0).toLocaleString('th-TH')} ${this.escapeHtml(it.unit || '')}</strong> · คงเหลือสุทธิ: <strong class="${it.netAvailable < 0 ? 'text-danger' : 'text-success'}">${Number(it.netAvailable || 0).toLocaleString('th-TH')}</strong></div>
+                            <div class="table-responsive" style="max-height:360px;">
+                                <table class="table table-sm table-bordered mb-0">
+                                    <thead class="table-light"><tr><th>วันที่</th><th>ประเภท</th><th>เอกสาร / ลูกค้า</th><th class="text-end">เข้า/ออก</th><th class="text-end">คงเหลือสะสม</th></tr></thead>
+                                    <tbody>
+                                        <tr class="table-light"><td>วันนี้</td><td>📦 สต็อกตั้งต้น</td><td>คงเหลือจริงในคลัง IMS</td><td class="text-end">—</td><td class="text-end fw-bold">${Number(it.onHandQty || 0).toLocaleString('th-TH')}</td></tr>
+                                        ${rows}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>`,
+                        confirmButtonText: 'ปิด'
+                    });
+                },
+
+                openPrFromAtpShortage(it) {
+                    if (!it) return;
+                    this.switchView('pr');
+                    setTimeout(() => {
+                        if (this.prForm && Array.isArray(this.prForm.items)) {
+                            const qty = Math.max(1, Math.ceil(Number(it.suggestedBuyQty || 1)));
+                            this.prForm.items = [{ productId: it.productId, sku: it.sku, name: it.name, unit: it.unit, requestedQty: qty, note: 'สั่งเพิ่มตาม ATP (ค้างส่งลูกค้า ' + it.committedQty + ')' }];
+                            if (this.prForm.note !== undefined) this.prForm.note = `สั่งซื้อเร่งด่วนจากวิเคราะห์ ATP (${it.sku} เริ่มขาด ${it.firstShortageDate || '-'})`;
+                        }
+                    }, 150);
+                },
+
+                async deliverCustomerOrderManual(ord) {
+                    const ask = await Swal.fire({
+                        title: 'บันทึกยอดส่งลูกค้าแล้ว',
+                        text: `PO ${ord.CustomerPONo} (${ord.CustomerName}) · ค้างส่ง ${ord.RemainingQty} ${ord.Unit || ''}`,
+                        input: 'number',
+                        inputValue: Number(ord.RemainingQty || 0),
+                        inputAttributes: { min: 0.01, step: '0.01' },
+                        showCancelButton: true,
+                        confirmButtonText: 'บันทึกส่งแล้ว',
+                        cancelButtonText: 'ยกเลิก'
+                    });
+                    if (!ask.isConfirmed || !ask.value) return;
+                    try {
+                        await apiClient.request('updateCustomerSupplyOrderDelivery', { orderId: ord.OrderId, mode: 'DELIVER', deliverQty: Number(ask.value) }, true);
+                        await this.loadSupplyAtpDashboard(false);
+                    } catch (e) {
+                        Swal.fire('ผิดพลาด', e.message, 'error');
+                    }
+                },
+
+                async cancelCustomerOrderRound(ord) {
+                    const ask = await Swal.fire({
+                        title: 'ยกเลิกรอบส่งนี้?',
+                        text: `PO ${ord.CustomerPONo} · ${ord.RoundLabel || ''} (${ord.SKU})`,
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: 'ยืนยันยกเลิก',
+                        cancelButtonText: 'ปิด'
+                    });
+                    if (!ask.isConfirmed) return;
+                    try {
+                        await apiClient.request('updateCustomerSupplyOrderDelivery', { orderId: ord.OrderId, mode: 'CANCEL' }, true);
+                        await this.loadSupplyAtpDashboard(false);
+                    } catch (e) {
+                        Swal.fire('ผิดพลาด', e.message, 'error');
                     }
                 },
 

@@ -59,7 +59,9 @@ const NEW_SHEET_HEADERS = {
   PendingExpressMappings: ['MappingId','PONo','ExpressSKU','ExpressName','ExpressUnit','Qty','SupplierCode','SupplierName','PODate','ExpectedDate','Status','PoPayloadJson','Source','ResolvedAction','ResolvedProductId','ResolvedSKU','ResolvedBy','ResolvedAt','CreatedAt'],
   ExpressStockSnapshots: ['SnapshotId','ExpressSKU','ExpressName','Unit','ExpressQty','ExpressUnitCost','WarehouseCode','AsOfDate','Source','UpdatedAt'],
   ExpressAPReceipts: ['APReceiptId','DocNo','DocDate','DocType','PONo','SupplierCode','SupplierName','ExpressSKU','ExpressName','Qty','UnitCost','Amount','WarehouseCode','Status','Source','UpdatedAt'],
-  IncomingSchedules: ['ScheduleId','IncomingId','PONo','RoundNo','ScheduledDate','ScheduledQty','ReceivedQty','Status','Note','CreatedBy','CreatedAt','UpdatedAt']
+  IncomingSchedules: ['ScheduleId','IncomingId','PONo','RoundNo','ScheduledDate','ScheduledQty','ReceivedQty','Status','Note','CreatedBy','CreatedAt','UpdatedAt'],
+  CustomerSupplyOrders: ['OrderId','CustomerPONo','CustomerName','ProductId','SKU','ProductName','Unit','OrderedQty','DeliveredQty','RemainingQty','DeliveryDate','RoundLabel','Note','Status','CreatedBy','CreatedAt','UpdatedAt'],
+  ExpressSalesDispatchQueue: ['QueueId','QueueKey','DocNo','DocDate','DocStatus','CustomerCode','CustomerName','CustomerPONo','SONo','ProductId','SKU','ProductName','Qty','Unit','WarehouseId','ItemCategory','MatchedOrderId','MatchStatus','DispatchStatus','IssueDocNo','DispatchedBy','DispatchedAt','SyncedAt']
 };
 
 const BASE_HEADERS = {
@@ -522,6 +524,11 @@ function dispatchAction_(action, payload, ctx) {
       case 'migrateLegacyFGStock': requirePermission_(ctx,'USER_MANAGE'); return migrateLegacyFGStock_(payload || {}, ctx);
       case 'resolveUnlinkedFGRow': requirePermission_(ctx,'STOCK_ADJUST'); return resolveUnlinkedFGRow_(payload || {}, ctx);
       case 'cancelTransaction': requirePermission_(ctx,'STOCK_ADJUST'); return cancelTransaction_(payload || {}, ctx);
+      case 'getSupplyAtpDashboard': requirePermission_(ctx,'PRODUCT_VIEW'); return getSupplyAtpDashboard_(payload || {}, ctx);
+      case 'saveCustomerSupplyOrder': requirePermission_(ctx,'PRODUCT_VIEW'); return saveCustomerSupplyOrder_(payload || {}, ctx);
+      case 'updateCustomerSupplyOrderDelivery': requirePermission_(ctx,'PRODUCT_VIEW'); return updateCustomerSupplyOrderDelivery_(payload || {}, ctx);
+      case 'confirmExpressSalesDispatch': requirePermission_(ctx,'STOCK_ISSUE'); return confirmExpressSalesDispatch_(payload || {}, ctx);
+      case 'dismissExpressSalesDispatch': requirePermission_(ctx,'STOCK_ISSUE'); return dismissExpressSalesDispatch_(payload || {}, ctx);
       case 'getCostingOutboundQueue': requirePermission_(ctx,'PRODUCT_VIEW'); return getCostingOutboundQueue_(payload || {}, ctx);
       case 'getCostingOutboundDetail': requirePermission_(ctx,'PRODUCT_VIEW'); return getCostingOutboundDetail_(payload || {}, ctx);
       case 'retryCostingOutbound': requirePermission_(ctx,'STOCK_ISSUE'); return retryCostingOutbound_(payload || {}, ctx);
@@ -14826,4 +14833,622 @@ function getExpressDeadStock_(payload, ctx) {
       syncedAt: syncedAt
     }
   });
+}
+
+
+// =========================================================================
+// CUSTOMER SUPPLY ORDERS (PO ลูกค้า) + EXPRESS SALES DISPATCH QUEUE + ATP
+// =========================================================================
+
+function resolveProductForExpressSale_(rawSku, rawName, products, aliasMap) {
+  const norm = normalizeExpressSku_(rawSku || '');
+  if (norm && aliasMap[norm]) {
+    const pid = aliasMap[norm];
+    const hitA = products.find(p => String(p.ProductId) === String(pid));
+    if (hitA) return hitA;
+  }
+  if (norm) {
+    const hitSku = products.find(p => normalizeExpressSku_(p.SKU) === norm);
+    if (hitSku) return hitSku;
+  }
+  const cleanName = String(rawName || '').trim().toLowerCase();
+  if (cleanName) {
+    const hitName = products.find(p => String(p.Name || '').trim().toLowerCase() === cleanName);
+    if (hitName) return hitName;
+  }
+  return null;
+}
+
+function findMatchingCustomerSupplyOrder_(openOrders, customerPoNo, customerName, productId, sku) {
+  const poKey = String(customerPoNo || '').trim().toUpperCase();
+  const cusKey = String(customerName || '').trim().toLowerCase();
+  const normSku = normalizeExpressSku_(sku || '');
+  const candidates = openOrders.filter(o => {
+    const st = String(o.Status || 'OPEN').toUpperCase();
+    if (st === 'COMPLETED' || st === 'CANCELLED') return false;
+    if (Number(o.RemainingQty || 0) <= 0) return false;
+    const sameProd = (productId && String(o.ProductId) === String(productId)) || (normSku && normalizeExpressSku_(o.SKU) === normSku);
+    if (!sameProd) return false;
+    if (poKey && String(o.CustomerPONo || '').trim().toUpperCase() === poKey) return true;
+    if (!poKey && cusKey && String(o.CustomerName || '').trim().toLowerCase().indexOf(cusKey.slice(0, 12)) >= 0) return true;
+    return false;
+  });
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => String(a.DeliveryDate || '9999-12-31').localeCompare(String(b.DeliveryDate || '9999-12-31')));
+  return candidates[0];
+}
+
+function syncExpressSalesDispatchBatch_(rawItems, sourceTag) {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'CustomerSupplyOrders', NEW_SHEET_HEADERS.CustomerSupplyOrders);
+  ensureSheetWithHeaders_(ss, 'ExpressSalesDispatchQueue', NEW_SHEET_HEADERS.ExpressSalesDispatchQueue);
+  ensureSheetWithHeaders_(ss, 'ExpressSkuAliases', NEW_SHEET_HEADERS.ExpressSkuAliases);
+
+  const items = Array.isArray(rawItems) ? rawItems : [];
+  if (!items.length) return { received: 0, inserted: 0, updated: 0, cancelled: 0, voidAlerts: 0 };
+
+  const products = getCachedProductCatalog_();
+  const aliasMap = {};
+  try {
+    getSheetData_('ExpressSkuAliases').forEach(a => {
+      const k = normalizeExpressSku_(a.ExpressSKU);
+      if (k && a.ProductId) aliasMap[k] = String(a.ProductId);
+    });
+  } catch (e) {}
+
+  const openOrders = getSheetData_('CustomerSupplyOrders');
+  const existingRows = getSheetData_('ExpressSalesDispatchQueue');
+  const byKey = {};
+  existingRows.forEach(r => {
+    const k = String(r.QueueKey || '').trim().toUpperCase();
+    if (k) byKey[k] = r;
+  });
+
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  let inserted = 0, updated = 0, cancelled = 0, voidAlerts = 0;
+
+  items.forEach(it => {
+    const docNo = String(it.docNo || '').trim();
+    const sku = String(it.sku || '').trim();
+    const qty = Number(it.qty || 0);
+    if (!docNo || !sku || qty <= 0) return;
+
+    const queueKey = String(it.queueKey || (docNo.toUpperCase() + '|' + sku.toUpperCase())).trim().toUpperCase();
+    const docStatus = String(it.docStatus || 'ACTIVE').toUpperCase() === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE';
+    const prod = resolveProductForExpressSale_(sku, it.productName, products, aliasMap);
+    const prodId = prod ? String(prod.ProductId) : '';
+    const resolvedSku = prod ? String(prod.SKU) : sku;
+    const resolvedName = prod ? String(prod.Name) : String(it.productName || sku);
+    const resolvedUnit = prod ? String(prod.Unit || it.unit || '') : String(it.unit || '');
+    const whId = String(it.warehouseId || (String(it.itemCategory || '').toUpperCase() === 'FILM' ? 'WH-03' : 'WH-01'));
+    const itemCat = String(it.itemCategory || (whId === 'WH-03' ? 'FILM' : 'SUPPLY')).toUpperCase();
+
+    const matchedOrder = findMatchingCustomerSupplyOrder_(openOrders, it.customerPoNo, it.customerName, prodId, resolvedSku);
+    const matchStatus = matchedOrder
+      ? (qty > Number(matchedOrder.RemainingQty || 0) + 0.0001 ? 'OVER_PO' : 'MATCHED_PO')
+      : 'NO_PO';
+
+    const prev = byKey[queueKey];
+    if (prev) {
+      const prevDisp = String(prev.DispatchStatus || 'PENDING').toUpperCase();
+      if (docStatus === 'CANCELLED') {
+        if (prevDisp === 'PENDING') {
+          updateSheetData_('ExpressSalesDispatchQueue', 'QueueId', prev.QueueId, {
+            DocStatus: 'CANCELLED',
+            DispatchStatus: 'CANCELLED',
+            SyncedAt: nowStr
+          });
+          cancelled++;
+        } else if (prevDisp === 'DISPATCHED') {
+          updateSheetData_('ExpressSalesDispatchQueue', 'QueueId', prev.QueueId, {
+            DocStatus: 'CANCELLED',
+            DispatchStatus: 'VOID_ALERT',
+            SyncedAt: nowStr
+          });
+          voidAlerts++;
+        }
+      } else if (prevDisp === 'PENDING') {
+        const needsPatch = (
+          String(prev.ProductId || '') !== prodId ||
+          String(prev.MatchedOrderId || '') !== String((matchedOrder && matchedOrder.OrderId) || '') ||
+          String(prev.MatchStatus || '') !== matchStatus ||
+          Number(prev.Qty || 0) !== qty
+        );
+        if (needsPatch) {
+          updateSheetData_('ExpressSalesDispatchQueue', 'QueueId', prev.QueueId, {
+            ProductId: prodId,
+            SKU: resolvedSku,
+            ProductName: resolvedName,
+            Qty: qty,
+            Unit: resolvedUnit,
+            MatchedOrderId: matchedOrder ? String(matchedOrder.OrderId) : '',
+            MatchStatus: matchStatus,
+            SyncedAt: nowStr
+          });
+          updated++;
+        }
+      }
+      return;
+    }
+
+    const qId = generateId_('ESQ');
+    const newRow = {
+      QueueId: qId,
+      QueueKey: queueKey,
+      DocNo: docNo,
+      DocDate: String(it.docDate || nowStr.slice(0, 10)).slice(0, 10),
+      DocStatus: docStatus,
+      CustomerCode: String(it.customerCode || '').trim(),
+      CustomerName: String(it.customerName || '').trim(),
+      CustomerPONo: String(it.customerPoNo || '').trim(),
+      SONo: String(it.soNo || '').trim(),
+      ProductId: prodId,
+      SKU: resolvedSku,
+      ProductName: resolvedName,
+      Qty: qty,
+      Unit: resolvedUnit,
+      WarehouseId: whId,
+      ItemCategory: itemCat,
+      MatchedOrderId: matchedOrder ? String(matchedOrder.OrderId) : '',
+      MatchStatus: matchStatus,
+      DispatchStatus: docStatus === 'CANCELLED' ? 'CANCELLED' : 'PENDING',
+      IssueDocNo: '',
+      DispatchedBy: '',
+      DispatchedAt: '',
+      SyncedAt: nowStr
+    };
+    appendSheetData_('ExpressSalesDispatchQueue', newRow);
+    byKey[queueKey] = newRow;
+    inserted++;
+  });
+
+  if (voidAlerts > 0) {
+    appendNotification_(
+      `พบบิลขาย Express ที่ถูกยกเลิกหลังคลังจ่ายสินค้าออกแล้ว ${voidAlerts} รายการ กรุณาตรวจสอบและทำรับคืนสต็อก`,
+      'Danger', 'ALL', 'เตือนบิลขาย Express ถูกยกเลิกหลังจ่ายของ', 'EXPRESS_VOID', ''
+    );
+  }
+  return { received: items.length, inserted: inserted, updated: updated, cancelled: cancelled, voidAlerts: voidAlerts, source: sourceTag || 'EXPRESS' };
+}
+
+function computeSupplyAtpReport_() {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'CustomerSupplyOrders', NEW_SHEET_HEADERS.CustomerSupplyOrders);
+  ensureSheetWithHeaders_(ss, 'ExpressSalesDispatchQueue', NEW_SHEET_HEADERS.ExpressSalesDispatchQueue);
+
+  const products = getCachedProductCatalog_();
+  const prodById = {};
+  const prodBySku = {};
+  products.forEach(p => {
+    prodById[String(p.ProductId)] = p;
+    const ns = normalizeExpressSku_(p.SKU);
+    if (ns) prodBySku[ns] = p;
+  });
+
+  const onHandByProd = {};
+  getSheetData_('StockBalances').forEach(b => {
+    const pid = String(b.ProductId || '').trim();
+    if (!pid) return;
+    onHandByProd[pid] = (onHandByProd[pid] || 0) + Number(b.Qty || 0);
+  });
+
+  const incomingHeaders = {};
+  getSheetData_('IncomingHeaders').forEach(h => {
+    const st = String(h.BaseStatus || h.Status || '').toUpperCase();
+    if (/CANCEL|CLOSE|COMPLETE|REJECT/.test(st)) return;
+    if (isPurchaseRequisitionHeader_(h)) return;
+    incomingHeaders[String(h.IncomingId)] = h;
+  });
+  const incomingByProd = {};
+  getSheetData_('IncomingItems').forEach(it => {
+    const hdr = incomingHeaders[String(it.IncomingId)];
+    if (!hdr) return;
+    if (/CANCEL/i.test(String(it.BaseStatus || ''))) return;
+    const rem = Math.max(0, Number(it.RemainingQty !== undefined && it.RemainingQty !== '' ? it.RemainingQty : (Number(it.ScheduledQty || it.POOrderedQty || 0) - Number(it.ReceivedQty || 0))));
+    if (rem <= 0) return;
+    const pid = String(it.ProductId || '').trim();
+    if (!pid) return;
+    if (!incomingByProd[pid]) incomingByProd[pid] = [];
+    incomingByProd[pid].push({
+      poNo: String(hdr.PONo || hdr.IncomingId),
+      expectedDate: String(it.ExpectedDate || hdr.ExpectedDate || '9999-12-31').slice(0, 10),
+      qty: Number(rem.toFixed(4))
+    });
+  });
+
+  const allOrders = getSheetData_('CustomerSupplyOrders');
+  const openOrdersByProd = {};
+  allOrders.forEach(o => {
+    const st = String(o.Status || 'OPEN').toUpperCase();
+    const rem = Math.max(0, Number(o.RemainingQty || 0));
+    if (st === 'COMPLETED' || st === 'CANCELLED' || rem <= 0) return;
+    let pid = String(o.ProductId || '').trim();
+    if (!pid && o.SKU && prodBySku[normalizeExpressSku_(o.SKU)]) pid = String(prodBySku[normalizeExpressSku_(o.SKU)].ProductId);
+    if (!pid) return;
+    if (!openOrdersByProd[pid]) openOrdersByProd[pid] = [];
+    openOrdersByProd[pid].push({
+      orderId: String(o.OrderId),
+      customerPoNo: String(o.CustomerPONo || '-'),
+      customerName: String(o.CustomerName || '-'),
+      deliveryDate: String(o.DeliveryDate || '9999-12-31').slice(0, 10),
+      roundLabel: String(o.RoundLabel || ''),
+      orderedQty: Number(o.OrderedQty || 0),
+      deliveredQty: Number(o.DeliveredQty || 0),
+      remainingQty: rem
+    });
+  });
+
+  const expressQueue = getSheetData_('ExpressSalesDispatchQueue');
+  const pendingExpressByProd = {};
+  expressQueue.forEach(q => {
+    if (String(q.DispatchStatus || '').toUpperCase() !== 'PENDING') return;
+    const pid = String(q.ProductId || '').trim();
+    if (!pid) return;
+    pendingExpressByProd[pid] = (pendingExpressByProd[pid] || 0) + Number(q.Qty || 0);
+  });
+
+  const targetProdIds = new Set([...Object.keys(openOrdersByProd), ...Object.keys(pendingExpressByProd)]);
+  const atpItems = [];
+
+  targetProdIds.forEach(pid => {
+    const p = prodById[pid];
+    if (!p) return;
+    const onHand = Number((onHandByProd[pid] || 0).toFixed(4));
+    const minStock = Number(p.MinStock || 0);
+    const orders = (openOrdersByProd[pid] || []).slice().sort((a, b) => a.deliveryDate.localeCompare(b.deliveryDate));
+    const pos = (incomingByProd[pid] || []).slice().sort((a, b) => a.expectedDate.localeCompare(b.expectedDate));
+    const committedQty = Number(orders.reduce((s, o) => s + o.remainingQty, 0).toFixed(4));
+    const incomingPoQty = Number(pos.reduce((s, x) => s + x.qty, 0).toFixed(4));
+    const pendingExpressQty = Number((pendingExpressByProd[pid] || 0).toFixed(4));
+    const netAvailable = Number((onHand + incomingPoQty - committedQty).toFixed(4));
+
+    // Build chronological timeline (In + Out) to detect timing shortages (Late PO)
+    const events = [];
+    orders.forEach(o => {
+      events.push({
+        date: o.deliveryDate,
+        kind: 'OUT',
+        docNo: o.customerPoNo,
+        party: o.customerName,
+        roundLabel: o.roundLabel,
+        delta: -o.remainingQty
+      });
+    });
+    pos.forEach(x => {
+      events.push({
+        date: x.expectedDate,
+        kind: 'IN',
+        docNo: x.poNo,
+        party: 'PO ซื้อกำลังเข้า',
+        roundLabel: '',
+        delta: x.qty
+      });
+    });
+    // Sort by date; on same date put IN before OUT
+    events.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'IN' ? -1 : 1));
+
+    let running = onHand;
+    let firstShortageDate = '';
+    let firstShortageCustomer = '';
+    let minRunning = onHand;
+    const timeline = events.map(ev => {
+      running = Number((running + ev.delta).toFixed(4));
+      if (running < minRunning) minRunning = running;
+      if (running < 0 && !firstShortageDate) {
+        firstShortageDate = ev.date;
+        firstShortageCustomer = ev.party;
+      }
+      return Object.assign({}, ev, { runningBalance: running });
+    });
+
+    const uniqueCustomers = [...new Set(orders.map(o => o.customerName))];
+    const hasTimingShortage = minRunning < 0;
+    const suggestedBuyQty = Number(Math.max(0, (committedQty + minStock) - (onHand + incomingPoQty)).toFixed(2));
+    let riskStatus = 'OK';
+    if (netAvailable < 0) riskStatus = 'SHORTAGE';
+    else if (hasTimingShortage) riskStatus = 'LATE_PO';
+    else if (netAvailable < minStock) riskStatus = 'BELOW_MIN';
+
+    atpItems.push({
+      productId: pid,
+      sku: String(p.SKU || ''),
+      name: String(p.Name || ''),
+      unit: String(p.Unit || ''),
+      minStock: minStock,
+      onHandQty: onHand,
+      committedQty: committedQty,
+      incomingPoQty: incomingPoQty,
+      pendingExpressQty: pendingExpressQty,
+      netAvailable: netAvailable,
+      minRunningBalance: minRunning,
+      suggestedBuyQty: suggestedBuyQty,
+      customerCount: uniqueCustomers.length,
+      openRoundCount: orders.length,
+      firstShortageDate: firstShortageDate,
+      firstShortageCustomer: firstShortageCustomer,
+      riskStatus: riskStatus,
+      timeline: timeline
+    });
+  });
+
+  const riskOrder = { SHORTAGE: 0, LATE_PO: 1, BELOW_MIN: 2, OK: 3 };
+  atpItems.sort((a, b) => (riskOrder[a.riskStatus] - riskOrder[b.riskStatus]) || (a.netAvailable - b.netAvailable) || String(a.sku).localeCompare(String(b.sku)));
+  return atpItems;
+}
+
+function maybeAlertSupplyShortage_(productId, triggerNote) {
+  try {
+    if (!productId) return;
+    const atp = computeSupplyAtpReport_().find(x => String(x.productId) === String(productId));
+    if (!atp) return;
+    if (atp.riskStatus !== 'SHORTAGE' && atp.riskStatus !== 'LATE_PO') return;
+    const msg = `สินค้า ${atp.sku} (${atp.name}) ${atp.riskStatus === 'SHORTAGE' ? ('สต็อกสุทธิติดลบ ' + atp.netAvailable) : 'PO ซื้อเข้าช้ากว่าวันส่งลูกค้า'} (คงเหลือ ${atp.onHandQty}, ค้างส่ง ${atp.committedQty}, PO เข้า ${atp.incomingPoQty}) — แนะนำสั่งซื้อเพิ่ม ${atp.suggestedBuyQty} ${atp.unit}`;
+    appendNotification_(msg, 'Danger', 'ALL', 'เตือนสินค้าซัพพลายไม่พอส่งตามรอบ (ATP)', 'SUPPLY_ATP', atp.sku);
+    if (typeof JSV_NOTIFY !== 'undefined' && JSV_NOTIFY && typeof JSV_NOTIFY.sendSupplyShortageAlert === 'function') {
+      JSV_NOTIFY.sendSupplyShortageAlert({
+        sku: atp.sku,
+        name: atp.name,
+        unit: atp.unit,
+        riskStatus: atp.riskStatus,
+        onHandQty: atp.onHandQty,
+        committedQty: atp.committedQty,
+        incomingPoQty: atp.incomingPoQty,
+        netAvailable: atp.netAvailable,
+        suggestedBuyQty: atp.suggestedBuyQty,
+        customerCount: atp.customerCount,
+        firstShortageDate: atp.firstShortageDate,
+        firstShortageCustomer: atp.firstShortageCustomer,
+        triggerNote: triggerNote || ''
+      });
+    }
+  } catch (e) {}
+}
+
+function getSupplyAtpDashboard_(payload, ctx) {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'CustomerSupplyOrders', NEW_SHEET_HEADERS.CustomerSupplyOrders);
+  ensureSheetWithHeaders_(ss, 'ExpressSalesDispatchQueue', NEW_SHEET_HEADERS.ExpressSalesDispatchQueue);
+
+  const atpItems = computeSupplyAtpReport_();
+  const customerOrders = getSheetData_('CustomerSupplyOrders')
+    .sort((a, b) => {
+      const sA = String(a.Status || 'OPEN').toUpperCase();
+      const sB = String(b.Status || 'OPEN').toUpperCase();
+      const doneA = (sA === 'COMPLETED' || sA === 'CANCELLED') ? 1 : 0;
+      const doneB = (sB === 'COMPLETED' || sB === 'CANCELLED') ? 1 : 0;
+      if (doneA !== doneB) return doneA - doneB;
+      return String(a.DeliveryDate || '9999-12-31').localeCompare(String(b.DeliveryDate || '9999-12-31'));
+    });
+  const expressQueue = getSheetData_('ExpressSalesDispatchQueue')
+    .sort((a, b) => {
+      const rank = { VOID_ALERT: 0, PENDING: 1, DISPATCHED: 2, CANCELLED: 3 };
+      const rA = rank[String(a.DispatchStatus || 'PENDING').toUpperCase()] ?? 2;
+      const rB = rank[String(b.DispatchStatus || 'PENDING').toUpperCase()] ?? 2;
+      if (rA !== rB) return rA - rB;
+      return String(b.DocDate || '').localeCompare(String(a.DocDate || '')) || String(b.DocNo || '').localeCompare(String(a.DocNo || ''));
+    });
+
+  const pendingExpressCount = expressQueue.filter(q => String(q.DispatchStatus || '').toUpperCase() === 'PENDING').length;
+  const voidAlertCount = expressQueue.filter(q => String(q.DispatchStatus || '').toUpperCase() === 'VOID_ALERT').length;
+  const shortageCount = atpItems.filter(x => x.riskStatus === 'SHORTAGE' || x.riskStatus === 'LATE_PO').length;
+  const openOrdersCount = customerOrders.filter(o => !['COMPLETED', 'CANCELLED'].includes(String(o.Status || '').toUpperCase()) && Number(o.RemainingQty || 0) > 0).length;
+
+  return okResponse_('โหลดข้อมูลคิวส่งลูกค้า & วิเคราะห์ของขาด (ATP) สำเร็จ', {
+    expressQueue: expressQueue.slice(0, 300),
+    atpItems: atpItems,
+    customerOrders: customerOrders.slice(0, 300),
+    summary: {
+      pendingExpressCount: pendingExpressCount,
+      voidAlertCount: voidAlertCount,
+      shortageCount: shortageCount,
+      openOrdersCount: openOrdersCount
+    }
+  });
+}
+
+function saveCustomerSupplyOrder_(payload, ctx) {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'CustomerSupplyOrders', NEW_SHEET_HEADERS.CustomerSupplyOrders);
+
+  const customerPoNo = String(payload.customerPoNo || '').trim();
+  const customerName = String(payload.customerName || '').trim();
+  const productId = String(payload.productId || '').trim();
+  const note = String(payload.note || '').trim();
+  const rounds = Array.isArray(payload.rounds) && payload.rounds.length > 0
+    ? payload.rounds
+    : [{ deliveryDate: payload.deliveryDate, qty: payload.orderedQty, roundLabel: payload.roundLabel || 'รอบ 1/1' }];
+
+  if (!customerPoNo) fail_('INVALID_INPUT', 'กรุณาระบุเลขที่ PO ลูกค้า');
+  if (!customerName) fail_('INVALID_INPUT', 'กรุณาระบุชื่อลูกค้า');
+  if (!productId) fail_('INVALID_INPUT', 'กรุณาเลือกสินค้า');
+
+  const prod = getCachedProductCatalog_().find(p => String(p.ProductId) === productId);
+  if (!prod) fail_('NOT_FOUND', 'ไม่พบข้อมูลสินค้าในระบบ');
+
+  const validRounds = rounds.map((r, idx) => ({
+    deliveryDate: String(r.deliveryDate || '').slice(0, 10),
+    qty: Number(r.qty || 0),
+    roundLabel: String(r.roundLabel || ('รอบ ' + (idx + 1) + '/' + rounds.length)).trim()
+  })).filter(r => r.deliveryDate && r.qty > 0);
+  if (!validRounds.length) fail_('INVALID_INPUT', 'กรุณาระบุวันกำหนดส่งและจำนวนอย่างน้อย 1 รอบ');
+
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  const createdIds = [];
+  validRounds.forEach(rd => {
+    const oid = generateId_('CSO');
+    appendSheetData_('CustomerSupplyOrders', {
+      OrderId: oid,
+      CustomerPONo: customerPoNo,
+      CustomerName: customerName,
+      ProductId: String(prod.ProductId),
+      SKU: String(prod.SKU || ''),
+      ProductName: String(prod.Name || ''),
+      Unit: String(prod.Unit || ''),
+      OrderedQty: rd.qty,
+      DeliveredQty: 0,
+      RemainingQty: rd.qty,
+      DeliveryDate: rd.deliveryDate,
+      RoundLabel: rd.roundLabel,
+      Note: note,
+      Status: 'OPEN',
+      CreatedBy: ctx.user.Name || ctx.user.EmpId,
+      CreatedAt: nowStr,
+      UpdatedAt: nowStr
+    });
+    createdIds.push(oid);
+  });
+
+  logAudit_(ctx.user.EmpId, 'SAVE_CUSTOMER_SUPPLY_ORDER', { customerPoNo: customerPoNo, sku: prod.SKU, rounds: validRounds.length });
+  maybeAlertSupplyShortage_(prod.ProductId, 'บันทึกแผนส่ง PO ลูกค้า ' + customerPoNo + ' (' + customerName + ')');
+
+  return okResponse_('บันทึกแผนส่ง PO ลูกค้า ' + customerPoNo + ' (' + validRounds.length + ' รอบส่ง) เรียบร้อยแล้ว', { orderIds: createdIds });
+}
+
+function updateCustomerSupplyOrderDelivery_(payload, ctx) {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'CustomerSupplyOrders', NEW_SHEET_HEADERS.CustomerSupplyOrders);
+  const orderId = String(payload.orderId || '').trim();
+  const mode = String(payload.mode || 'DELIVER').toUpperCase();
+  if (!orderId) fail_('INVALID_INPUT', 'ไม่พบรหัสรายการแผนส่งลูกค้า');
+
+  const row = getSheetData_('CustomerSupplyOrders').find(r => String(r.OrderId) === orderId);
+  if (!row) fail_('NOT_FOUND', 'ไม่พบรายการแผนส่งลูกค้า ' + orderId);
+
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  if (mode === 'CANCEL') {
+    updateSheetData_('CustomerSupplyOrders', 'OrderId', orderId, {
+      RemainingQty: 0,
+      Status: 'CANCELLED',
+      UpdatedAt: nowStr
+    });
+    return okResponse_('ยกเลิกรอบส่งลูกค้าเรียบร้อยแล้ว', { orderId: orderId });
+  }
+
+  const ordered = Number(row.OrderedQty || 0);
+  const addQty = Number(payload.deliverQty || 0);
+  if (addQty <= 0) fail_('INVALID_INPUT', 'กรุณาระบุจำนวนที่ส่งแล้วมากกว่า 0');
+  const newDel = Number(Math.min(ordered, Number(row.DeliveredQty || 0) + addQty).toFixed(4));
+  const newRem = Number(Math.max(0, ordered - newDel).toFixed(4));
+  const newStatus = newRem <= 0 ? 'COMPLETED' : 'PARTIAL';
+
+  updateSheetData_('CustomerSupplyOrders', 'OrderId', orderId, {
+    DeliveredQty: newDel,
+    RemainingQty: newRem,
+    Status: newStatus,
+    UpdatedAt: nowStr
+  });
+  return okResponse_('อัปเดตยอดส่งลูกค้าเรียบร้อยแล้ว (คงค้าง ' + newRem + ')', { orderId: orderId, deliveredQty: newDel, remainingQty: newRem, status: newStatus });
+}
+
+function confirmExpressSalesDispatch_(payload, ctx) {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'ExpressSalesDispatchQueue', NEW_SHEET_HEADERS.ExpressSalesDispatchQueue);
+  ensureSheetWithHeaders_(ss, 'CustomerSupplyOrders', NEW_SHEET_HEADERS.CustomerSupplyOrders);
+
+  const queueId = String(payload.queueId || '').trim();
+  if (!queueId) fail_('INVALID_INPUT', 'ไม่พบรหัสคิวบิลขาย Express');
+
+  const qRow = getSheetData_('ExpressSalesDispatchQueue').find(r => String(r.QueueId) === queueId);
+  if (!qRow) fail_('NOT_FOUND', 'ไม่พบรายการคิว ' + queueId);
+  if (String(qRow.DispatchStatus || '').toUpperCase() === 'DISPATCHED') {
+    return okResponse_('รายการนี้ยืนยันจ่ายออกไปแล้ว (' + (qRow.IssueDocNo || '-') + ')', { alreadyDispatched: true, issueDocNo: qRow.IssueDocNo });
+  }
+
+  const productId = String(payload.productId || qRow.ProductId || '').trim();
+  if (!productId) fail_('INVALID_INPUT', 'สินค้า ' + qRow.SKU + ' ยังไม่ได้ผูกกับรหัสสินค้าใน IMS กรุณาเลือกสินค้าก่อนยืนยันจ่าย');
+  const whId = String(payload.warehouseId || qRow.WarehouseId || 'WH-01').trim();
+  const qty = Number(payload.qty || qRow.Qty || 0);
+  if (qty <= 0) fail_('INVALID_INPUT', 'จำนวนจ่ายต้องมากกว่า 0');
+
+  // Auto-FIFO lot picking for WH-03 or lot-tracked balances if lotNo not explicitly supplied
+  const explicitLot = String(payload.lotNo || '').trim();
+  const issueItems = [];
+  if (explicitLot) {
+    issueItems.push({ productId: productId, fromWarehouse: whId, qty: qty, lotNo: explicitLot, unit: String(qRow.Unit || '') });
+  } else {
+    const warehouses = getCachedWarehouses_();
+    const lotBalances = getSheetData_('StockBalances').filter(b =>
+      String(b.ProductId) === productId &&
+      sameWarehouseId_(b.WarehouseId, whId, warehouses) &&
+      Number(b.Qty || 0) > 0
+    ).sort((a, b) => String(a.UpdatedAt || '').localeCompare(String(b.UpdatedAt || '')) || String(a.BalanceId || '').localeCompare(String(b.BalanceId || '')));
+
+    let remain = qty;
+    for (let i = 0; i < lotBalances.length && remain > 0.0001; i++) {
+      const b = lotBalances[i];
+      const take = Number(Math.min(remain, Number(b.Qty || 0)).toFixed(4));
+      if (take > 0) {
+        issueItems.push({ productId: productId, fromWarehouse: String(b.WarehouseId || whId), qty: take, lotNo: String(b.LotNo || ''), unit: String(qRow.Unit || '') });
+        remain = Number((remain - take).toFixed(4));
+      }
+    }
+    if (remain > 0.0001) {
+      fail_('INSUFFICIENT_STOCK', 'สต็อกในคลัง ' + whId + ' ไม่พอจ่าย (ต้องการ ' + qty + ' ขาดอีก ' + remain + ')');
+    }
+  }
+
+  const txResult = processTransactionCore_({
+    type: 'Issue',
+    date: String(qRow.DocDate || Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd')).slice(0, 10),
+    refDoc: String(qRow.DocNo || '') + (qRow.CustomerPONo ? (' / PO:' + qRow.CustomerPONo) : ''),
+    reason: 'จ่ายสินค้าตามบิลขาย Express ' + qRow.DocNo + ' (' + (qRow.CustomerName || '-') + ')',
+    note: 'Express Dispatch Queue ' + queueId + (qRow.CustomerPONo ? (' | PO ลูกค้า: ' + qRow.CustomerPONo) : ''),
+    requestId: 'ESQ-ISS-' + queueId,
+    items: issueItems
+  }, ctx.user);
+
+  const issueDocNo = (txResult && txResult.data && txResult.data.docNo) || '';
+  if (txResult && Array.isArray(txResult.pendingCostingPush) && txResult.pendingCostingPush.length > 0) {
+    txResult.pendingCostingPush.forEach(evInfo => {
+      try { dispatchCostingOutboundQueueItem_(evInfo.queueId, { actor: ctx.user.EmpId }); } catch (eC) {}
+    });
+  }
+
+  // Deduct from matched CustomerSupplyOrders if linked
+  const matchedOrderId = String(payload.orderId || qRow.MatchedOrderId || '').trim();
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  if (matchedOrderId) {
+    const ord = getSheetData_('CustomerSupplyOrders').find(o => String(o.OrderId) === matchedOrderId);
+    if (ord && !['COMPLETED', 'CANCELLED'].includes(String(ord.Status || '').toUpperCase())) {
+      const ordered = Number(ord.OrderedQty || 0);
+      const newDel = Number(Math.min(ordered, Number(ord.DeliveredQty || 0) + qty).toFixed(4));
+      const newRem = Number(Math.max(0, ordered - newDel).toFixed(4));
+      updateSheetData_('CustomerSupplyOrders', 'OrderId', matchedOrderId, {
+        DeliveredQty: newDel,
+        RemainingQty: newRem,
+        Status: newRem <= 0 ? 'COMPLETED' : 'PARTIAL',
+        UpdatedAt: nowStr
+      });
+    }
+  }
+
+  updateSheetData_('ExpressSalesDispatchQueue', 'QueueId', queueId, {
+    ProductId: productId,
+    DispatchStatus: 'DISPATCHED',
+    IssueDocNo: issueDocNo,
+    DispatchedBy: ctx.user.Name || ctx.user.EmpId,
+    DispatchedAt: nowStr
+  });
+
+  // Check ATP after dispatch -> alert Telegram if stock is now short for upcoming customer orders
+  maybeAlertSupplyShortage_(productId, 'หลังจ่ายสินค้าตามบิล ' + qRow.DocNo + ' (' + (qRow.CustomerName || '-') + ')');
+
+  return okResponse_('ยืนยันจ่ายสินค้าตามบิล ' + qRow.DocNo + ' สำเร็จ (เลขใบจ่าย ' + issueDocNo + ')', {
+    queueId: queueId,
+    issueDocNo: issueDocNo
+  });
+}
+
+function dismissExpressSalesDispatch_(payload, ctx) {
+  const ss = getActiveSs_();
+  ensureSheetWithHeaders_(ss, 'ExpressSalesDispatchQueue', NEW_SHEET_HEADERS.ExpressSalesDispatchQueue);
+  const queueId = String(payload.queueId || '').trim();
+  if (!queueId) fail_('INVALID_INPUT', 'ไม่พบรหัสคิว');
+  const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+  updateSheetData_('ExpressSalesDispatchQueue', 'QueueId', queueId, {
+    DispatchStatus: 'CANCELLED',
+    DispatchedBy: (ctx.user.Name || ctx.user.EmpId) + ' (ปิดคิว)',
+    DispatchedAt: nowStr
+  });
+  return okResponse_('ปิดรายการคิวเรียบร้อยแล้ว', { queueId: queueId });
 }
