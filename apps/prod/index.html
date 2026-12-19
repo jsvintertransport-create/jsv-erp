@@ -7652,25 +7652,41 @@ function _getFilteredArSummaryCustomers_() {
 function exportCustomerArStatementExcel() {
   const cid = _CUST360_ACTIVE_ID;
   const bucket = cid && _CUST360_CACHE[cid];
-  const cust = (bucket && bucket.customer) || {};
+  const h = (bucket && bucket.header) || {};
   const arData = (bucket && bucket.tabs && bucket.tabs['AR']) || {};
-  const invs = arData.invoices || [];
+  const invs = (arData.invoices || []).slice().sort((a, b) => String(a.InvoiceDate || '').localeCompare(String(b.InvoiceDate || '')));
   if (!invs.length) return Swal.fire('ไม่มีข้อมูลบิลค้างชำระ', '', 'info');
-  const custCode = cust.ExpressCode || cust.CustomerCode || cid || 'CUST';
-  const custName = cust.CustomerName || '-';
-  const headers = ['รหัสลูกค้า', 'ชื่อลูกค้า', 'เลขที่บิล', 'PO / อ้างอิง', 'วันที่บิล', 'ครบกำหนด', 'วันนัดโอนจริง', 'ค้างเกิน (วัน)', 'ยอดคงค้าง (บาท)', 'สถานะ'];
+  const custCode = h.ExpressCode || h.CustomerCode || cid || 'CUST';
+  const custName = h.CustomerName || '-';
+  const headers = ['รหัสลูกค้า', 'ชื่อลูกค้า', 'เลขที่บิล', 'PO / อ้างอิง', 'เลขใบวางบิล (BI)', 'วันที่บิล', 'ครบกำหนดบิล', 'วันนัดโอนจริง', 'ค้างเกิน (วัน)', 'ยอดคงค้าง (บาท)', 'สถานะ'];
   let total = 0;
   const rows = invs.map(i => {
     const amt = Number(i.BalanceAmount || 0);
     total += amt;
-    const st = i.PendingClaim ? 'แจ้งโอนแล้ว (รอบัญชี)' : (Number(i.DaysOverdue || 0) > 0 ? ('เกินกำหนด ' + i.DaysOverdue + ' วัน') : 'ยังไม่ครบกำหนด');
+    const poText = String(i.CustomerPO || i.ReferenceSO || '').trim();
+    const bilText = String(i.BillingNo || '').trim() + (i.BilledDate ? (' (' + fmtDateTH(i.BilledDate) + ')') : '');
+    const confPay = String(i.ConfirmedPayDate || '').trim();
+    const effPay = String(i.EffectivePayDate || '').trim();
+    const effSrc = String(i.EffectivePaySource || 'DUE_DATE').toUpperCase();
+    const daysOver = Number(i.DaysOverdue || 0);
+    const payDateShow = confPay || effPay || i.DueDate || '';
+    let st = 'ยังไม่ครบกำหนด';
+    if (i.PendingClaim) {
+      st = i.PendingClaim.isStale3d ? 'แจ้งโอนแล้ว (เกิน 3 วันยังไม่ตัด Express)' : 'แจ้งโอนแล้ว (รอบัญชีตัด Express)';
+    } else if (daysOver > 0) {
+      st = effSrc === 'CONFIRMED' ? ('เลยนัดโอน ' + daysOver + ' วัน') : ((effSrc === 'ANNUAL_12M' || effSrc === 'RULE') ? ('เกินรอบจ่าย ' + daysOver + ' วัน') : ('เกินกำหนด ' + daysOver + ' วัน'));
+    } else if (effSrc === 'CONFIRMED' && confPay) {
+      st = 'อยู่ในรอบโอน (ปักนัด ' + fmtDateTH(confPay) + ')';
+    } else if ((effSrc === 'ANNUAL_12M' || effSrc === 'RULE') && effPay) {
+      st = 'อยู่ในรอบปฏิทิน (' + fmtDateTH(effPay) + ')';
+    }
     return [
-      custCode, custName, i.InvoiceNo || '', i.ReferencePO || '',
-      fmtDateTH(i.InvoiceDate || ''), fmtDateTH(i.DueDate || ''), fmtDateTH(i.ExpectedPayDate || ''),
-      Number(i.DaysOverdue || 0), amt.toFixed(2), st
+      custCode, custName, i.InvoiceNo || '', poText, bilText,
+      fmtDateTH(i.InvoiceDate || ''), fmtDateTH(i.DueDate || ''), fmtDateTH(payDateShow),
+      daysOver, amt.toFixed(2), st
     ];
   });
-  rows.push(['', 'รวมทั้งหมด (' + invs.length + ' บิล)', '', '', '', '', '', '', total.toFixed(2), '']);
+  rows.push(['', 'รวมทั้งหมด (' + invs.length + ' บิล)', '', '', '', '', '', '', '', total.toFixed(2), '']);
   _downloadArCsvExcel_(`AR_Customer_${String(custCode).replace(/[^a-zA-Z0-9_-]/g, '')}_${todayStr()}.csv`, headers, rows);
 }
 
