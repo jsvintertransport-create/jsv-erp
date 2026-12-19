@@ -7693,12 +7693,12 @@ function exportCustomerArStatementExcel() {
 function exportArSummaryExcel() {
   const list = _getFilteredArSummaryCustomers_();
   if (!list.length) return Swal.fire('ไม่มีข้อมูลลูกหนี้ตามเงื่อนไขที่เลือก', '', 'info');
-  const headers = ['รหัส Express', 'ชื่อลูกค้า', 'ผู้ดูแล', 'จำนวนบิลค้าง', 'ยอดค้างรวม (บาท)', 'ยอดเกินกำหนด (บาท)', 'ค้างสูงสุด (วัน)', 'รอบวางบิล', 'วันวางบิลถัดไป', 'รอบจ่ายเงิน'];
+  const headers = ['รหัส Express', 'ชื่อลูกค้า', 'ผู้ดูแล', 'จำนวนบิลค้าง', 'ยอดค้างรวม (บาท)', 'ยอดเกินกำหนด (บาท)', 'ค้างสูงสุด (วัน)', 'รอบวางบิล', 'วันวางบิลถัดไป', 'วันคาดรับเงินถัดไป', 'รอบจ่ายเงิน'];
   let sumTotal = 0, sumOver = 0, sumInvs = 0;
   const rows = list.map(c => {
-    const t = Number(c.totalOutstanding || 0);
+    const t = Number(c.totalBalance !== undefined ? c.totalBalance : (c.totalOutstanding || 0));
     const o = Number(c.overdueAmount || 0);
-    const n = Number(c.openInvoiceCount || 0);
+    const n = Number(c.invoiceCount !== undefined ? c.invoiceCount : (c.openInvoiceCount || 0));
     sumTotal += t; sumOver += o; sumInvs += n;
     return [
       c.expressCode || c.customerCode || '',
@@ -7710,19 +7710,22 @@ function exportArSummaryExcel() {
       Number(c.maxOverdueDays || 0),
       c.billingScheduleLabel || '-',
       fmtDateTH(c.nextBillingDate || ''),
+      fmtDateTH(c.nextExpectedPayDate || ''),
       c.paymentScheduleLabel || '-'
     ];
   });
-  rows.push(['', 'รวมทั้งหมด (' + list.length + ' ราย)', '', sumInvs, sumTotal.toFixed(2), sumOver.toFixed(2), '', '', '', '']);
+  rows.push(['', 'รวมทั้งหมด (' + list.length + ' ราย)', '', sumInvs, sumTotal.toFixed(2), sumOver.toFixed(2), '', '', '', '', '']);
   _downloadArCsvExcel_(`AR_Summary_${_AR_CF_FILTER || 'ALL'}_${todayStr()}.csv`, headers, rows);
 }
 
 function exportArSummaryPDF() {
   const list = _getFilteredArSummaryCustomers_();
   if (!list.length) return Swal.fire('ไม่มีข้อมูลลูกหนี้ตามเงื่อนไขที่เลือก', '', 'info');
-  const sumTotal = list.reduce((a, c) => a + Number(c.totalOutstanding || 0), 0);
+  const getBal = (c) => Number(c.totalBalance !== undefined ? c.totalBalance : (c.totalOutstanding || 0));
+  const getCnt = (c) => Number(c.invoiceCount !== undefined ? c.invoiceCount : (c.openInvoiceCount || 0));
+  const sumTotal = list.reduce((a, c) => a + getBal(c), 0);
   const sumOver = list.reduce((a, c) => a + Number(c.overdueAmount || 0), 0);
-  const sumInvs = list.reduce((a, c) => a + Number(c.openInvoiceCount || 0), 0);
+  const sumInvs = list.reduce((a, c) => a + getCnt(c), 0);
   const filterLabels = { ALL: 'ทั้งหมด', OVER15: 'เกินกำหนด > 15 วัน', OVERDUE: 'เกินกำหนดทั้งหมด', BILL_SOON: 'ถึงรอบวางบิลใน 7 วัน', UNBILLED: 'ยังไม่วางบิล', NO_SCHED: 'ยังไม่ตั้งรอบ' };
   const fLbl = filterLabels[_AR_CF_FILTER] || 'ทั้งหมด';
   const rowsHtml = list.map((c, idx) => `<tr>
@@ -7730,11 +7733,11 @@ function exportArSummaryPDF() {
     <td class="tc mono">${esc(c.expressCode || c.customerCode || '-')}</td>
     <td class="fw">${esc(c.customerName || '-')}</td>
     <td>${esc(c.salesOwner || '-')}</td>
-    <td class="tc">${Number(c.openInvoiceCount || 0)}</td>
-    <td class="tr fw">${formatThb(c.totalOutstanding || 0, 2)}</td>
+    <td class="tc">${getCnt(c).toLocaleString()}</td>
+    <td class="tr fw">${formatThb(getBal(c), 2)}</td>
     <td class="tr fw ${Number(c.overdueAmount || 0) > 0 ? 'red' : ''}">${formatThb(c.overdueAmount || 0, 2)}</td>
     <td class="tc ${Number(c.maxOverdueDays || 0) > 15 ? 'red fw' : ''}">${Number(c.maxOverdueDays || 0) > 0 ? ('เกิน ' + c.maxOverdueDays + ' วัน') : 'ปกติ'}</td>
-    <td class="tc">${esc(fmtDateTH(c.nextBillingDate || '') || '-')}</td>
+    <td class="tc">${esc(fmtDateTH(c.nextExpectedPayDate || c.nextBillingDate || '') || '-')}</td>
   </tr>`).join('');
   const win = window.open('', '_blank', 'width=1100,height=760');
   if (!win) return Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์รายงาน PDF', 'warning');
