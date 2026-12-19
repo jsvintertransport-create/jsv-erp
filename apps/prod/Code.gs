@@ -70,6 +70,13 @@ function doPost(e) {
       const res = handleImsResinRequestStatus_(body.data || {}, body.requestId || reqId);
       return jsonResponse_(true, 'OK', 'Resin request status updated', res, reqId);
     }
+    if (event === 'IMS_GET_CUSTOMERS_LIST') {
+      const custs = readSheetObjects_('Customers').map(c => ({
+        code: String(c.CustomerCode || c.CustomerID || '').trim(),
+        name: String(c.CustomerName || c.CompanyName || '').trim()
+      })).filter(c => c.name);
+      return jsonResponse_(true, 'OK', 'Customers fetched', { customers: custs }, reqId);
+    }
     return jsonResponse_(false, 'UNSUPPORTED_EVENT', 'Unsupported bridge event: ' + event, null, reqId);
   } catch (err) {
     logError_('SYSTEM', 'doPost', err, { rawLength: e && e.postData ? String(e.postData.contents || '').length : 0 });

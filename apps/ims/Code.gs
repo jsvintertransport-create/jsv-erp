@@ -15233,10 +15233,52 @@ function getSupplyAtpDashboard_(payload, ctx) {
   const shortageCount = atpItems.filter(x => x.riskStatus === 'SHORTAGE' || x.riskStatus === 'LATE_PO').length;
   const openOrdersCount = customerOrders.filter(o => !['COMPLETED', 'CANCELLED'].includes(String(o.Status || '').toUpperCase()) && Number(o.RemainingQty || 0) > 0).length;
 
+  // Build active product list for searchable picker
+  const activeProducts = getCachedProductCatalog_()
+    .filter(p => String(p.Status || 'Active') === 'Active')
+    .map(p => ({
+      productId: String(p.ProductId || ''),
+      sku: String(p.SKU || ''),
+      name: String(p.Name || ''),
+      unit: String(p.Unit || '')
+    }))
+    .sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+
+  // Build merged customer master list (PROD Customers / ARMAS + IMS history)
+  const custMap = {};
+  const addCust_ = (name, code) => {
+    const n = String(name || '').trim();
+    if (!n || n === '-') return;
+    const key = n.toLowerCase();
+    if (!custMap[key]) custMap[key] = { name: n, code: String(code || '').trim() };
+    else if (code && !custMap[key].code) custMap[key].code = String(code).trim();
+  };
+  try {
+    const propsC = PropertiesService.getScriptProperties();
+    const prodUrlC = propsC.getProperty('PROD_WEBAPP_URL') || 'internal://prod';
+    const secretC = propsC.getProperty('BRIDGE_SHARED_SECRET') || 'internal-bridge';
+    const respC = UrlFetchApp.fetch(prodUrlC, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({ event: 'IMS_GET_CUSTOMERS_LIST', authToken: secretC, requestId: 'IMS-CUST-' + Date.now() })
+    });
+    if (respC.getResponseCode() >= 200 && respC.getResponseCode() < 300) {
+      const parsedC = JSON.parse(respC.getContentText() || '{}');
+      const listC = (parsedC && parsedC.data && parsedC.data.customers) || [];
+      listC.forEach(c => addCust_(c.name, c.code));
+    }
+  } catch (eCust) {}
+  expressQueue.forEach(q => addCust_(q.CustomerName, q.CustomerCode));
+  customerOrders.forEach(o => addCust_(o.CustomerName, ''));
+  const customers = Object.values(custMap).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+
   return okResponse_('โหลดข้อมูลคิวส่งลูกค้า & วิเคราะห์ของขาด (ATP) สำเร็จ', {
     expressQueue: expressQueue.slice(0, 300),
     atpItems: atpItems,
     customerOrders: customerOrders.slice(0, 300),
+    products: activeProducts,
+    customers: customers,
     summary: {
       pendingExpressCount: pendingExpressCount,
       voidAlertCount: voidAlertCount,

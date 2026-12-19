@@ -8526,6 +8526,8 @@
                 supplyExpressQueue: [],
                 supplyAtpItems: [],
                 supplyCustomerOrders: [],
+                supplyAtpProducts: [],
+                supplyAtpCustomers: [],
                 supplyAtpSummary: { pendingExpressCount: 0, voidAlertCount: 0, shortageCount: 0, openOrdersCount: 0 },
                 supplyExpressCatFilter: 'ALL',
                 supplyExpressStatusFilter: 'PENDING',
@@ -8540,22 +8542,14 @@
                     { id: 'issue_to_prod', label: 'เบิกเม็ดเข้าผลิต (WH-02)', icon: 'fas fa-cubes', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'packaging_prep', label: 'เตรียมบรรจุภัณฑ์ (SO)', icon: 'fas fa-box-open', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'balances', label: 'ยอดคงเหลือสินค้า (Stock Balances)', icon: 'fas fa-boxes-stacked', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
-                    { id: 'valuation', label: 'รายงานมูลค่าสินค้าคงคลัง', icon: 'fas fa-coins', roles: ['Admin', 'Manager', 'Purchasing'] },
                     { id: 'deadstock', label: 'แจ้งเตือนสินค้าไม่เคลื่อนไหว', icon: 'fas fa-box-archive', roles: ['Admin', 'Manager', 'Purchasing'] },
                     { id: 'products', label: 'รายการสินค้า & พิมพ์บาร์โค้ด', icon: 'fas fa-barcode', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
                     { id: 'receive', label: 'รับสินค้าเข้า (Receive)', icon: 'fas fa-truck-ramp-box', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'issue', label: 'เบิกจ่ายสินค้า (Issue)', icon: 'fas fa-dolly', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'transfer', label: 'โอนย้ายระหว่างคลัง', icon: 'fas fa-right-left', roles: ['Admin', 'Manager', 'Warehouse'] },
                     { id: 'count', label: 'ตรวจนับสต็อก (พิมพ์/บันทึก)', icon: 'fas fa-clipboard-list', roles: ['Admin', 'Manager', 'Warehouse'] },
-                    { id: 'stockadjust', label: 'ปรับปรุงสต็อก', icon: 'fas fa-sliders', roles: ['Admin', 'Manager'] },
                     { id: 'stockcard', label: 'รายงานสต๊อกการ์ด (Stock Card)', icon: 'fas fa-file-invoice', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
-                    { id: 'reconciliation', label: 'กระทบยอด Express', icon: 'fas fa-scale-balanced', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] },
-                    { id: 'stockreports', label: 'รายงาน Stock Movement / Audit Log', icon: 'fas fa-chart-column', roles: ['Admin', 'Manager', 'Purchasing'] },
-                    { id: 'check', label: 'ตรวจความถูกต้องเบิก (KPI 2)', icon: 'fas fa-user-check', roles: ['Admin', 'Manager'] },
-                    { id: 'warehouses', label: 'จัดการคลังสินค้า (WH-01/02/03)', icon: 'fas fa-warehouse', roles: ['Admin', 'Manager', 'Purchasing'] },
-                    { id: 'users', label: 'จัดการพนักงาน/สิทธิ์', icon: 'fas fa-users-cog', roles: ['Admin', 'Manager'] },
-                    { id: 'backup', label: 'สำรองข้อมูล & กู้คืน (Backup)', icon: 'fas fa-database', roles: ['Admin', 'Manager'] },
-                    { id: 'manual', label: 'คู่มือการใช้งาน', icon: 'fas fa-book', roles: ['Admin', 'Manager', 'Purchasing', 'Warehouse'] }
+                    { id: 'stockreports', label: 'รายงาน Stock Movement / Audit Log', icon: 'fas fa-chart-column', roles: ['Admin', 'Manager', 'Purchasing'] }
                 ],
 
                 // Reference & Lazy-Loaded Data
@@ -16028,6 +16022,8 @@
                         this.supplyExpressQueue = d.expressQueue || [];
                         this.supplyAtpItems = d.atpItems || [];
                         this.supplyCustomerOrders = d.customerOrders || [];
+                        if (Array.isArray(d.products) && d.products.length > 0) this.supplyAtpProducts = d.products;
+                        if (Array.isArray(d.customers) && d.customers.length > 0) this.supplyAtpCustomers = d.customers;
                         this.supplyAtpSummary = d.summary || { pendingExpressCount: 0, voidAlertCount: 0, shortageCount: 0, openOrdersCount: 0 };
                     } catch (e) {
                         console.error('loadSupplyAtpDashboard error:', e);
@@ -16053,16 +16049,32 @@
                 },
 
                 async openAddCustomerOrderModal() {
-                    const prods = (this.products || []).filter(p => String(p.Status || 'Active') === 'Active');
-                    const prodOpts = prods.map(p => `<option value="${this.escapeHtml(p.ProductId)}">${this.escapeHtml((p.SKU || '') + ' - ' + (p.Name || '') + ' (' + (p.Unit || '') + ')')}</option>`).join('');
+                    if (!this.supplyAtpProducts || this.supplyAtpProducts.length === 0) {
+                        await this.loadSupplyAtpDashboard(true);
+                    }
+                    const prods = (this.supplyAtpProducts && this.supplyAtpProducts.length > 0)
+                        ? this.supplyAtpProducts
+                        : (this.products || []).filter(p => String(p.Status || 'Active') === 'Active').map(p => ({ productId: p.ProductId, sku: p.SKU, name: p.Name, unit: p.Unit }));
+                    const custs = this.supplyAtpCustomers || [];
+                    const esc = (v) => this.escapeHtml(v == null ? '' : String(v));
                     const today = getTodayThai();
                     const res = await Swal.fire({
                         title: '<i class="fas fa-clipboard-check text-primary me-1"></i> บันทึก PO ลูกค้า (แบ่งรอบส่งได้)',
-                        width: 640,
+                        width: 660,
                         html: `<div class="text-start small row g-2">
-                            <div class="col-6"><label class="form-label fw-bold mb-1">เลขที่ PO ลูกค้า *</label><input type="text" id="csoPoNo" class="form-control form-control-sm" placeholder="เช่น PO-2026-001"></div>
-                            <div class="col-6"><label class="form-label fw-bold mb-1">ชื่อลูกค้า *</label><input type="text" id="csoCustName" class="form-control form-control-sm" placeholder="ระบุชื่อบริษัทลูกค้า"></div>
-                            <div class="col-12"><label class="form-label fw-bold mb-1">สินค้า (SKU) *</label><select id="csoProdId" class="form-select form-select-sm"><option value="">-- เลือกสินค้า --</option>${prodOpts}</select></div>
+                            <div class="col-5"><label class="form-label fw-bold mb-1">เลขที่ PO ลูกค้า *</label><input type="text" id="csoPoNo" class="form-control form-control-sm" placeholder="เช่น PO-2026-001"></div>
+                            <div class="col-7 position-relative">
+                                <label class="form-label fw-bold mb-1">ชื่อลูกค้า * <span class="text-muted fw-normal">(พิมพ์ค้นหา ${custs.length} ราย)</span></label>
+                                <input type="text" id="csoCustName" class="form-control form-control-sm" autocomplete="off" placeholder="พิมพ์ค้นหาชื่อลูกค้า หรือรหัสลูกค้า...">
+                                <div id="csoCustDrop" class="list-group position-absolute w-100 shadow-sm d-none" style="z-index:20;max-height:190px;overflow-y:auto;top:100%;left:0;"></div>
+                            </div>
+                            <div class="col-12 position-relative">
+                                <label class="form-label fw-bold mb-1">สินค้า (SKU) * <span class="text-muted fw-normal">(พิมพ์ค้นหา ${prods.length} รายการ)</span></label>
+                                <input type="hidden" id="csoProdId" value="">
+                                <input type="text" id="csoProdSearch" class="form-control form-control-sm" autocomplete="off" placeholder="พิมพ์รหัส SKU หรือชื่อสินค้า เพื่อค้นหาและคลิกเลือก...">
+                                <div id="csoProdPicked" class="small text-success fw-semibold mt-1 d-none"></div>
+                                <div id="csoProdDrop" class="list-group position-absolute w-100 shadow-sm d-none" style="z-index:20;max-height:210px;overflow-y:auto;top:100%;left:0;"></div>
+                            </div>
                             <div class="col-12">
                                 <div class="d-flex justify-content-between align-items-center mb-1">
                                     <label class="form-label fw-bold mb-0">รอบการส่งมอบสินค้า *</label>
@@ -16079,6 +16091,69 @@
                             <div class="col-12"><label class="form-label fw-bold mb-1">หมายเหตุ</label><input type="text" id="csoNote" class="form-control form-control-sm" placeholder="หมายเหตุเพิ่มเติม (ถ้ามี)"></div>
                         </div>`,
                         didOpen: () => {
+                            // 1) Customer searchable dropdown
+                            const custInp = document.getElementById('csoCustName');
+                            const custDrop = document.getElementById('csoCustDrop');
+                            const renderCustDrop = () => {
+                                if (!custInp || !custDrop) return;
+                                const q = String(custInp.value || '').trim().toLowerCase();
+                                const matched = (q ? custs.filter(c => (c.name + ' ' + c.code).toLowerCase().includes(q)) : custs).slice(0, 30);
+                                if (!matched.length) { custDrop.classList.add('d-none'); return; }
+                                custDrop.innerHTML = matched.map(c => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-name="${esc(c.name)}">${c.code ? ('<span class="badge bg-light text-dark border me-1 font-monospace">' + esc(c.code) + '</span>') : ''}${esc(c.name)}</button>`).join('');
+                                custDrop.classList.remove('d-none');
+                                custDrop.querySelectorAll('button').forEach(b => {
+                                    b.addEventListener('mousedown', (ev) => {
+                                        ev.preventDefault();
+                                        custInp.value = b.getAttribute('data-name') || '';
+                                        custDrop.classList.add('d-none');
+                                    });
+                                });
+                            };
+                            if (custInp) {
+                                custInp.addEventListener('focus', renderCustDrop);
+                                custInp.addEventListener('input', renderCustDrop);
+                                custInp.addEventListener('blur', () => setTimeout(() => custDrop && custDrop.classList.add('d-none'), 160));
+                            }
+
+                            // 2) Product searchable dropdown
+                            const prodIdEl = document.getElementById('csoProdId');
+                            const prodInp = document.getElementById('csoProdSearch');
+                            const prodDrop = document.getElementById('csoProdDrop');
+                            const prodPicked = document.getElementById('csoProdPicked');
+                            const renderProdDrop = () => {
+                                if (!prodInp || !prodDrop) return;
+                                const q = String(prodInp.value || '').trim().toLowerCase();
+                                const matched = (q ? prods.filter(p => (p.sku + ' ' + p.name).toLowerCase().includes(q)) : prods).slice(0, 40);
+                                if (!matched.length) {
+                                    prodDrop.innerHTML = '<div class="list-group-item py-1 px-2 small text-muted">ไม่พบสินค้าที่ตรงกับคำค้นหา</div>';
+                                    prodDrop.classList.remove('d-none');
+                                    return;
+                                }
+                                prodDrop.innerHTML = matched.map(p => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-id="${esc(p.productId)}" data-label="${esc(p.sku + ' - ' + p.name + (p.unit ? (' (' + p.unit + ')') : ''))}"><strong class="font-monospace text-primary">${esc(p.sku)}</strong> · ${esc(p.name)} <span class="text-muted">(${esc(p.unit || '-')})</span></button>`).join('');
+                                prodDrop.classList.remove('d-none');
+                                prodDrop.querySelectorAll('button').forEach(b => {
+                                    b.addEventListener('mousedown', (ev) => {
+                                        ev.preventDefault();
+                                        const pid = b.getAttribute('data-id') || '';
+                                        const lbl = b.getAttribute('data-label') || '';
+                                        if (prodIdEl) prodIdEl.value = pid;
+                                        prodInp.value = lbl;
+                                        if (prodPicked) { prodPicked.textContent = '✔ เลือกสินค้าแล้ว: ' + lbl; prodPicked.classList.remove('d-none'); }
+                                        prodDrop.classList.add('d-none');
+                                    });
+                                });
+                            };
+                            if (prodInp) {
+                                prodInp.addEventListener('focus', renderProdDrop);
+                                prodInp.addEventListener('input', () => {
+                                    if (prodIdEl) prodIdEl.value = '';
+                                    if (prodPicked) prodPicked.classList.add('d-none');
+                                    renderProdDrop();
+                                });
+                                prodInp.addEventListener('blur', () => setTimeout(() => prodDrop && prodDrop.classList.add('d-none'), 160));
+                            }
+
+                            // 3) Add round button
                             const btn = document.getElementById('csoAddRoundBtn');
                             const box = document.getElementById('csoRoundsBox');
                             if (btn && box) {
@@ -16106,8 +16181,16 @@
                                 const qty = Number((row.querySelector('.cso-rd-qty') || {}).value || 0);
                                 if (dt && qty > 0) rounds.push({ roundLabel: lbl, deliveryDate: dt, qty });
                             });
-                            if (!customerPoNo || !customerName || !productId || !rounds.length) {
-                                Swal.showValidationMessage('กรุณากรอกเลข PO ลูกค้า, ชื่อลูกค้า, สินค้า และอย่างน้อย 1 รอบส่ง');
+                            if (!customerPoNo || !customerName) {
+                                Swal.showValidationMessage('กรุณากรอกเลขที่ PO ลูกค้า และชื่อลูกค้า');
+                                return false;
+                            }
+                            if (!productId) {
+                                Swal.showValidationMessage('กรุณาพิมพ์ค้นหาและคลิกเลือกสินค้าจากรายการ');
+                                return false;
+                            }
+                            if (!rounds.length) {
+                                Swal.showValidationMessage('กรุณาระบุวันกำหนดส่งและจำนวนอย่างน้อย 1 รอบ');
                                 return false;
                             }
                             return { customerPoNo, customerName, productId, note, rounds };
