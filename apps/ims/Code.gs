@@ -15294,56 +15294,92 @@ function saveCustomerSupplyOrder_(payload, ctx) {
 
   const customerPoNo = String(payload.customerPoNo || '').trim();
   const customerName = String(payload.customerName || '').trim();
-  const productId = String(payload.productId || '').trim();
   const note = String(payload.note || '').trim();
-  const rounds = Array.isArray(payload.rounds) && payload.rounds.length > 0
-    ? payload.rounds
-    : [{ deliveryDate: payload.deliveryDate, qty: payload.orderedQty, roundLabel: payload.roundLabel || 'รอบ 1/1' }];
-
   if (!customerPoNo) fail_('INVALID_INPUT', 'กรุณาระบุเลขที่ PO ลูกค้า');
   if (!customerName) fail_('INVALID_INPUT', 'กรุณาระบุชื่อลูกค้า');
-  if (!productId) fail_('INVALID_INPUT', 'กรุณาเลือกสินค้า');
 
-  const prod = getCachedProductCatalog_().find(p => String(p.ProductId) === productId);
-  if (!prod) fail_('NOT_FOUND', 'ไม่พบข้อมูลสินค้าในระบบ');
+  // Support both new multi-item payload (items: [{ productId, mode, rounds }]) and legacy single-item payload
+  const rawItems = Array.isArray(payload.items) && payload.items.length > 0
+    ? payload.items
+    : [{
+        productId: payload.productId,
+        mode: (Array.isArray(payload.rounds) && payload.rounds.length > 1) ? 'SPLIT' : 'SINGLE',
+        rounds: Array.isArray(payload.rounds) && payload.rounds.length > 0
+          ? payload.rounds
+          : [{ deliveryDate: payload.deliveryDate, qty: payload.orderedQty, roundLabel: payload.roundLabel || 'ส่งครั้งเดียว' }]
+      }];
 
-  const validRounds = rounds.map((r, idx) => ({
-    deliveryDate: String(r.deliveryDate || '').slice(0, 10),
-    qty: Number(r.qty || 0),
-    roundLabel: String(r.roundLabel || ('รอบ ' + (idx + 1) + '/' + rounds.length)).trim()
-  })).filter(r => r.deliveryDate && r.qty > 0);
-  if (!validRounds.length) fail_('INVALID_INPUT', 'กรุณาระบุวันกำหนดส่งและจำนวนอย่างน้อย 1 รอบ');
+  const catalog = getCachedProductCatalog_();
+  const prodById = {};
+  catalog.forEach(p => { prodById[String(p.ProductId)] = p; });
+
+  const normalizedLines = [];
+  rawItems.forEach((it, itemIdx) => {
+    const pid = String(it.productId || '').trim();
+    if (!pid) fail_('INVALID_INPUT', 'รายการที่ ' + (itemIdx + 1) + ': กรุณาเลือกสินค้า');
+    const prod = prodById[pid];
+    if (!prod) fail_('NOT_FOUND', 'รายการที่ ' + (itemIdx + 1) + ': ไม่พบข้อมูลสินค้าในระบบ');
+    const mode = String(it.mode || 'SINGLE').toUpperCase();
+    const rawRounds = Array.isArray(it.rounds) && it.rounds.length > 0
+      ? it.rounds
+      : [{ deliveryDate: it.deliveryDate, qty: it.qty || it.orderedQty, roundLabel: 'ส่งครั้งเดียว' }];
+    const validRounds = rawRounds.map((r, rIdx) => {
+      const lbl = mode === 'SINGLE'
+        ? 'ส่งครั้งเดียว'
+        : String(r.roundLabel || ('รอบ ' + (rIdx + 1) + '/' + rawRounds.length)).trim();
+      return {
+        deliveryDate: String(r.deliveryDate || '').slice(0, 10),
+        qty: Number(r.qty || 0),
+        roundLabel: lbl
+      };
+    }).filter(r => r.deliveryDate && r.qty > 0);
+    if (!validRounds.length) {
+      fail_('INVALID_INPUT', 'รายการที่ ' + (itemIdx + 1) + ' (' + prod.SKU + '): กรุณาระบุวันกำหนดส่งและจำนวนมากกว่า 0');
+    }
+    normalizedLines.push({ prod: prod, rounds: validRounds });
+  });
 
   const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
   const createdIds = [];
-  validRounds.forEach(rd => {
-    const oid = generateId_('CSO');
-    appendSheetData_('CustomerSupplyOrders', {
-      OrderId: oid,
-      CustomerPONo: customerPoNo,
-      CustomerName: customerName,
-      ProductId: String(prod.ProductId),
-      SKU: String(prod.SKU || ''),
-      ProductName: String(prod.Name || ''),
-      Unit: String(prod.Unit || ''),
-      OrderedQty: rd.qty,
-      DeliveredQty: 0,
-      RemainingQty: rd.qty,
-      DeliveryDate: rd.deliveryDate,
-      RoundLabel: rd.roundLabel,
-      Note: note,
-      Status: 'OPEN',
-      CreatedBy: ctx.user.Name || ctx.user.EmpId,
-      CreatedAt: nowStr,
-      UpdatedAt: nowStr
+  const touchedProdIds = new Set();
+
+  normalizedLines.forEach(line => {
+    const prod = line.prod;
+    touchedProdIds.add(String(prod.ProductId));
+    line.rounds.forEach(rd => {
+      const oid = generateId_('CSO');
+      appendSheetData_('CustomerSupplyOrders', {
+        OrderId: oid,
+        CustomerPONo: customerPoNo,
+        CustomerName: customerName,
+        ProductId: String(prod.ProductId),
+        SKU: String(prod.SKU || ''),
+        ProductName: String(prod.Name || ''),
+        Unit: String(prod.Unit || ''),
+        OrderedQty: rd.qty,
+        DeliveredQty: 0,
+        RemainingQty: rd.qty,
+        DeliveryDate: rd.deliveryDate,
+        RoundLabel: rd.roundLabel,
+        Note: note,
+        Status: 'OPEN',
+        CreatedBy: ctx.user.Name || ctx.user.EmpId,
+        CreatedAt: nowStr,
+        UpdatedAt: nowStr
+      });
+      createdIds.push(oid);
     });
-    createdIds.push(oid);
   });
 
-  logAudit_(ctx.user.EmpId, 'SAVE_CUSTOMER_SUPPLY_ORDER', { customerPoNo: customerPoNo, sku: prod.SKU, rounds: validRounds.length });
-  maybeAlertSupplyShortage_(prod.ProductId, 'บันทึกแผนส่ง PO ลูกค้า ' + customerPoNo + ' (' + customerName + ')');
+  logAudit_(ctx.user.EmpId, 'SAVE_CUSTOMER_SUPPLY_ORDER', { customerPoNo: customerPoNo, itemCount: normalizedLines.length, totalSchedules: createdIds.length });
+  touchedProdIds.forEach(pid => {
+    maybeAlertSupplyShortage_(pid, 'บันทึกแผนส่ง PO ลูกค้า ' + customerPoNo + ' (' + customerName + ')');
+  });
 
-  return okResponse_('บันทึกแผนส่ง PO ลูกค้า ' + customerPoNo + ' (' + validRounds.length + ' รอบส่ง) เรียบร้อยแล้ว', { orderIds: createdIds });
+  return okResponse_(
+    'บันทึก PO ลูกค้า ' + customerPoNo + ' (' + normalizedLines.length + ' รายการสินค้า · ' + createdIds.length + ' แผนส่งมอบ) เรียบร้อยแล้ว',
+    { orderIds: createdIds, itemCount: normalizedLines.length, scheduleCount: createdIds.length }
+  );
 }
 
 function updateCustomerSupplyOrderDelivery_(payload, ctx) {

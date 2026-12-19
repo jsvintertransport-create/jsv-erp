@@ -1461,7 +1461,10 @@
                                         <tr :class="ord.Status === 'COMPLETED' ? 'text-muted table-light' : ''">
                                             <td class="text-center fw-bold text-nowrap" x-text="formatDateThai(ord.DeliveryDate)"></td>
                                             <td class="text-center text-nowrap">
-                                                <span class="badge rounded-pill text-white" style="background-color:#4f46e5;" x-text="ord.RoundLabel || 'รอบ 1'"></span>
+                                                <span class="badge rounded-pill"
+                                                      :class="(ord.RoundLabel || '').includes('ส่งครั้งเดียว') ? 'bg-success-subtle text-success border border-success' : 'text-white'"
+                                                      :style="(ord.RoundLabel || '').includes('ส่งครั้งเดียว') ? '' : 'background-color:#4f46e5;'"
+                                                      x-text="ord.RoundLabel || 'ส่งครั้งเดียว'"></span>
                                             </td>
                                             <td class="text-center font-monospace fw-bold text-primary text-nowrap" x-text="ord.CustomerPONo"></td>
                                             <td class="fw-semibold text-dark" x-text="ord.CustomerName"></td>
@@ -16045,37 +16048,41 @@
                     const custs = this.supplyAtpCustomers || [];
                     const esc = (v) => this.escapeHtml(v == null ? '' : String(v));
                     const today = getTodayThai();
+
                     const res = await Swal.fire({
-                        title: '<i class="fas fa-clipboard-check text-primary me-1"></i> บันทึก PO ลูกค้า (แบ่งรอบส่งได้)',
-                        width: 660,
-                        html: `<div class="text-start small row g-2">
-                            <div class="col-5"><label class="form-label fw-bold mb-1">เลขที่ PO ลูกค้า *</label><input type="text" id="csoPoNo" class="form-control form-control-sm" placeholder="เช่น PO-2026-001"></div>
-                            <div class="col-7 position-relative">
-                                <label class="form-label fw-bold mb-1">ชื่อลูกค้า * <span class="text-muted fw-normal">(พิมพ์ค้นหา ${custs.length} ราย)</span></label>
-                                <input type="text" id="csoCustName" class="form-control form-control-sm" autocomplete="off" placeholder="พิมพ์ค้นหาชื่อลูกค้า หรือรหัสลูกค้า...">
-                                <div id="csoCustDrop" class="list-group position-absolute w-100 shadow-sm d-none" style="z-index:20;max-height:190px;overflow-y:auto;top:100%;left:0;"></div>
-                            </div>
-                            <div class="col-12 position-relative">
-                                <label class="form-label fw-bold mb-1">สินค้า (SKU) * <span class="text-muted fw-normal">(พิมพ์ค้นหา ${prods.length} รายการ)</span></label>
-                                <input type="hidden" id="csoProdId" value="">
-                                <input type="text" id="csoProdSearch" class="form-control form-control-sm" autocomplete="off" placeholder="พิมพ์รหัส SKU หรือชื่อสินค้า เพื่อค้นหาและคลิกเลือก...">
-                                <div id="csoProdPicked" class="small text-success fw-semibold mt-1 d-none"></div>
-                                <div id="csoProdDrop" class="list-group position-absolute w-100 shadow-sm d-none" style="z-index:20;max-height:210px;overflow-y:auto;top:100%;left:0;"></div>
-                            </div>
-                            <div class="col-12">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label fw-bold mb-0">รอบการส่งมอบสินค้า *</label>
-                                    <button type="button" id="csoAddRoundBtn" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;">+ เพิ่มรอบส่ง</button>
-                                </div>
-                                <div id="csoRoundsBox" class="vstack gap-1">
-                                    <div class="row g-1 cso-round-row">
-                                        <div class="col-4"><input type="text" class="form-control form-control-sm cso-rd-lbl" value="รอบ 1" placeholder="ชื่อรอบ"></div>
-                                        <div class="col-4"><input type="date" class="form-control form-control-sm cso-rd-date" value="${today}"></div>
-                                        <div class="col-4"><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end cso-rd-qty" placeholder="จำนวน"></div>
+                        title: '<div class="d-flex align-items-center justify-content-center gap-2"><i class="fas fa-clipboard-check text-primary"></i><span>บันทึก PO ลูกค้า (หลายรายการ · ส่งจบ / แบ่งรอบ)</span></div>',
+                        width: 880,
+                        html: `<div class="text-start small">
+                            <!-- ส่วนหัว PO ลูกค้า -->
+                            <div class="p-3 rounded-3 border mb-3" style="background:linear-gradient(135deg,#f8fbff 0%,#eef5ff 100%);border-color:#bfdbfe !important;">
+                                <div class="row g-2">
+                                    <div class="col-md-3">
+                                        <label class="form-label fw-bold text-navy mb-1">เลขที่ PO ลูกค้า *</label>
+                                        <input type="text" id="csoPoNo" class="form-control form-control-sm fw-semibold font-monospace" placeholder="เช่น PO-2026-001">
+                                    </div>
+                                    <div class="col-md-6 position-relative">
+                                        <label class="form-label fw-bold text-navy mb-1">ชื่อลูกค้า * <span class="text-muted fw-normal">(พิมพ์ค้นหา ${custs.length} ราย)</span></label>
+                                        <input type="text" id="csoCustName" class="form-control form-control-sm" autocomplete="off" placeholder="พิมพ์ค้นหาชื่อลูกค้า หรือรหัสลูกค้า...">
+                                        <div id="csoCustDrop" class="list-group position-absolute w-100 shadow-sm d-none" style="z-index:30;max-height:190px;overflow-y:auto;top:100%;left:0;"></div>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label fw-bold text-navy mb-1">วันกำหนดส่งหลักของ PO</label>
+                                        <input type="date" id="csoMasterDate" class="form-control form-control-sm" value="${today}" title="เติมอัตโนมัติให้รายการที่ส่งครั้งเดียว">
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-12"><label class="form-label fw-bold mb-1">หมายเหตุ</label><input type="text" id="csoNote" class="form-control form-control-sm" placeholder="หมายเหตุเพิ่มเติม (ถ้ามี)"></div>
+
+                            <!-- โซนรายการสินค้าในใบ PO -->
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div class="fw-bold text-navy"><i class="fas fa-boxes-stacked text-primary me-1"></i>รายการสินค้าในใบ PO <span id="csoLiveSummary" class="badge bg-primary-subtle text-primary border border-primary ms-1">1 รายการ · 1 แผนส่ง</span></div>
+                                <button type="button" id="csoAddItemBtn" class="btn btn-sm btn-primary fw-semibold py-1 px-3"><i class="fas fa-plus me-1"></i>เพิ่มรายการสินค้า</button>
+                            </div>
+                            <div id="csoItemsContainer" class="vstack gap-2 mb-3" style="max-height:360px;overflow-y:auto;padding-right:2px;"></div>
+
+                            <div>
+                                <label class="form-label fw-bold mb-1">หมายเหตุ (ทั้งใบ PO)</label>
+                                <input type="text" id="csoNote" class="form-control form-control-sm" placeholder="หมายเหตุเพิ่มเติม (ถ้ามี)">
+                            </div>
                         </div>`,
                         didOpen: () => {
                             // 1) Customer searchable dropdown
@@ -16102,91 +16109,217 @@
                                 custInp.addEventListener('blur', () => setTimeout(() => custDrop && custDrop.classList.add('d-none'), 160));
                             }
 
-                            // 2) Product searchable dropdown
-                            const prodIdEl = document.getElementById('csoProdId');
-                            const prodInp = document.getElementById('csoProdSearch');
-                            const prodDrop = document.getElementById('csoProdDrop');
-                            const prodPicked = document.getElementById('csoProdPicked');
-                            const renderProdDrop = () => {
-                                if (!prodInp || !prodDrop) return;
-                                const q = String(prodInp.value || '').trim().toLowerCase();
-                                const matched = (q ? prods.filter(p => (p.sku + ' ' + p.name).toLowerCase().includes(q)) : prods).slice(0, 40);
-                                if (!matched.length) {
-                                    prodDrop.innerHTML = '<div class="list-group-item py-1 px-2 small text-muted">ไม่พบสินค้าที่ตรงกับคำค้นหา</div>';
-                                    prodDrop.classList.remove('d-none');
-                                    return;
-                                }
-                                prodDrop.innerHTML = matched.map(p => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-id="${esc(p.productId)}" data-label="${esc(p.sku + ' - ' + p.name + (p.unit ? (' (' + p.unit + ')') : ''))}"><strong class="font-monospace text-primary">${esc(p.sku)}</strong> · ${esc(p.name)} <span class="text-muted">(${esc(p.unit || '-')})</span></button>`).join('');
-                                prodDrop.classList.remove('d-none');
-                                prodDrop.querySelectorAll('button').forEach(b => {
-                                    b.addEventListener('mousedown', (ev) => {
-                                        ev.preventDefault();
-                                        const pid = b.getAttribute('data-id') || '';
-                                        const lbl = b.getAttribute('data-label') || '';
-                                        if (prodIdEl) prodIdEl.value = pid;
-                                        prodInp.value = lbl;
-                                        if (prodPicked) { prodPicked.textContent = '✔ เลือกสินค้าแล้ว: ' + lbl; prodPicked.classList.remove('d-none'); }
-                                        prodDrop.classList.add('d-none');
-                                    });
+                            // 2) Multi-Item Builder (Single delivery OR Split rounds per item)
+                            const itemsBox = document.getElementById('csoItemsContainer');
+                            const masterDateEl = document.getElementById('csoMasterDate');
+                            const summaryEl = document.getElementById('csoLiveSummary');
+                            const updateSummary = () => {
+                                if (!itemsBox) return;
+                                const cards = itemsBox.querySelectorAll('.cso-item-card');
+                                let schedCnt = 0;
+                                cards.forEach((card, i) => {
+                                    const badge = card.querySelector('.cso-item-no');
+                                    if (badge) badge.textContent = '#' + (i + 1);
+                                    const delBtn = card.querySelector('.cso-del-item');
+                                    if (delBtn) delBtn.classList.toggle('d-none', cards.length <= 1);
+                                    const mode = card.getAttribute('data-mode') || 'SINGLE';
+                                    if (mode === 'SINGLE') {
+                                        schedCnt += 1;
+                                    } else {
+                                        const rRows = card.querySelectorAll('.cso-split-row');
+                                        schedCnt += rRows.length;
+                                        let sumQ = 0;
+                                        rRows.forEach(rr => { sumQ += Number((rr.querySelector('.cso-rd-qty') || {}).value || 0); });
+                                        const totEl = card.querySelector('.cso-split-total');
+                                        if (totEl) totEl.textContent = 'รวม ' + sumQ.toLocaleString('th-TH', { maximumFractionDigits: 2 });
+                                    }
                                 });
+                                if (summaryEl) summaryEl.textContent = `${cards.length} รายการสินค้า · ${schedCnt} แผนส่งมอบ`;
                             };
-                            if (prodInp) {
-                                prodInp.addEventListener('focus', renderProdDrop);
-                                prodInp.addEventListener('input', () => {
-                                    if (prodIdEl) prodIdEl.value = '';
-                                    if (prodPicked) prodPicked.classList.add('d-none');
-                                    renderProdDrop();
-                                });
-                                prodInp.addEventListener('blur', () => setTimeout(() => prodDrop && prodDrop.classList.add('d-none'), 160));
-                            }
 
-                            // 3) Add round button
-                            const btn = document.getElementById('csoAddRoundBtn');
-                            const box = document.getElementById('csoRoundsBox');
-                            if (btn && box) {
-                                btn.addEventListener('click', () => {
-                                    const n = box.querySelectorAll('.cso-round-row').length + 1;
-                                    const div = document.createElement('div');
-                                    div.className = 'row g-1 cso-round-row';
-                                    div.innerHTML = `<div class="col-4"><input type="text" class="form-control form-control-sm cso-rd-lbl" value="รอบ ${n}"></div><div class="col-4"><input type="date" class="form-control form-control-sm cso-rd-date" value="${today}"></div><div class="col-4"><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end cso-rd-qty" placeholder="จำนวน"></div>`;
-                                    box.appendChild(div);
+                            const addSplitRoundRow = (roundsBox, initDate) => {
+                                const idx = roundsBox.querySelectorAll('.cso-split-row').length + 1;
+                                const row = document.createElement('div');
+                                row.className = 'row g-1 align-items-center cso-split-row';
+                                row.innerHTML = `
+                                    <div class="col-3"><input type="text" class="form-control form-control-sm cso-rd-lbl" value="รอบ ${idx}"></div>
+                                    <div class="col-4"><input type="date" class="form-control form-control-sm cso-rd-date" value="${initDate || (masterDateEl ? masterDateEl.value : today)}"></div>
+                                    <div class="col-4"><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end fw-semibold cso-rd-qty" placeholder="จำนวนรอบนี้"></div>
+                                    <div class="col-1 text-end"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 cso-del-rd" title="ลบรอบ"><i class="fas fa-times"></i></button></div>`;
+                                row.querySelector('.cso-rd-qty').addEventListener('input', updateSummary);
+                                row.querySelector('.cso-del-rd').addEventListener('click', () => {
+                                    if (roundsBox.querySelectorAll('.cso-split-row').length > 1) {
+                                        row.remove();
+                                        updateSummary();
+                                    }
+                                });
+                                roundsBox.appendChild(row);
+                                updateSummary();
+                            };
+
+                            const createItemCard = () => {
+                                const defDate = (masterDateEl && masterDateEl.value) || today;
+                                const card = document.createElement('div');
+                                card.className = 'cso-item-card p-2 px-3 rounded-3 border bg-white shadow-sm';
+                                card.setAttribute('data-mode', 'SINGLE');
+                                card.innerHTML = `
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <span class="badge bg-primary cso-item-no">#1</span>
+                                        <div class="flex-grow-1 position-relative" style="min-width:260px;">
+                                            <input type="hidden" class="cso-prod-id" value="">
+                                            <input type="text" class="form-control form-control-sm cso-prod-search" autocomplete="off" placeholder="พิมพ์รหัส SKU หรือชื่อสินค้า เพื่อค้นหาและคลิกเลือก...">
+                                            <div class="list-group position-absolute w-100 shadow-sm d-none cso-prod-drop" style="z-index:25;max-height:190px;overflow-y:auto;top:100%;left:0;"></div>
+                                        </div>
+                                        <div class="btn-group btn-group-sm" role="group">
+                                            <button type="button" class="btn btn-success fw-semibold cso-mode-single"><i class="fas fa-box me-1"></i>ส่งครั้งเดียว</button>
+                                            <button type="button" class="btn btn-outline-secondary cso-mode-split"><i class="fas fa-calendar-week me-1"></i>แบ่งรอบส่ง</button>
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 cso-del-item" title="ลบรายการสินค้านี้"><i class="fas fa-trash"></i></button>
+                                    </div>
+                                    <div class="cso-single-box row g-2 align-items-center">
+                                        <div class="col-6 col-md-4"><div class="input-group input-group-sm"><span class="input-group-text bg-light">วันส่ง</span><input type="date" class="form-control cso-single-date" value="${defDate}"></div></div>
+                                        <div class="col-6 col-md-4"><div class="input-group input-group-sm"><span class="input-group-text bg-light">จำนวน</span><input type="number" step="0.01" min="0.01" class="form-control text-end fw-bold cso-single-qty" placeholder="0"><span class="input-group-text bg-light cso-unit-lbl">หน่วย</span></div></div>
+                                        <div class="col-12 col-md-4 text-muted" style="font-size:11.5px;"><i class="fas fa-circle-check text-success me-1"></i>ส่งครบจบในรอบเดียว</div>
+                                    </div>
+                                    <div class="cso-split-box d-none mt-1 p-2 rounded bg-light border">
+                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                            <span class="fw-bold text-primary" style="font-size:11.5px;"><i class="fas fa-layer-group me-1"></i>ตารางแบ่งรอบส่ง <span class="badge bg-white text-dark border ms-1 cso-split-total">รวม 0</span></span>
+                                            <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 cso-add-rd" style="font-size:11px;">+ เพิ่มรอบส่ง</button>
+                                        </div>
+                                        <div class="vstack gap-1 cso-split-rows"></div>
+                                    </div>`;
+
+                                // Product searchable dropdown
+                                const pidEl = card.querySelector('.cso-prod-id');
+                                const pInp = card.querySelector('.cso-prod-search');
+                                const pDrop = card.querySelector('.cso-prod-drop');
+                                const unitEl = card.querySelector('.cso-unit-lbl');
+                                const renderPDrop = () => {
+                                    const q = String(pInp.value || '').trim().toLowerCase();
+                                    const matched = (q ? prods.filter(p => (p.sku + ' ' + p.name).toLowerCase().includes(q)) : prods).slice(0, 35);
+                                    if (!matched.length) {
+                                        pDrop.innerHTML = '<div class="list-group-item py-1 px-2 small text-muted">ไม่พบสินค้าที่ตรงกับคำค้นหา</div>';
+                                        pDrop.classList.remove('d-none');
+                                        return;
+                                    }
+                                    pDrop.innerHTML = matched.map(p => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-id="${esc(p.productId)}" data-unit="${esc(p.unit || 'หน่วย')}" data-label="${esc(p.sku + ' - ' + p.name)}"><strong class="font-monospace text-primary">${esc(p.sku)}</strong> · ${esc(p.name)} <span class="text-muted">(${esc(p.unit || '-')})</span></button>`).join('');
+                                    pDrop.classList.remove('d-none');
+                                    pDrop.querySelectorAll('button').forEach(b => {
+                                        b.addEventListener('mousedown', (ev) => {
+                                            ev.preventDefault();
+                                            pidEl.value = b.getAttribute('data-id') || '';
+                                            pInp.value = b.getAttribute('data-label') || '';
+                                            pInp.classList.add('is-valid');
+                                            if (unitEl) unitEl.textContent = b.getAttribute('data-unit') || 'หน่วย';
+                                            pDrop.classList.add('d-none');
+                                        });
+                                    });
+                                };
+                                pInp.addEventListener('focus', renderPDrop);
+                                pInp.addEventListener('input', () => { pidEl.value = ''; pInp.classList.remove('is-valid'); renderPDrop(); });
+                                pInp.addEventListener('blur', () => setTimeout(() => pDrop.classList.add('d-none'), 160));
+
+                                // Mode switchers
+                                const btnS = card.querySelector('.cso-mode-single');
+                                const btnP = card.querySelector('.cso-mode-split');
+                                const boxS = card.querySelector('.cso-single-box');
+                                const boxP = card.querySelector('.cso-split-box');
+                                const splitRowsBox = card.querySelector('.cso-split-rows');
+                                btnS.addEventListener('click', () => {
+                                    card.setAttribute('data-mode', 'SINGLE');
+                                    btnS.className = 'btn btn-success fw-semibold cso-mode-single';
+                                    btnP.className = 'btn btn-outline-secondary cso-mode-split';
+                                    boxS.classList.remove('d-none');
+                                    boxP.classList.add('d-none');
+                                    updateSummary();
+                                });
+                                btnP.addEventListener('click', () => {
+                                    card.setAttribute('data-mode', 'SPLIT');
+                                    btnP.className = 'btn btn-primary fw-semibold cso-mode-split';
+                                    btnS.className = 'btn btn-outline-secondary cso-mode-single';
+                                    boxP.classList.remove('d-none');
+                                    boxS.classList.add('d-none');
+                                    if (splitRowsBox.querySelectorAll('.cso-split-row').length === 0) {
+                                        addSplitRoundRow(splitRowsBox, defDate);
+                                        addSplitRoundRow(splitRowsBox, defDate);
+                                    }
+                                    updateSummary();
+                                });
+                                card.querySelector('.cso-add-rd').addEventListener('click', () => addSplitRoundRow(splitRowsBox, defDate));
+                                card.querySelector('.cso-del-item').addEventListener('click', () => { card.remove(); updateSummary(); });
+
+                                itemsBox.appendChild(card);
+                                updateSummary();
+                            };
+
+                            if (masterDateEl) {
+                                masterDateEl.addEventListener('change', () => {
+                                    const v = masterDateEl.value;
+                                    if (!v || !itemsBox) return;
+                                    itemsBox.querySelectorAll('.cso-single-date').forEach(el => { if (!el.dataset.touched) el.value = v; });
                                 });
                             }
+                            const addBtn = document.getElementById('csoAddItemBtn');
+                            if (addBtn) addBtn.addEventListener('click', createItemCard);
+                            createItemCard();
                         },
                         showCancelButton: true,
-                        confirmButtonText: 'บันทึกแผนส่งลูกค้า',
+                        confirmButtonText: '<i class="fas fa-save me-1"></i>บันทึกทั้งใบ PO',
+                        confirmButtonColor: '#2563eb',
                         cancelButtonText: 'ยกเลิก',
                         preConfirm: () => {
                             const customerPoNo = String((document.getElementById('csoPoNo') || {}).value || '').trim();
                             const customerName = String((document.getElementById('csoCustName') || {}).value || '').trim();
-                            const productId = String((document.getElementById('csoProdId') || {}).value || '').trim();
                             const note = String((document.getElementById('csoNote') || {}).value || '').trim();
-                            const rounds = [];
-                            document.querySelectorAll('#csoRoundsBox .cso-round-row').forEach((row, idx) => {
-                                const lbl = String((row.querySelector('.cso-rd-lbl') || {}).value || ('รอบ ' + (idx + 1))).trim();
-                                const dt = String((row.querySelector('.cso-rd-date') || {}).value || '').trim();
-                                const qty = Number((row.querySelector('.cso-rd-qty') || {}).value || 0);
-                                if (dt && qty > 0) rounds.push({ roundLabel: lbl, deliveryDate: dt, qty });
-                            });
                             if (!customerPoNo || !customerName) {
                                 Swal.showValidationMessage('กรุณากรอกเลขที่ PO ลูกค้า และชื่อลูกค้า');
                                 return false;
                             }
-                            if (!productId) {
-                                Swal.showValidationMessage('กรุณาพิมพ์ค้นหาและคลิกเลือกสินค้าจากรายการ');
+                            const cards = document.querySelectorAll('#csoItemsContainer .cso-item-card');
+                            const items = [];
+                            for (let i = 0; i < cards.length; i++) {
+                                const card = cards[i];
+                                const productId = String((card.querySelector('.cso-prod-id') || {}).value || '').trim();
+                                if (!productId) {
+                                    Swal.showValidationMessage(`รายการที่ #${i + 1}: กรุณาพิมพ์ค้นหาและคลิกเลือกสินค้า`);
+                                    return false;
+                                }
+                                const mode = card.getAttribute('data-mode') || 'SINGLE';
+                                const rounds = [];
+                                if (mode === 'SINGLE') {
+                                    const dt = String((card.querySelector('.cso-single-date') || {}).value || '').trim();
+                                    const qty = Number((card.querySelector('.cso-single-qty') || {}).value || 0);
+                                    if (!dt || qty <= 0) {
+                                        Swal.showValidationMessage(`รายการที่ #${i + 1}: กรุณาระบุวันส่งและจำนวนมากกว่า 0`);
+                                        return false;
+                                    }
+                                    rounds.push({ roundLabel: 'ส่งครั้งเดียว', deliveryDate: dt, qty });
+                                } else {
+                                    const rRows = card.querySelectorAll('.cso-split-row');
+                                    rRows.forEach((rr, rIdx) => {
+                                        const lbl = String((rr.querySelector('.cso-rd-lbl') || {}).value || (`รอบ ${rIdx + 1}/${rRows.length}`)).trim();
+                                        const dt = String((rr.querySelector('.cso-rd-date') || {}).value || '').trim();
+                                        const qty = Number((rr.querySelector('.cso-rd-qty') || {}).value || 0);
+                                        if (dt && qty > 0) rounds.push({ roundLabel: lbl, deliveryDate: dt, qty });
+                                    });
+                                    if (!rounds.length) {
+                                        Swal.showValidationMessage(`รายการที่ #${i + 1}: กรุณาระบุวันส่งและจำนวนอย่างน้อย 1 รอบ`);
+                                        return false;
+                                    }
+                                }
+                                items.push({ productId, mode, rounds });
+                            }
+                            if (!items.length) {
+                                Swal.showValidationMessage('กรุณาเพิ่มรายการสินค้าอย่างน้อย 1 รายการ');
                                 return false;
                             }
-                            if (!rounds.length) {
-                                Swal.showValidationMessage('กรุณาระบุวันกำหนดส่งและจำนวนอย่างน้อย 1 รอบ');
-                                return false;
-                            }
-                            return { customerPoNo, customerName, productId, note, rounds };
+                            return { customerPoNo, customerName, note, items };
                         }
                     });
                     if (!res.isConfirmed || !res.value) return;
                     Swal.fire({
                         title: '⏳ กำลังบันทึกแผนส่งลูกค้า...',
-                        html: '<div class="small text-muted">กำลังบันทึกรอบส่ง PO ลูกค้าและคำนวณสต็อกสุทธิ (ATP) กรุณารอสักครู่...</div>',
+                        html: `<div class="small text-muted">กำลังบันทึก PO <strong>${esc(res.value.customerPoNo)}</strong> (${res.value.items.length} รายการสินค้า) และคำนวณสต็อกสุทธิ (ATP)...</div>`,
                         allowOutsideClick: false,
                         allowEscapeKey: false,
                         showConfirmButton: false,
