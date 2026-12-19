@@ -2182,9 +2182,6 @@
                         </button>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
-                        <button type="button" x-show="hasRole('Admin', 'Manager', 'Purchasing')" @click="openOpeningBalanceModal(balancesSubTab === 'fg_detail' ? 'WH-03' : '')" class="btn btn-sm btn-primary fw-semibold shadow-sm">
-                            <i class="fas fa-file-import me-1"></i>นำเข้ายอดยกมา (CSV)
-                        </button>
                         <button type="button" x-show="balancesSubTab === 'fg_detail' && hasPermission('USER_MANAGE')" @click="runAuditAndMigrateLegacyFG()" class="btn btn-sm btn-outline-warning text-dark fw-semibold">
                             <i class="fas fa-magnifying-glass-chart me-1"></i>ตรวจและเชื่อมข้อมูล FG เดิม
                         </button>
@@ -2211,8 +2208,8 @@
                                     <option :value="w.WarehouseId" x-text="w.Code + ' - ' + w.Name"></option>
                                 </template>
                             </select>
-                            <input type="text" x-model="balancesPage.lotFilter" @input.debounce.300ms="loadBalancesPage(1)" class="form-control form-control-sm" style="width: 130px;" placeholder="กรอง LOT...">
-                            <input type="text" x-model="searchQuery" @input.debounce.300ms="loadBalancesPage(1)" class="form-control form-control-sm" style="width: 190px;" placeholder="SKU / ชื่อ / บาร์โค้ด...">
+                            <input type="text" x-model.debounce.350ms="balancesPage.lotFilter" @input.debounce.450ms="loadBalancesPage(1)" class="form-control form-control-sm" style="width: 130px;" placeholder="กรอง LOT...">
+                            <input type="text" x-model.debounce.350ms="searchQuery" @input.debounce.450ms="loadBalancesPage(1)" class="form-control form-control-sm" style="width: 190px;" placeholder="SKU / ชื่อ / บาร์โค้ด...">
                             <button @click="exportBalancesCSV()" class="btn btn-sm btn-outline-success"><i class="fas fa-file-csv me-1"></i>CSV</button>
                             <button @click="printBalancesStandardReport()" class="btn btn-sm btn-navy fw-semibold"><i class="fas fa-print me-1"></i>พิมพ์ A4</button>
                         </div>
