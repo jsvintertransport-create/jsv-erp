@@ -1307,19 +1307,19 @@
                                 <button type="button" class="btn" :class="supplyExpressStatusFilter==='PENDING'?'btn-dark':'btn-outline-secondary'" @click="supplyExpressStatusFilter='PENDING'">รอจ่าย</button>
                                 <button type="button" class="btn" :class="supplyExpressStatusFilter==='ALL'?'btn-dark':'btn-outline-secondary'" @click="supplyExpressStatusFilter='ALL'">ทั้งหมด</button>
                             </div>
-                            <input type="text" x-model="supplyExpressSearch" class="form-control form-control-sm ms-auto" style="max-width:260px;" placeholder="ค้นหาเลขบิล / ลูกค้า / PO / SKU...">
+                            <input type="text" x-model.debounce.200ms="supplyExpressSearch" class="form-control form-control-sm ms-auto" style="max-width:260px;" placeholder="ค้นหาเลขบิล / ลูกค้า / PO / SKU...">
                         </div>
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0">
-                                <thead class="table-light">
+                            <table class="table table-sm table-bordered table-hover align-middle small mb-0 bg-white">
+                                <thead style="background:#eff6ff;color:#1e3a8a;">
                                     <tr>
-                                        <th>วันที่ / เลขบิล Express</th>
+                                        <th style="width:130px;">วันที่ / เลขบิล</th>
                                         <th>ลูกค้า &amp; PO ลูกค้า</th>
                                         <th>สินค้า (SKU)</th>
-                                        <th class="text-center">คลัง</th>
-                                        <th class="text-end">จำนวน</th>
-                                        <th class="text-center">ตรวจ PO / สถานะ</th>
-                                        <th class="text-end">จัดการ</th>
+                                        <th class="text-center" style="width:76px;">คลัง</th>
+                                        <th class="text-end" style="width:110px;">จำนวน</th>
+                                        <th class="text-center" style="width:125px;">ตรวจ PO / สถานะ</th>
+                                        <th class="text-end" style="width:155px;">จัดการ</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -1385,48 +1385,50 @@
 
                 <!-- TAB 2: Supply ATP Analysis -->
                 <div x-show="supplyAtpTab === 'atp_analysis'" class="card border-0 shadow-sm">
-                    <div class="card-body">
+                    <div class="card-body p-0">
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0">
-                                <thead class="table-light">
+                            <table class="table table-sm table-bordered table-hover align-middle small mb-0 bg-white">
+                                <thead style="background:#eff6ff;color:#1e3a8a;">
                                     <tr>
-                                        <th>สินค้า (SKU)</th>
-                                        <th class="text-end">คงเหลือคลัง</th>
-                                        <th class="text-end">ค้างส่งลูกค้า</th>
-                                        <th class="text-end">PO กำลังเข้า</th>
-                                        <th class="text-end">คงเหลือสุทธิ (Net)</th>
-                                        <th class="text-center">สถานะความเสี่ยง</th>
-                                        <th class="text-end">จัดการ</th>
+                                        <th class="text-center" style="width:100px;">รหัส SKU</th>
+                                        <th>ชื่อสินค้า / รายละเอียดรอบส่ง</th>
+                                        <th class="text-end" style="width:115px;">คงเหลือคลัง</th>
+                                        <th class="text-end" style="width:115px;">ค้างส่งลูกค้า</th>
+                                        <th class="text-end" style="width:115px;">PO กำลังเข้า</th>
+                                        <th class="text-end" style="width:125px;">คงเหลือสุทธิ (Net)</th>
+                                        <th class="text-center" style="width:125px;">สถานะความเสี่ยง</th>
+                                        <th class="text-center" style="width:165px;">จัดการ</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <template x-for="it in supplyAtpItems" :key="it.productId">
                                         <tr :class="it.riskStatus === 'SHORTAGE' ? 'table-danger' : (it.riskStatus === 'LATE_PO' ? 'table-warning' : '')">
+                                            <td class="text-center font-monospace fw-bold text-primary text-nowrap" x-text="it.sku"></td>
                                             <td>
-                                                <div class="fw-bold"><span class="font-monospace text-primary" x-text="it.sku"></span> · <span x-text="it.name"></span></div>
+                                                <div class="fw-bold text-dark" x-text="it.name"></div>
                                                 <small class="text-muted" x-text="it.customerCount + ' เจ้า · ' + it.openRoundCount + ' รอบส่ง' + (it.firstShortageDate ? (' · เริ่มขาด ' + formatDateThai(it.firstShortageDate) + ' (' + it.firstShortageCustomer + ')') : '')"></small>
                                             </td>
-                                            <td class="text-end fw-semibold" x-text="Number(it.onHandQty || 0).toLocaleString('th-TH') + ' ' + (it.unit || '')"></td>
-                                            <td class="text-end fw-bold text-warning-emphasis" x-text="Number(it.committedQty || 0).toLocaleString('th-TH')"></td>
-                                            <td class="text-end text-primary fw-semibold" x-text="'+' + Number(it.incomingPoQty || 0).toLocaleString('th-TH')"></td>
-                                            <td class="text-end fw-bold" :class="it.netAvailable < 0 ? 'text-danger' : 'text-success'" x-text="Number(it.netAvailable || 0).toLocaleString('th-TH')"></td>
-                                            <td class="text-center">
-                                                <span class="badge" :class="it.riskStatus === 'SHORTAGE' ? 'bg-danger' : (it.riskStatus === 'LATE_PO' ? 'bg-warning text-dark' : (it.riskStatus === 'BELOW_MIN' ? 'bg-info text-dark' : 'bg-success'))" x-text="it.riskStatus === 'SHORTAGE' ? '🚨 ขาดส่งตามรอบ' : (it.riskStatus === 'LATE_PO' ? '⚠️ PO เข้าช้ากว่าวันส่ง' : (it.riskStatus === 'BELOW_MIN' ? 'ต่ำกว่าขั้นต่ำ' : '✅ พอส่งทุกรอบ'))"></span>
+                                            <td class="text-end fw-semibold text-nowrap" x-text="Number(it.onHandQty || 0).toLocaleString('th-TH') + (it.unit ? (' ' + it.unit) : '')"></td>
+                                            <td class="text-end fw-bold text-warning-emphasis text-nowrap" x-text="Number(it.committedQty || 0).toLocaleString('th-TH') + (it.unit ? (' ' + it.unit) : '')"></td>
+                                            <td class="text-end text-primary fw-semibold text-nowrap" x-text="'+' + Number(it.incomingPoQty || 0).toLocaleString('th-TH') + (it.unit ? (' ' + it.unit) : '')"></td>
+                                            <td class="text-end fw-bold text-nowrap" :class="it.netAvailable < 0 ? 'text-danger' : 'text-success'" x-text="Number(it.netAvailable || 0).toLocaleString('th-TH') + (it.unit ? (' ' + it.unit) : '')"></td>
+                                            <td class="text-center text-nowrap">
+                                                <span class="badge" :class="it.riskStatus === 'SHORTAGE' ? 'bg-danger' : (it.riskStatus === 'LATE_PO' ? 'bg-warning text-dark' : (it.riskStatus === 'BELOW_MIN' ? 'bg-info text-dark' : 'bg-success'))" x-text="it.riskStatus === 'SHORTAGE' ? '🚨 ขาดส่งตามรอบ' : (it.riskStatus === 'LATE_PO' ? '⚠️ PO เข้าช้า' : (it.riskStatus === 'BELOW_MIN' ? 'ต่ำกว่าขั้นต่ำ' : '✅ พอส่งทุกรอบ'))"></span>
                                             </td>
-                                            <td class="text-end text-nowrap">
+                                            <td class="text-center text-nowrap">
                                                 <div class="d-inline-flex gap-1">
-                                                    <button type="button" @click="openAtpTimelineModal(it)" class="btn btn-sm btn-outline-primary py-0 px-2">
+                                                    <button type="button" @click="openAtpTimelineModal(it)" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">
                                                         <i class="fas fa-calendar-days me-1"></i>ดูไทม์ไลน์
                                                     </button>
                                                     <button type="button" x-show="it.suggestedBuyQty > 0" @click="openPrFromAtpShortage(it)" class="btn btn-sm btn-danger py-0 px-2 fw-semibold">
-                                                        <i class="fas fa-cart-plus me-1"></i>เปิด PR (<span x-text="it.suggestedBuyQty"></span>)
+                                                        <i class="fas fa-cart-plus me-1"></i>PR (<span x-text="it.suggestedBuyQty"></span>)
                                                     </button>
                                                 </div>
                                             </td>
                                         </tr>
                                     </template>
                                     <tr x-show="supplyAtpItems.length === 0">
-                                        <td colspan="7" class="text-center text-muted py-4">ยังไม่มีรายการจองส่งลูกค้า — กดปุ่ม “บันทึก PO ลูกค้า” ด้านบนเพื่อเริ่มติดตามความเสี่ยงของขาด</td>
+                                        <td colspan="8" class="text-center text-muted py-4">ยังไม่มีรายการจองส่งลูกค้า — กดปุ่ม “บันทึก PO ลูกค้า” ด้านบนเพื่อเริ่มติดตามความเสี่ยงของขาด</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -1436,45 +1438,45 @@
 
                 <!-- TAB 3: Customer Supply Orders (PO ลูกค้า) -->
                 <div x-show="supplyAtpTab === 'customer_orders'" class="card border-0 shadow-sm">
-                    <div class="card-body">
+                    <div class="card-body p-0">
                         <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0">
-                                <thead class="table-light">
+                            <table class="table table-sm table-bordered table-hover align-middle small mb-0 bg-white">
+                                <thead style="background:#eff6ff;color:#1e3a8a;">
                                     <tr>
-                                        <th>กำหนดส่ง / รอบ</th>
-                                        <th>เลข PO ลูกค้า &amp; ชื่อลูกค้า</th>
-                                        <th>สินค้า (SKU)</th>
-                                        <th class="text-end">สั่งซื้อ</th>
-                                        <th class="text-end">ส่งแล้ว</th>
-                                        <th class="text-end">ค้างส่ง</th>
-                                        <th class="text-center">สถานะ</th>
-                                        <th class="text-end">จัดการ</th>
+                                        <th class="text-center" style="width:98px;">กำหนดส่ง</th>
+                                        <th class="text-center" style="width:76px;">รอบส่ง</th>
+                                        <th class="text-center" style="width:110px;">เลข PO ลูกค้า</th>
+                                        <th style="min-width:170px;">ชื่อลูกค้า</th>
+                                        <th class="text-center" style="width:92px;">รหัส SKU</th>
+                                        <th>ชื่อสินค้า</th>
+                                        <th class="text-end" style="width:82px;">สั่งซื้อ</th>
+                                        <th class="text-end" style="width:74px;">ส่งแล้ว</th>
+                                        <th class="text-end" style="width:82px;">ค้างส่ง</th>
+                                        <th class="text-center" style="width:88px;">สถานะ</th>
+                                        <th class="text-center" style="width:110px;">จัดการ</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <template x-for="ord in supplyCustomerOrders" :key="ord.OrderId">
-                                        <tr :class="ord.Status === 'COMPLETED' ? 'text-muted' : ''">
-                                            <td>
-                                                <div class="fw-bold" x-text="formatDateThai(ord.DeliveryDate)"></div>
-                                                <small class="badge bg-light text-dark border" x-text="ord.RoundLabel || 'รอบ 1'"></small>
+                                        <tr :class="ord.Status === 'COMPLETED' ? 'text-muted table-light' : ''">
+                                            <td class="text-center fw-bold text-nowrap" x-text="formatDateThai(ord.DeliveryDate)"></td>
+                                            <td class="text-center text-nowrap">
+                                                <span class="badge rounded-pill text-white" style="background-color:#4f46e5;" x-text="ord.RoundLabel || 'รอบ 1'"></span>
                                             </td>
-                                            <td>
-                                                <div class="fw-bold font-monospace text-primary" x-text="ord.CustomerPONo"></div>
-                                                <small class="text-dark" x-text="ord.CustomerName"></small>
-                                            </td>
-                                            <td>
-                                                <span class="font-monospace fw-semibold" x-text="ord.SKU"></span> · <span x-text="ord.ProductName"></span>
-                                            </td>
-                                            <td class="text-end" x-text="Number(ord.OrderedQty || 0).toLocaleString('th-TH')"></td>
-                                            <td class="text-end text-success" x-text="Number(ord.DeliveredQty || 0).toLocaleString('th-TH')"></td>
-                                            <td class="text-end fw-bold text-danger" x-text="Number(ord.RemainingQty || 0).toLocaleString('th-TH')"></td>
-                                            <td class="text-center">
+                                            <td class="text-center font-monospace fw-bold text-primary text-nowrap" x-text="ord.CustomerPONo"></td>
+                                            <td class="fw-semibold text-dark" x-text="ord.CustomerName"></td>
+                                            <td class="text-center font-monospace fw-semibold text-navy text-nowrap" x-text="ord.SKU"></td>
+                                            <td x-text="ord.ProductName"></td>
+                                            <td class="text-end fw-semibold text-nowrap" x-text="Number(ord.OrderedQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-end text-success fw-semibold text-nowrap" x-text="Number(ord.DeliveredQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-end fw-bold text-danger text-nowrap" x-text="Number(ord.RemainingQty || 0).toLocaleString('th-TH')"></td>
+                                            <td class="text-center text-nowrap">
                                                 <span class="badge" :class="ord.Status === 'COMPLETED' ? 'bg-success' : (ord.Status === 'CANCELLED' ? 'bg-secondary' : (ord.Status === 'PARTIAL' ? 'bg-info text-dark' : 'bg-warning text-dark'))" x-text="ord.Status === 'COMPLETED' ? 'ส่งครบแล้ว' : (ord.Status === 'CANCELLED' ? 'ยกเลิก' : (ord.Status === 'PARTIAL' ? 'ส่งบางส่วน' : 'รอส่ง'))"></span>
                                             </td>
-                                            <td class="text-end text-nowrap">
+                                            <td class="text-center text-nowrap">
                                                 <template x-if="ord.Status !== 'COMPLETED' && ord.Status !== 'CANCELLED'">
                                                     <div class="d-inline-flex gap-1">
-                                                        <button type="button" @click="deliverCustomerOrderManual(ord)" class="btn btn-sm btn-outline-success py-0 px-2" title="บันทึกยอดส่งแล้วด้วยมือ">ส่งแล้ว</button>
+                                                        <button type="button" @click="deliverCustomerOrderManual(ord)" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" title="บันทึกยอดส่งแล้วด้วยมือ">ส่งแล้ว</button>
                                                         <button type="button" @click="cancelCustomerOrderRound(ord)" class="btn btn-sm btn-outline-danger py-0 px-2" title="ยกเลิกรอบส่ง"><i class="fas fa-times"></i></button>
                                                     </div>
                                                 </template>
@@ -1482,7 +1484,7 @@
                                         </tr>
                                     </template>
                                     <tr x-show="supplyCustomerOrders.length === 0">
-                                        <td colspan="8" class="text-center text-muted py-4">ยังไม่มีรายการแผนส่ง PO ลูกค้า</td>
+                                        <td colspan="11" class="text-center text-muted py-4">ยังไม่มีรายการแผนส่ง PO ลูกค้า</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -3551,7 +3553,7 @@
                         </div>
                         <div class="col-9 col-md-3">
                             <label class="form-label small fw-semibold mb-1">ค้นหา PO / ผู้จำหน่าย / สินค้า</label>
-                            <input type="text" x-model="incomingSearchQuery" class="form-control form-control-sm" placeholder="พิมพ์เลข PO, รหัส SKU, ชื่อสินค้า...">
+                            <input type="text" x-model.debounce.250ms="incomingSearchQuery" class="form-control form-control-sm" placeholder="พิมพ์เลข PO, รหัส SKU, ชื่อสินค้า...">
                         </div>
                         <div class="col-3 col-md-1">
                             <button type="button" @click="incomingFilterStartDate=''; incomingFilterEndDate=''; incomingFilterMonth=''; incomingFilterSupplier=''; incomingFilterStatus='ACTIVE'; incomingSearchQuery=''; selectedIncomingPoIds=[];" class="btn btn-sm btn-outline-secondary w-100" title="ล้างตัวกรอง">
@@ -11629,6 +11631,16 @@
                     const endD = skipFilters ? '' : this.incomingFilterEndDate;
                     const st = skipFilters ? '' : this.incomingFilterStatus;
                     const supF = skipFilters ? '' : String(this.incomingFilterSupplier || '').trim();
+                    const cacheKey = [
+                        skipFilters ? '1' : '0', q, startD, endD, st, supF,
+                        (this.incomingHeaders || []).length,
+                        (this.incomingItems || []).length,
+                        (this.incomingSchedules || []).length,
+                        (this.incomingState && this.incomingState.loadedAt) || 0
+                    ].join('|');
+                    if (this._groupedPoCache && this._groupedPoCache.key === cacheKey && (Date.now() - this._groupedPoCache.ts) < 600) {
+                        return this._groupedPoCache.val;
+                    }
 
                     const allJoined = this.getJoinedIncomingRows();
                     const map = {};
@@ -11746,7 +11758,7 @@
                         };
                     });
 
-                    return groups
+                    const sortedGroups = groups
                         .filter(g => {
                             if (supF && String(g.SupplierId || '') !== supF) return false;
                             // Date range filter: match PO next date OR any item/schedule date in range
@@ -11777,6 +11789,8 @@
                             if (aDone !== bDone) return aDone - bDone;
                             return String(a.ExpectedDate || '9999-99-99').localeCompare(String(b.ExpectedDate || '9999-99-99'));
                         });
+                    this._groupedPoCache = { key: cacheKey, ts: Date.now(), val: sortedGroups };
+                    return sortedGroups;
                 },
 
                 async openReceiveIncomingRoundPrompt(po, sch) {
@@ -16170,8 +16184,16 @@
                         }
                     });
                     if (!res.isConfirmed || !res.value) return;
+                    Swal.fire({
+                        title: '⏳ กำลังบันทึกแผนส่งลูกค้า...',
+                        html: '<div class="small text-muted">กำลังบันทึกรอบส่ง PO ลูกค้าและคำนวณสต็อกสุทธิ (ATP) กรุณารอสักครู่...</div>',
+                        allowOutsideClick: false,
+                        allowEscapeKey: false,
+                        showConfirmButton: false,
+                        didOpen: () => { Swal.showLoading(); }
+                    });
                     try {
-                        const r = await apiClient.request('saveCustomerSupplyOrder', res.value, true);
+                        const r = await apiClient.request('saveCustomerSupplyOrder', res.value, false);
                         await this.loadSupplyAtpDashboard(false);
                         Swal.fire('บันทึกสำเร็จ', (r && r.message) || 'บันทึกแผนส่งลูกค้าเรียบร้อยแล้ว', 'success');
                     } catch (e) {
@@ -16228,34 +16250,59 @@
 
                 openAtpTimelineModal(it) {
                     if (!it) return;
+                    const unitTxt = it.unit ? (' ' + this.escapeHtml(it.unit)) : '';
                     const rows = (it.timeline || []).map(ev => {
                         const isOut = ev.kind === 'OUT';
                         const cls = ev.runningBalance < 0 ? 'table-danger fw-bold' : '';
+                        const typeBadge = isOut
+                            ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning">📤 รอส่งลูกค้า</span>'
+                            : '<span class="badge bg-success-subtle text-success border border-success">📥 PO ซื้อเข้า</span>';
+                        const roundPill = ev.roundLabel
+                            ? `<span class="badge rounded-pill text-white" style="background-color:#4f46e5;">${this.escapeHtml(ev.roundLabel)}</span>`
+                            : '<span class="text-muted">—</span>';
                         return `<tr class="${cls}">
-                            <td>${this.formatDateThai(ev.date)}</td>
-                            <td>${isOut ? '📤 รอส่งลูกค้า' : '📥 PO ซื้อเข้า'}</td>
-                            <td><strong>${this.escapeHtml(ev.docNo || '-')}</strong> · ${this.escapeHtml(ev.party || '-')}${ev.roundLabel ? (' (' + this.escapeHtml(ev.roundLabel) + ')') : ''}</td>
-                            <td class="text-end ${isOut ? 'text-danger' : 'text-success'} fw-bold">${ev.delta > 0 ? ('+' + ev.delta.toLocaleString('th-TH')) : ev.delta.toLocaleString('th-TH')}</td>
-                            <td class="text-end fw-bold ${ev.runningBalance < 0 ? 'text-danger' : ''}">${ev.runningBalance.toLocaleString('th-TH')}</td>
+                            <td class="text-center text-nowrap fw-semibold">${this.formatDateThai(ev.date)}</td>
+                            <td class="text-center text-nowrap">${typeBadge}</td>
+                            <td class="text-center font-monospace fw-bold text-primary text-nowrap">${this.escapeHtml(ev.docNo || '-')}</td>
+                            <td class="text-dark fw-semibold">${this.escapeHtml(ev.party || '-')}</td>
+                            <td class="text-center text-nowrap">${roundPill}</td>
+                            <td class="text-end ${isOut ? 'text-danger' : 'text-success'} fw-bold text-nowrap">${ev.delta > 0 ? ('+' + ev.delta.toLocaleString('th-TH')) : ev.delta.toLocaleString('th-TH')}${unitTxt}</td>
+                            <td class="text-end fw-bold text-nowrap ${ev.runningBalance < 0 ? 'text-danger' : 'text-dark'}">${ev.runningBalance.toLocaleString('th-TH')}${unitTxt}</td>
                         </tr>`;
-                    }).join('') || '<tr><td colspan="5" class="text-center text-muted py-3">ไม่มีกำหนดเข้า–ออก</td></tr>';
+                    }).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">ไม่มีกำหนดเข้า–ออก</td></tr>';
 
                     Swal.fire({
-                        title: `📅 ไทม์ไลน์เข้า–ออก: ${this.escapeHtml(it.sku)}`,
-                        width: 760,
+                        title: `📅 ไทม์ไลน์เข้า–ออก: <span class="font-monospace text-primary">${this.escapeHtml(it.sku)}</span>`,
+                        width: 880,
                         html: `<div class="text-start small">
-                            <div class="mb-2"><strong>${this.escapeHtml(it.name)}</strong> · สต็อกตั้งต้นในคลัง: <strong class="text-primary">${Number(it.onHandQty || 0).toLocaleString('th-TH')} ${this.escapeHtml(it.unit || '')}</strong> · คงเหลือสุทธิ: <strong class="${it.netAvailable < 0 ? 'text-danger' : 'text-success'}">${Number(it.netAvailable || 0).toLocaleString('th-TH')}</strong></div>
+                            <div class="fw-bold text-dark mb-2">${this.escapeHtml(it.name)}</div>
+                            <div class="row g-2 mb-3 text-center">
+                                <div class="col-4"><div class="p-2 rounded border bg-light"><div class="text-muted" style="font-size:11px;">สต็อกตั้งต้นในคลัง</div><div class="fs-6 fw-bold text-primary">${Number(it.onHandQty || 0).toLocaleString('th-TH')}${unitTxt}</div></div></div>
+                                <div class="col-4"><div class="p-2 rounded border bg-light"><div class="text-muted" style="font-size:11px;">ค้างส่งลูกค้า (${it.customerCount || 0} เจ้า)</div><div class="fs-6 fw-bold text-warning-emphasis">${Number(it.committedQty || 0).toLocaleString('th-TH')}${unitTxt}</div></div></div>
+                                <div class="col-4"><div class="p-2 rounded border ${it.netAvailable < 0 ? 'bg-danger bg-opacity-10 border-danger' : 'bg-success bg-opacity-10 border-success'}"><div class="text-muted" style="font-size:11px;">คงเหลือสุทธิ (Net)</div><div class="fs-6 fw-bold ${it.netAvailable < 0 ? 'text-danger' : 'text-success'}">${Number(it.netAvailable || 0).toLocaleString('th-TH')}${unitTxt}</div></div></div>
+                            </div>
                             <div class="table-responsive" style="max-height:360px;">
-                                <table class="table table-sm table-bordered mb-0">
-                                    <thead class="table-light"><tr><th>วันที่</th><th>ประเภท</th><th>เอกสาร / ลูกค้า</th><th class="text-end">เข้า/ออก</th><th class="text-end">คงเหลือสะสม</th></tr></thead>
+                                <table class="table table-sm table-bordered table-hover align-middle mb-0">
+                                    <thead style="background:#eff6ff;color:#1e3a8a;">
+                                        <tr>
+                                            <th class="text-center" style="width:92px;">วันที่</th>
+                                            <th class="text-center" style="width:110px;">ประเภท</th>
+                                            <th class="text-center" style="width:108px;">เลขเอกสาร</th>
+                                            <th>ลูกค้า / รายละเอียด</th>
+                                            <th class="text-center" style="width:72px;">รอบ</th>
+                                            <th class="text-end" style="width:105px;">เข้า / ออก</th>
+                                            <th class="text-end" style="width:110px;">คงเหลือสะสม</th>
+                                        </tr>
+                                    </thead>
                                     <tbody>
-                                        <tr class="table-light"><td>วันนี้</td><td>📦 สต็อกตั้งต้น</td><td>คงเหลือจริงในคลัง IMS</td><td class="text-end">—</td><td class="text-end fw-bold">${Number(it.onHandQty || 0).toLocaleString('th-TH')}</td></tr>
+                                        <tr class="table-light"><td class="text-center fw-bold">วันนี้</td><td class="text-center"><span class="badge bg-secondary">📦 สต็อกตั้งต้น</span></td><td class="text-center text-muted">—</td><td class="fw-semibold">คงเหลือจริงในคลัง IMS</td><td class="text-center text-muted">—</td><td class="text-end text-muted">—</td><td class="text-end fw-bold text-primary">${Number(it.onHandQty || 0).toLocaleString('th-TH')}${unitTxt}</td></tr>
                                         ${rows}
                                     </tbody>
                                 </table>
                             </div>
                         </div>`,
-                        confirmButtonText: 'ปิด'
+                        confirmButtonText: 'ปิดหน้าต่าง',
+                        confirmButtonColor: '#2563eb'
                     });
                 },
 
