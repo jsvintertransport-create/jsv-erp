@@ -1534,6 +1534,8 @@ body.jsv-tv-mode .sq-card .fw-bold { font-size:1.12rem; }
 <h5 class="fw-bold mb-0"><i class="bi bi-calendar2-check-fill text-primary me-2"></i>AR &amp; แผนรับเงิน (Cashflow)</h5>
 </div>
 <div class="d-flex flex-wrap gap-2">
+<button type="button" class="btn btn-sm btn-outline-danger fw-semibold" onclick="exportArSummaryPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>PDF (รวม)</button>
+<button type="button" class="btn btn-sm btn-outline-success fw-semibold" onclick="exportArSummaryExcel()"><i class="bi bi-file-earmark-excel-fill me-1"></i>Excel (รวม)</button>
 <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="openArBillingNotesAuditModal()"><i class="bi bi-file-earmark-check-fill me-1"></i>ตรวจใบวางบิลบัญชี (BI) <span class="badge bg-primary ms-1" id="arCfBillingNoteCnt">0</span></button>
 <button type="button" id="btnSendArDigest" class="btn btn-sm btn-primary fw-semibold d-none" onclick="sendArDigestNowUI()"><i class="bi bi-envelope-paper-fill me-1"></i>ส่งอีเมลสรุป AR</button>
 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadArCashflowDashboard(true)"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช</button>
@@ -6639,7 +6641,7 @@ bodyEl.innerHTML = `${syncBanner}
 <div class="d-flex flex-wrap gap-1" id="c360ArInvTools">
 ${isMgrRole && unclaimedInvs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold" onclick="openConfirmInvPayDateModal('')"><i class="bi bi-pin-angle-fill me-1"></i>ปักวันนัดโอนจริง (INV)</button>` : ''}
 ${unclaimedInvs.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" onclick="openArPaymentClaimModal('',0)"><i class="bi bi-check2-all me-1"></i>แจ้งโอนหลายบิล</button>` : ''}
-${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-semibold" onclick="printCustomerArStatementPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>ใบแจ้งยอด (แคป / PDF)</button>` : ''}
+${invs.length > 0 ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-semibold" onclick="printCustomerArStatementPDF()"><i class="bi bi-file-earmark-pdf-fill me-1"></i>PDF รายลูกค้า</button><button type="button" class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold" onclick="exportCustomerArStatementExcel()"><i class="bi bi-file-earmark-excel-fill me-1"></i>Excel รายลูกค้า</button>` : ''}
 </div>
 </div>
 <div id="c360ArSubPaneInv">
@@ -7614,6 +7616,222 @@ Swal.fire({
 });
 }
 
+function _downloadArCsvExcel_(filename, headers, rows) {
+  const escCsv = (v) => {
+    const s = String(v == null ? '' : v).replace(/\r?\n/g, ' ');
+    return /[",\n]/.test(s) ? ('"' + s.replace(/"/g, '""') + '"') : s;
+  };
+  const csv = '\uFEFF' + [headers.map(escCsv).join(',')].concat(rows.map(r => r.map(escCsv).join(','))).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 300);
+}
+
+function _getFilteredArSummaryCustomers_() {
+  const list = (_AR_CF_DATA && _AR_CF_DATA.customers) || [];
+  const q = String((document.getElementById('arCfSearch') || {}).value || '').trim().toLowerCase();
+  return list.filter(c => {
+    if (_AR_CF_FILTER === 'OVER15' && !(c.overdueOver15Amount > 0)) return false;
+    if (_AR_CF_FILTER === 'OVERDUE' && !(c.overdueAmount > 0)) return false;
+    if (_AR_CF_FILTER === 'BILL_SOON' && !c.billingSoon) return false;
+    if (_AR_CF_FILTER === 'UNBILLED' && !(Number(c.unbilledInvCount || 0) > 0)) return false;
+    if (_AR_CF_FILTER === 'NO_SCHED' && c.hasCustomSchedule) return false;
+    if (q) {
+      const hay = [c.expressCode, c.customerCode, c.customerName, c.salesOwner, c.billingScheduleLabel, c.paymentScheduleLabel].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function exportCustomerArStatementExcel() {
+  const cid = _CUST360_ACTIVE_ID;
+  const bucket = cid && _CUST360_CACHE[cid];
+  const cust = (bucket && bucket.customer) || {};
+  const arData = (bucket && bucket.tabs && bucket.tabs['AR']) || {};
+  const invs = arData.invoices || [];
+  if (!invs.length) return Swal.fire('ไม่มีข้อมูลบิลค้างชำระ', '', 'info');
+  const custCode = cust.ExpressCode || cust.CustomerCode || cid || 'CUST';
+  const custName = cust.CustomerName || '-';
+  const headers = ['รหัสลูกค้า', 'ชื่อลูกค้า', 'เลขที่บิล', 'PO / อ้างอิง', 'วันที่บิล', 'ครบกำหนด', 'วันนัดโอนจริง', 'ค้างเกิน (วัน)', 'ยอดคงค้าง (บาท)', 'สถานะ'];
+  let total = 0;
+  const rows = invs.map(i => {
+    const amt = Number(i.BalanceAmount || 0);
+    total += amt;
+    const st = i.PendingClaim ? 'แจ้งโอนแล้ว (รอบัญชี)' : (Number(i.DaysOverdue || 0) > 0 ? ('เกินกำหนด ' + i.DaysOverdue + ' วัน') : 'ยังไม่ครบกำหนด');
+    return [
+      custCode, custName, i.InvoiceNo || '', i.ReferencePO || '',
+      fmtDateTH(i.InvoiceDate || ''), fmtDateTH(i.DueDate || ''), fmtDateTH(i.ExpectedPayDate || ''),
+      Number(i.DaysOverdue || 0), amt.toFixed(2), st
+    ];
+  });
+  rows.push(['', 'รวมทั้งหมด (' + invs.length + ' บิล)', '', '', '', '', '', '', total.toFixed(2), '']);
+  _downloadArCsvExcel_(`AR_Customer_${String(custCode).replace(/[^a-zA-Z0-9_-]/g, '')}_${todayStr()}.csv`, headers, rows);
+}
+
+function exportArSummaryExcel() {
+  const list = _getFilteredArSummaryCustomers_();
+  if (!list.length) return Swal.fire('ไม่มีข้อมูลลูกหนี้ตามเงื่อนไขที่เลือก', '', 'info');
+  const headers = ['รหัส Express', 'ชื่อลูกค้า', 'ผู้ดูแล', 'จำนวนบิลค้าง', 'ยอดค้างรวม (บาท)', 'ยอดเกินกำหนด (บาท)', 'ค้างสูงสุด (วัน)', 'รอบวางบิล', 'วันวางบิลถัดไป', 'รอบจ่ายเงิน'];
+  let sumTotal = 0, sumOver = 0, sumInvs = 0;
+  const rows = list.map(c => {
+    const t = Number(c.totalOutstanding || 0);
+    const o = Number(c.overdueAmount || 0);
+    const n = Number(c.openInvoiceCount || 0);
+    sumTotal += t; sumOver += o; sumInvs += n;
+    return [
+      c.expressCode || c.customerCode || '',
+      c.customerName || '',
+      c.salesOwner || '-',
+      n,
+      t.toFixed(2),
+      o.toFixed(2),
+      Number(c.maxOverdueDays || 0),
+      c.billingScheduleLabel || '-',
+      fmtDateTH(c.nextBillingDate || ''),
+      c.paymentScheduleLabel || '-'
+    ];
+  });
+  rows.push(['', 'รวมทั้งหมด (' + list.length + ' ราย)', '', sumInvs, sumTotal.toFixed(2), sumOver.toFixed(2), '', '', '', '']);
+  _downloadArCsvExcel_(`AR_Summary_${_AR_CF_FILTER || 'ALL'}_${todayStr()}.csv`, headers, rows);
+}
+
+function exportArSummaryPDF() {
+  const list = _getFilteredArSummaryCustomers_();
+  if (!list.length) return Swal.fire('ไม่มีข้อมูลลูกหนี้ตามเงื่อนไขที่เลือก', '', 'info');
+  const sumTotal = list.reduce((a, c) => a + Number(c.totalOutstanding || 0), 0);
+  const sumOver = list.reduce((a, c) => a + Number(c.overdueAmount || 0), 0);
+  const sumInvs = list.reduce((a, c) => a + Number(c.openInvoiceCount || 0), 0);
+  const filterLabels = { ALL: 'ทั้งหมด', OVER15: 'เกินกำหนด > 15 วัน', OVERDUE: 'เกินกำหนดทั้งหมด', BILL_SOON: 'ถึงรอบวางบิลใน 7 วัน', UNBILLED: 'ยังไม่วางบิล', NO_SCHED: 'ยังไม่ตั้งรอบ' };
+  const fLbl = filterLabels[_AR_CF_FILTER] || 'ทั้งหมด';
+  const rowsHtml = list.map((c, idx) => `<tr>
+    <td class="tc">${idx + 1}</td>
+    <td class="tc mono">${esc(c.expressCode || c.customerCode || '-')}</td>
+    <td class="fw">${esc(c.customerName || '-')}</td>
+    <td>${esc(c.salesOwner || '-')}</td>
+    <td class="tc">${Number(c.openInvoiceCount || 0)}</td>
+    <td class="tr fw">${formatThb(c.totalOutstanding || 0, 2)}</td>
+    <td class="tr fw ${Number(c.overdueAmount || 0) > 0 ? 'red' : ''}">${formatThb(c.overdueAmount || 0, 2)}</td>
+    <td class="tc ${Number(c.maxOverdueDays || 0) > 15 ? 'red fw' : ''}">${Number(c.maxOverdueDays || 0) > 0 ? ('เกิน ' + c.maxOverdueDays + ' วัน') : 'ปกติ'}</td>
+    <td class="tc">${esc(fmtDateTH(c.nextBillingDate || '') || '-')}</td>
+  </tr>`).join('');
+  const win = window.open('', '_blank', 'width=1100,height=760');
+  if (!win) return Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์รายงาน PDF', 'warning');
+  win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>รายงานสรุปลูกหนี้ AR (${esc(fLbl)})</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap">
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+    body { font-family: 'Sarabun', Tahoma, sans-serif; font-size: 12px; color: #0f172a; margin: 12px; }
+    .no-print { display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px; padding:8px 12px; background:#f1f5f9; border-radius:8px; }
+    .no-print button { padding:5px 14px; border-radius:6px; border:1px solid #cbd5e1; font-family:inherit; font-weight:700; cursor:pointer; }
+    .btn-p { background:#1e3a8a; color:#fff; border-color:#1e3a8a !important; }
+    .hdr { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:10px; }
+    .kpi { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:10px; }
+    .kpi div { border:1px solid #cbd5e1; border-radius:8px; padding:8px 12px; background:#f8fafc; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { border:1px solid #94a3b8; padding:4px 6px; }
+    th { background:#eff6ff; color:#1e3a8a; font-weight:700; }
+    .tc { text-align:center; } .tr { text-align:right; font-variant-numeric:tabular-nums; } .fw { font-weight:700; } .mono { font-family:Consolas,monospace; } .red { color:#dc2626; }
+    tr.tot td { background:#f1f5f9; font-weight:700; border-top:2px solid #0f172a; }
+    @media print { .no-print { display:none !important; } body { margin:0; } }
+  </style></head><body>
+  <div class="no-print"><button class="btn-p" onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button><button onclick="window.close()">ปิด</button></div>
+  <div class="hdr">
+    <div><div style="font-size:16px;font-weight:700;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (JSV INTERPRODUCTS CO., LTD.)</div><div style="font-size:14px;font-weight:700;color:#1e3a8a;">รายงานสรุปลูกหนี้การค้า AR 360° (ตัวกรอง: ${esc(fLbl)})</div></div>
+    <div style="text-align:right;font-size:11.5px;">ข้อมูล ณ วันที่ ${esc(fmtDateTH(todayStr()))}<br>จำนวน ${list.length.toLocaleString()} ราย · ${sumInvs.toLocaleString()} บิล</div>
+  </div>
+  <div class="kpi">
+    <div><span style="color:#64748b;font-size:11px;">จำนวนลูกหนี้ / บิลค้าง</span><div style="font-size:15px;font-weight:700;">${list.length.toLocaleString()} ราย (${sumInvs.toLocaleString()} บิล)</div></div>
+    <div><span style="color:#64748b;font-size:11px;">ยอดลูกหนี้ค้างรับรวม</span><div style="font-size:15px;font-weight:700;color:#1e3a8a;">${formatThb(sumTotal, 2)}</div></div>
+    <div><span style="color:#64748b;font-size:11px;">ยอดเกินกำหนดชำระ</span><div style="font-size:15px;font-weight:700;color:#dc2626;">${formatThb(sumOver, 2)}</div></div>
+  </div>
+  <table>
+    <thead><tr><th style="width:36px;">#</th><th style="width:76px;">รหัส</th><th>ชื่อลูกค้า</th><th style="width:105px;">ผู้ดูแล</th><th style="width:62px;">บิล</th><th style="width:120px;">ยอดค้างรวม</th><th style="width:120px;">ยอดเกินกำหนด</th><th style="width:92px;">สถานะ</th><th style="width:95px;">วางบิลถัดไป</th></tr></thead>
+    <tbody>${rowsHtml}<tr class="tot"><td colspan="4" class="tr">รวมทั้งหมด (${list.length} ราย)</td><td class="tc">${sumInvs.toLocaleString()}</td><td class="tr">${formatThb(sumTotal, 2)}</td><td class="tr red">${formatThb(sumOver, 2)}</td><td colspan="2"></td></tr></tbody>
+  </table>
+  </body></html>`);
+  win.document.close();
+}
+
+function _getFilteredWeekInvoices_(weekIdx) {
+  const weeks = (_AR_CF_DATA && _AR_CF_DATA.weeklyForecast) || [];
+  const wk = weeks[Number(weekIdx)];
+  if (!wk) return { wk: null, list: [] };
+  const q = String((document.getElementById('arWkModalSearch') || {}).value || '').trim().toLowerCase();
+  const all = Array.isArray(wk.invoices) ? wk.invoices : [];
+  const list = q ? all.filter(x => [x.invoiceNo, x.expressCode, x.customerName, x.referencePO, x.salesOwner].join(' ').toLowerCase().includes(q)) : all;
+  return { wk, list };
+}
+
+function exportArWeekDetailExcel(weekIdx) {
+  const { wk, list } = _getFilteredWeekInvoices_(weekIdx);
+  if (!wk || !list.length) return Swal.fire('ไม่มีข้อมูลบิลในสัปดาห์นี้', '', 'info');
+  const headers = ['เลขบิล', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ผู้ดูแล', 'PO / อ้างอิง', 'วันที่บิล', 'ครบกำหนดบิล', 'วันนัดโอนจริง', 'เกินกำหนด (วัน)', 'ยอดคงค้าง (บาท)'];
+  let sum = 0;
+  const rows = list.map(x => {
+    const amt = Number(x.balanceAmount || 0);
+    sum += amt;
+    return [
+      x.invoiceNo || '', x.expressCode || '', x.customerName || '', x.salesOwner || '-', x.referencePO || '',
+      fmtDateTH(x.invoiceDate || ''), fmtDateTH(x.dueDate || ''), fmtDateTH(x.expectedPayDate || ''),
+      Number(x.daysOverdue || 0), amt.toFixed(2)
+    ];
+  });
+  rows.push(['', '', 'รวมทั้งหมด (' + list.length + ' บิล)', '', '', '', '', '', '', sum.toFixed(2)]);
+  _downloadArCsvExcel_(`AR_Cashflow_Week${Number(weekIdx) + 1}_${todayStr()}.csv`, headers, rows);
+}
+
+function exportArWeekDetailPDF(weekIdx) {
+  const { wk, list } = _getFilteredWeekInvoices_(weekIdx);
+  if (!wk || !list.length) return Swal.fire('ไม่มีข้อมูลบิลในสัปดาห์นี้', '', 'info');
+  const sum = list.reduce((a, x) => a + Number(x.balanceAmount || 0), 0);
+  const rowsHtml = list.map((x, idx) => `<tr>
+    <td class="tc">${idx + 1}</td>
+    <td class="mono fw">${esc(x.invoiceNo || '-')}</td>
+    <td class="tc mono">${esc(x.expressCode || '-')}</td>
+    <td class="fw">${esc(x.customerName || '-')}</td>
+    <td>${esc(x.salesOwner || '-')}</td>
+    <td class="mono">${esc(x.referencePO || '-')}</td>
+    <td class="tc">${esc(fmtDateTH(x.dueDate || ''))}</td>
+    <td class="tc fw" style="color:#1d4ed8;">${esc(fmtDateTH(x.expectedPayDate || ''))}</td>
+    <td class="tr fw red">${formatThb(x.balanceAmount || 0, 2)}</td>
+  </tr>`).join('');
+  const win = window.open('', '_blank', 'width=1100,height=760');
+  if (!win) return Swal.fire('Popup ถูกบล็อก', 'กรุณาอนุญาต Pop-up เพื่อพิมพ์รายงาน PDF', 'warning');
+  win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>แผนรับเงิน ${esc(wk.label || '')}</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap">
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+    body { font-family: 'Sarabun', Tahoma, sans-serif; font-size: 12px; color: #0f172a; margin: 12px; }
+    .no-print { display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px; padding:8px 12px; background:#f1f5f9; border-radius:8px; }
+    .no-print button { padding:5px 14px; border-radius:6px; border:1px solid #cbd5e1; font-family:inherit; font-weight:700; cursor:pointer; }
+    .btn-p { background:#1e3a8a; color:#fff; border-color:#1e3a8a !important; }
+    .hdr { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2px solid #0f172a; padding-bottom:8px; margin-bottom:10px; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { border:1px solid #94a3b8; padding:4px 6px; }
+    th { background:#eff6ff; color:#1e3a8a; font-weight:700; }
+    .tc { text-align:center; } .tr { text-align:right; font-variant-numeric:tabular-nums; } .fw { font-weight:700; } .mono { font-family:Consolas,monospace; } .red { color:#dc2626; }
+    tr.tot td { background:#f1f5f9; font-weight:700; border-top:2px solid #0f172a; }
+    @media print { .no-print { display:none !important; } body { margin:0; } }
+  </style></head><body>
+  <div class="no-print"><button class="btn-p" onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button><button onclick="window.close()">ปิด</button></div>
+  <div class="hdr">
+    <div><div style="font-size:16px;font-weight:700;">บริษัท เจเอสวี อินเตอร์โปรดักส์ จำกัด (JSV INTERPRODUCTS CO., LTD.)</div><div style="font-size:14px;font-weight:700;color:#059669;">รายงานรายละเอียดบิลแผนรับเงิน · ${esc(wk.label || '')}</div></div>
+    <div style="text-align:right;font-size:11.5px;">พิมพ์ ณ วันที่ ${esc(fmtDateTH(todayStr()))}<br>จำนวน ${list.length.toLocaleString()} บิล · ยอดรวม <b>${formatThb(sum, 2)}</b></div>
+  </div>
+  <table>
+    <thead><tr><th style="width:34px;">#</th><th style="width:96px;">เลขบิล</th><th style="width:68px;">รหัส</th><th>ชื่อลูกค้า</th><th style="width:95px;">ผู้ดูแล</th><th style="width:110px;">PO / อ้างอิง</th><th style="width:88px;">ครบกำหนดบิล</th><th style="width:92px;">วันนัดโอนจริง</th><th style="width:115px;">ยอดคงค้าง</th></tr></thead>
+    <tbody>${rowsHtml}<tr class="tot"><td colspan="8" class="tr">รวมทั้งหมด (${list.length} บิล)</td><td class="tr red">${formatThb(sum, 2)}</td></tr></tbody>
+  </table>
+  </body></html>`);
+  win.document.close();
+}
+
 function openArCfWeekDetailModal(weekIdx) {
 const weeks = (_AR_CF_DATA && _AR_CF_DATA.weeklyForecast) || [];
 const wk = weeks[Number(weekIdx)];
@@ -7652,14 +7870,18 @@ const buildRows = (qStr) => {
 const init = buildRows('');
 Swal.fire({
   title: `📋 รายละเอียดบิล · ${wk.label || ''}`,
-  width: 980,
+  width: 1020,
   html: `<div class="text-start small">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom">
       <div id="arWkModalSummary" class="d-flex gap-2 align-items-center flex-wrap">
         <span class="badge bg-primary-subtle text-primary border px-2 py-1">${init.count.toLocaleString()} บิล</span>
         <span class="badge bg-success-subtle text-success border px-2 py-1 fw-bold">ยอดรวม ${formatThb(init.sumAmt, 2)}</span>
       </div>
-      <input type="text" id="arWkModalSearch" class="form-control form-control-sm" style="max-width:280px;" placeholder="🔍 ค้นหาเลขบิล / ลูกค้า / PO...">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <button type="button" class="btn btn-sm btn-outline-danger fw-semibold py-1 px-2" onclick="exportArWeekDetailPDF(${Number(weekIdx)})"><i class="bi bi-file-earmark-pdf-fill me-1"></i>พิมพ์ / PDF</button>
+        <button type="button" class="btn btn-sm btn-outline-success fw-semibold py-1 px-2" onclick="exportArWeekDetailExcel(${Number(weekIdx)})"><i class="bi bi-file-earmark-excel-fill me-1"></i>Excel</button>
+        <input type="text" id="arWkModalSearch" class="form-control form-control-sm" style="width:230px;" placeholder="🔍 ค้นหาเลขบิล / ลูกค้า / PO...">
+      </div>
     </div>
     <div class="table-responsive" style="max-height:420px;overflow:auto;">
       <table class="table table-sm table-hover align-middle mb-0">
