@@ -16085,32 +16085,61 @@
                             </div>
                         </div>`,
                         didOpen: () => {
-                            // 1) Customer searchable dropdown
-                            const custInp = document.getElementById('csoCustName');
-                            const custDrop = document.getElementById('csoCustDrop');
-                            const renderCustDrop = () => {
-                                if (!custInp || !custDrop) return;
-                                const q = String(custInp.value || '').trim().toLowerCase();
-                                const matched = (q ? custs.filter(c => (c.name + ' ' + c.code).toLowerCase().includes(q)) : custs).slice(0, 30);
-                                if (!matched.length) { custDrop.classList.add('d-none'); return; }
-                                custDrop.innerHTML = matched.map(c => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-name="${esc(c.name)}">${c.code ? ('<span class="badge bg-light text-dark border me-1 font-monospace">' + esc(c.code) + '</span>') : ''}${esc(c.name)}</button>`).join('');
-                                custDrop.classList.remove('d-none');
-                                custDrop.querySelectorAll('button').forEach(b => {
+                            // Floating fixed dropdown attached to document.body so overflow-y:auto NEVER clips it!
+                            const oldPortal = document.getElementById('csoFloatingDropPortal');
+                            if (oldPortal) oldPortal.remove();
+                            const portal = document.createElement('div');
+                            portal.id = 'csoFloatingDropPortal';
+                            portal.className = 'list-group shadow-lg border d-none';
+                            portal.style.cssText = 'position:fixed;z-index:99999;max-height:240px;overflow-y:auto;background:#fff;border-radius:8px;';
+                            document.body.appendChild(portal);
+
+                            const hidePortal = () => { portal.classList.add('d-none'); portal.innerHTML = ''; };
+                            const showPortalFor = (anchorEl, htmlStr, onPick) => {
+                                if (!anchorEl) return;
+                                const rect = anchorEl.getBoundingClientRect();
+                                const spaceBelow = window.innerHeight - rect.bottom - 12;
+                                const dropMaxH = Math.min(240, Math.max(150, spaceBelow));
+                                portal.innerHTML = htmlStr;
+                                portal.style.width = Math.max(rect.width, 320) + 'px';
+                                portal.style.left = Math.min(rect.left, window.innerWidth - Math.max(rect.width, 320) - 12) + 'px';
+                                portal.style.maxHeight = dropMaxH + 'px';
+                                if (spaceBelow < 160 && rect.top > 200) {
+                                    portal.style.top = '';
+                                    portal.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
+                                } else {
+                                    portal.style.bottom = '';
+                                    portal.style.top = (rect.bottom + 4) + 'px';
+                                }
+                                portal.classList.remove('d-none');
+                                portal.querySelectorAll('button').forEach(b => {
                                     b.addEventListener('mousedown', (ev) => {
                                         ev.preventDefault();
-                                        custInp.value = b.getAttribute('data-name') || '';
-                                        custDrop.classList.add('d-none');
+                                        onPick(b);
+                                        hidePortal();
                                     });
                                 });
+                            };
+
+                            // 1) Customer searchable dropdown
+                            const custInp = document.getElementById('csoCustName');
+                            const renderCustDrop = () => {
+                                if (!custInp) return;
+                                const q = String(custInp.value || '').trim().toLowerCase();
+                                const matched = (q ? custs.filter(c => (c.name + ' ' + c.code).toLowerCase().includes(q)) : custs).slice(0, 35);
+                                if (!matched.length) { hidePortal(); return; }
+                                const htmlStr = matched.map(c => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-name="${esc(c.name)}">${c.code ? ('<span class="badge bg-light text-dark border me-1 font-monospace">' + esc(c.code) + '</span>') : ''}${esc(c.name)}</button>`).join('');
+                                showPortalFor(custInp, htmlStr, (b) => { custInp.value = b.getAttribute('data-name') || ''; });
                             };
                             if (custInp) {
                                 custInp.addEventListener('focus', renderCustDrop);
                                 custInp.addEventListener('input', renderCustDrop);
-                                custInp.addEventListener('blur', () => setTimeout(() => custDrop && custDrop.classList.add('d-none'), 160));
+                                custInp.addEventListener('blur', () => setTimeout(hidePortal, 160));
                             }
 
                             // 2) Multi-Item Builder (Single delivery OR Split rounds per item)
                             const itemsBox = document.getElementById('csoItemsContainer');
+                            if (itemsBox) itemsBox.addEventListener('scroll', hidePortal);
                             const masterDateEl = document.getElementById('csoMasterDate');
                             const summaryEl = document.getElementById('csoLiveSummary');
                             const updateSummary = () => {
@@ -16165,10 +16194,9 @@
                                 card.innerHTML = `
                                     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                                         <span class="badge bg-primary cso-item-no">#1</span>
-                                        <div class="flex-grow-1 position-relative" style="min-width:260px;">
+                                        <div class="flex-grow-1" style="min-width:260px;">
                                             <input type="hidden" class="cso-prod-id" value="">
                                             <input type="text" class="form-control form-control-sm cso-prod-search" autocomplete="off" placeholder="พิมพ์รหัส SKU หรือชื่อสินค้า เพื่อค้นหาและคลิกเลือก...">
-                                            <div class="list-group position-absolute w-100 shadow-sm d-none cso-prod-drop" style="z-index:25;max-height:190px;overflow-y:auto;top:100%;left:0;"></div>
                                         </div>
                                         <div class="btn-group btn-group-sm" role="group">
                                             <button type="button" class="btn btn-success fw-semibold cso-mode-single"><i class="fas fa-box me-1"></i>ส่งครั้งเดียว</button>
@@ -16189,35 +16217,28 @@
                                         <div class="vstack gap-1 cso-split-rows"></div>
                                     </div>`;
 
-                                // Product searchable dropdown
+                                // Product searchable dropdown via fixed portal
                                 const pidEl = card.querySelector('.cso-prod-id');
                                 const pInp = card.querySelector('.cso-prod-search');
-                                const pDrop = card.querySelector('.cso-prod-drop');
                                 const unitEl = card.querySelector('.cso-unit-lbl');
                                 const renderPDrop = () => {
                                     const q = String(pInp.value || '').trim().toLowerCase();
-                                    const matched = (q ? prods.filter(p => (p.sku + ' ' + p.name).toLowerCase().includes(q)) : prods).slice(0, 35);
+                                    const matched = (q ? prods.filter(p => (p.sku + ' ' + p.name).toLowerCase().includes(q)) : prods).slice(0, 40);
                                     if (!matched.length) {
-                                        pDrop.innerHTML = '<div class="list-group-item py-1 px-2 small text-muted">ไม่พบสินค้าที่ตรงกับคำค้นหา</div>';
-                                        pDrop.classList.remove('d-none');
+                                        showPortalFor(pInp, '<div class="list-group-item py-1 px-2 small text-muted">ไม่พบสินค้าที่ตรงกับคำค้นหา</div>', () => {});
                                         return;
                                     }
-                                    pDrop.innerHTML = matched.map(p => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-id="${esc(p.productId)}" data-unit="${esc(p.unit || 'หน่วย')}" data-label="${esc(p.sku + ' - ' + p.name)}"><strong class="font-monospace text-primary">${esc(p.sku)}</strong> · ${esc(p.name)} <span class="text-muted">(${esc(p.unit || '-')})</span></button>`).join('');
-                                    pDrop.classList.remove('d-none');
-                                    pDrop.querySelectorAll('button').forEach(b => {
-                                        b.addEventListener('mousedown', (ev) => {
-                                            ev.preventDefault();
-                                            pidEl.value = b.getAttribute('data-id') || '';
-                                            pInp.value = b.getAttribute('data-label') || '';
-                                            pInp.classList.add('is-valid');
-                                            if (unitEl) unitEl.textContent = b.getAttribute('data-unit') || 'หน่วย';
-                                            pDrop.classList.add('d-none');
-                                        });
+                                    const htmlStr = matched.map(p => `<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" data-id="${esc(p.productId)}" data-unit="${esc(p.unit || 'หน่วย')}" data-label="${esc(p.sku + ' - ' + p.name)}"><strong class="font-monospace text-primary">${esc(p.sku)}</strong> · ${esc(p.name)} <span class="text-muted">(${esc(p.unit || '-')})</span></button>`).join('');
+                                    showPortalFor(pInp, htmlStr, (b) => {
+                                        pidEl.value = b.getAttribute('data-id') || '';
+                                        pInp.value = b.getAttribute('data-label') || '';
+                                        pInp.classList.add('is-valid');
+                                        if (unitEl) unitEl.textContent = b.getAttribute('data-unit') || 'หน่วย';
                                     });
                                 };
                                 pInp.addEventListener('focus', renderPDrop);
                                 pInp.addEventListener('input', () => { pidEl.value = ''; pInp.classList.remove('is-valid'); renderPDrop(); });
-                                pInp.addEventListener('blur', () => setTimeout(() => pDrop.classList.add('d-none'), 160));
+                                pInp.addEventListener('blur', () => setTimeout(hidePortal, 160));
 
                                 // Mode switchers
                                 const btnS = card.querySelector('.cso-mode-single');
@@ -16262,6 +16283,10 @@
                             const addBtn = document.getElementById('csoAddItemBtn');
                             if (addBtn) addBtn.addEventListener('click', createItemCard);
                             createItemCard();
+                        },
+                        willClose: () => {
+                            const p = document.getElementById('csoFloatingDropPortal');
+                            if (p) p.remove();
                         },
                         showCancelButton: true,
                         confirmButtonText: '<i class="fas fa-save me-1"></i>บันทึกทั้งใบ PO',
